@@ -880,7 +880,36 @@
   // а страница помнит подробности только последних минут: чем больше бойцов, тем меньше.
   if (live) {
     const keep = Math.max(60, 30000 / fighters.length) * perSecond;
-    let waiting = null, asked = 0;
+    let asked = 0;
+    // Время шага: сейчас это за последние две секунды боя, остальное с его начала.
+    const past = [];
+    const showTimes = now => {
+      const last = past[past.length - 1];
+      if (last && !over && now[0] - last[0] < perSecond / 2) return;
+      past.push(now);
+      while (past.length > 2 && now[0] - past[1][0] >= 2 * perSecond) past.shift();
+      const [steps, total, longest, at, late, threads] = now, limit = 1000 / perSecond;
+      const ms = us => (us / 1000).toFixed(1).replace('.', ',');
+      const mean = past.length > 1 && steps > past[0][0] ? (total - past[0][1]) / (steps - past[0][0]) : total / Math.max(1, steps);
+      const times = limit * 1000 / Math.max(1, mean);
+      $('calc').textContent = 'Расчёт шага: сейчас ' + ms(mean) + ' мс, в среднем ' + ms(total / Math.max(1, steps)) + ', самый долгий ' + ms(longest) +
+        ' (в ' + battle.clock(at) + '). Предел ' + limit + ' мс, дольше него шагов: ' + late + ' из ' + steps + '. ' +
+        'Расчёт ' + (times >= 1 ? 'быстрее' : 'медленнее') + ' часов в ' + Math.max(times, 1 / times).toFixed(1).replace('.', ',') + ' раза. Потоков: ' + threads;
+      $('calc').hidden = false;
+    };
+    // С какой скоростью бой идёт на самом деле, вместе с пересылкой и рисованием: за последние три секунды.
+    let pace = [];
+    const showPace = () => {
+      const now = performance.now(), wanted = Number($('speed').value), last = pace[pace.length - 1];
+      const broken = last && (last.wanted !== wanted || time < last.time || now - last.now > 1500 || time - last.time > 2 * perSecond * wanted);
+      if (!playing || document.hidden || broken) pace = [];
+      if (playing && !document.hidden) pace.push({now, time, wanted});
+      while (pace.length > 2 && now - pace[1].now >= 3000) pace.shift();
+      const seconds = pace.length ? (now - pace[0].now) / 1000 : 0;
+      const real = seconds < 2 ? wanted : (time - pace[0].time) / perSecond / seconds;
+      $('slow').hidden = real > 0.9 * wanted;
+      if (!$('slow').hidden) $('slow').textContent = 'компьютер не успевает: скорость ' + real.toFixed(1).replace('.', ',') + ' вместо ' + String(wanted).replace('.', ',');
+    };
     const stop = text => {
       over = true;
       play(false);
@@ -890,9 +919,7 @@
     };
     const ask = async () => {
       const ahead = perSecond * Math.max(1, Number($('speed').value)) * 0.7;
-      const late = playing && time >= battle.lastTick;
-      waiting = late ? waiting ?? performance.now() : null;
-      $('slow').hidden = waiting === null || performance.now() - waiting < 700;
+      showPace();
       if (playing && !document.hidden && battle.lastTick - time < ahead) {
         const answer = await fetch('/next?page=' + film.live + '&until=' + Math.ceil(time + ahead * 1.5));
         if (answer.status === 409) return stop('Этот бой здесь больше не идёт: он открыт в другом окне, или начат новый.');
@@ -903,6 +930,7 @@
         if (battle.lastTick - battle.firstTick > keep * 1.1) battle.forget(Math.min(Math.floor(time), battle.lastTick - keep));
         story.who = undefined;
         over = part.over === 1;
+        showTimes(part.times);
         if (important.length > news.length) {
           addNews();
           newsAt = null;

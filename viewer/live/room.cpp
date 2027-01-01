@@ -79,6 +79,8 @@ Answer Room::start(const Request& request) {
     film_ = std::move(film);
     live_.clear();
     after_end_ = 0;
+    times_ = {};
+    times_.threads = battle_->threads();
     film_->add({battle_->clock(), battle_->bodies(), battle_->minds(), battle_->projectiles().flying, battle_->events(), battle_->decisions()});
     return {303, plain, "", "/battle"};
 }
@@ -99,12 +101,22 @@ Answer Room::next(const Request& request) {
     const bool over = after_end_ >= ticks_after_end;
     if (over) battle_->finish();
     std::ostringstream out;
-    film_->write_part(over, out);
+    film_->write_part(over, times_, out);
     return {200, json, std::move(out).str(), {}};
 }
 
 void Room::step() {
+    using Time = std::chrono::steady_clock;
+    const auto started = Time::now();
     battle_->step();
+    const std::int64_t us = std::chrono::duration_cast<std::chrono::microseconds>(Time::now() - started).count();
+    ++times_.steps;
+    times_.total_us += us;
+    if (us > times_.longest_us) {
+        times_.longest_us = us;
+        times_.longest_tick = battle_->clock().tick;
+    }
+    if (us * battle_->clock().ticks_per_second > 1'000'000) ++times_.late;
     film_->add({battle_->clock(), battle_->bodies(), battle_->minds(), battle_->projectiles().flying, battle_->events(), battle_->decisions()});
     bool standing[2] = {false, false};
     for (const Body& body : battle_->bodies()) {

@@ -232,8 +232,8 @@ void LiveFilm::write_page(const std::string& live, std::ostream& out) {
     texts_sent_ = film_.texts.size();
 }
 
-void LiveFilm::write_part(bool over, std::ostream& out) {
-    write_film_part(film_, film_.first_tick, texts_sent_, over, out);
+void LiveFilm::write_part(bool over, const StepTimes& times, std::ostream& out) {
+    write_film_part(film_, film_.first_tick, texts_sent_, over, times, out);
     forget_sent();
     film_.first_tick = film_.last_tick;
     texts_sent_ = film_.texts.size();

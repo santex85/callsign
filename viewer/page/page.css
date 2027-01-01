@@ -8,6 +8,7 @@ h1 { font-size: 18px; margin: 0; }
 header label { margin-left: auto; }
 #setting, .soft { color: var(--soft); }
 #note, #broken { margin: 0; padding: 6px 16px; font-weight: 600; background: #ffe9a8; }
+#calc { margin: 0; padding: 0 16px 6px; font-variant-numeric: tabular-nums; }
 #broken { background: #f9c9c4; }
 button, select { font: inherit; color: inherit; background: #fff; border: 1px solid #b9beb4; border-radius: 6px; padding: 4px 10px; cursor: pointer; }
 button:hover { background: #eef0e8; }

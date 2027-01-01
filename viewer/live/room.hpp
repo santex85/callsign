@@ -41,6 +41,7 @@ private:
     std::unique_ptr<viewer::LiveFilm> film_;
     std::string live_;  // пропуск последней открытой страницы
     std::uint64_t pages_ = 0;
+    viewer::StepTimes times_;
     int after_end_ = 0;  // сколько шагов прошло с тех пор, как у стороны никого не осталось
 };
 

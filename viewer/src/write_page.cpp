@@ -349,13 +349,15 @@ void write_film(Json& json, const Film& film) {
 
 }  // namespace
 
-void write_film_part(const Film& film, Tick after, std::size_t texts_from, bool over, std::ostream& out) {
+void write_film_part(const Film& film, Tick after, std::size_t texts_from, bool over, const StepTimes& times, std::ostream& out) {
     Json json(out);
     json.open('{');
     json.key("last_tick");
     json.add(film.last_tick);
     json.key("over");
     json.add(static_cast<int>(over));
+    json.key("times");
+    json.list(times.steps, times.total_us, times.longest_us, times.longest_tick, times.late, times.threads);
     json.key("texts");
     json.open('[');
     for (std::size_t i = texts_from; i < film.texts.size(); ++i) json.add(film.texts[i]);

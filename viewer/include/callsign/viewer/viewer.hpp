@@ -115,6 +115,16 @@ void write_page(const Film& film, std::ostream& out);
 
 class Collector;
 
+// Сколько времени компьютер считал шаги живого боя, с его начала.
+struct StepTimes {
+    std::int64_t steps = 0;
+    std::int64_t total_us = 0;
+    std::int64_t longest_us = 0;
+    Tick longest_tick = 0;
+    std::int64_t late = 0;  // сколько шагов считались дольше, чем длятся в бою
+    unsigned threads = 1;
+};
+
 // Бой, который ещё считается. Страница получает его кусками, здесь остаётся только то, что ещё не отправлено,
 // и последнее известное о каждом бойце: от него считается следующий кусок.
 class LiveFilm {
@@ -128,7 +138,7 @@ public:
     // Страница с боем в его нынешнем виде. Дальше write_part продолжает именно её.
     void write_page(const std::string& live, std::ostream& out);
     // Всё, что добавилось с прошлой отправки. over: бой кончился.
-    void write_part(bool over, std::ostream& out);
+    void write_part(bool over, const StepTimes& times, std::ostream& out);
 
 private:
     void forget_sent();

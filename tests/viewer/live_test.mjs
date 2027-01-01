@@ -61,7 +61,11 @@ try {
   for (let t = 0, n = 0; first.lastTick < until; t = first.lastTick + [1, 0, 7, 40][n++ % 4]) {
     const answer = await ask('GET', '/next?page=' + first.film.live + '&until=' + Math.min(t, until));
     assert.equal(answer.status, 200);
-    first.append(JSON.parse(answer.text));
+    const part = JSON.parse(answer.text);
+    first.append(part);
+    const [steps, total, longest, at, late] = part.times;
+    assert.equal(steps, first.lastTick);
+    assert.ok(longest <= total && at <= steps && late <= steps && (steps === 0 || longest > 0));
   }
 
   // Вторая страница открыта посреди боя: прежняя продолжения не получает, эта показывает бой с этого мига.
