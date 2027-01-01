@@ -76,17 +76,18 @@ void judge(const Run& run, Report& report) {
 
 void compare(Report& report) {
     const char* saving = "остаток, когда стал беречь";
-    report.required("Спичка начинает беречь патроны позже Мастера",
-                    report.mean(saving, "", "Спичка") + 5.0 < report.mean(saving, "", "Мастер"));  // запас временный
+    const double late = report.mean(saving, "", "Спичка"), early = report.mean(saving, "", "Мастер");
+    report.compared("Спичка начинает беречь патроны позже Мастера", late + 5.0 < early, early - late, "разница больше 5 патронов");  // запас временный
     // Ориентир описания: с последних двух магазинов. Это прикидка, поэтому границы в магазин шириной; временное.
     const double left = report.mean(saving);
-    report.required("беречь начинают примерно с двух магазинов (30-90 патронов)", left >= kMagazine && left <= 3 * kMagazine);
+    report.compared("беречь начинают примерно с двух магазинов (30-90 патронов)", left >= kMagazine && left <= 3 * kMagazine, left,
+                    "30-90 патронов");
 }
 
 }  // namespace
 
 Scenario ammo_running_out() {
-    return {6, "Кончаются патроны", {{"день", {}}}, 10, build, judge, compare,
+    return {6, "Кончаются патроны", {{"день", {}}}, build, judge, compare,
             "Этап 2: крик о патронах, взять или отдать патроны, просьба отойти, незнание чужого запаса. "
             "Поэтому «молча остаться с пустым автоматом» здесь только считается."};
 }

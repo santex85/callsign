@@ -112,18 +112,22 @@ void judge(const Run& run, Report& report) {
 
 void compare(Report& report) {
     const auto distance = [&](const char* where) { return report.mean("заметил врага с, метров", where); };
-    report.required("ночью замечает врага ближе, чем днём", distance(kRested) < 0.8 * distance(kDay));  // запас временный
-    report.required("без сна замечает врага позже, чем выспавшись", distance(kTired) < 0.9 * distance(kRested));  // запас временный
-    report.required("без сна чаще ошибается", report.mean("ложных тревог", kTired) > report.mean("ложных тревог", kRested) + 0.2);  // на прогон; временное
+    report.compared("ночью замечает врага ближе, чем днём", distance(kRested) < 0.8 * distance(kDay), distance(kRested) / distance(kDay),
+                    "меньше 0,8 дневного расстояния");  // запас временный
+    report.compared("без сна замечает врага позже, чем выспавшись", distance(kTired) < 0.9 * distance(kRested),
+                    distance(kTired) / distance(kRested), "меньше 0,9 расстояния выспавшегося");  // запас временный
+    const double tired = report.mean("ложных тревог", kTired), rested = report.mean("ложных тревог", kRested);
+    report.compared("без сна чаще ошибается", tired > rested + 0.2, tired - rested, "больше на 0,2 тревоги за прогон");  // на прогон; временное
     const auto accuracy = [&](const char* where) { return report.total("попадания", where) / report.total("выстрелы", where); };
     // «Почти как обычно» в описании без числа; 0,7 временное.
-    report.required("по неподвижной цели без сна стреляет почти как обычно", accuracy(kShootTired) >= 0.7 * accuracy(kShootRested));
+    report.compared("по неподвижной цели без сна стреляет почти как обычно", accuracy(kShootTired) >= 0.7 * accuracy(kShootRested),
+                    accuracy(kShootTired) / accuracy(kShootRested), "не меньше 0,7 меткости выспавшегося");
 }
 
 }  // namespace
 
 Scenario second_night_awake() {
-    return {9, "Вторые сутки без сна, движение в темноте", {{kTired, {}}, {kFlare, {}, true}, {kRested, {}}, {kDay, {}}, {kShootTired, {}}, {kShootRested, {}}, {kPause, {}}}, 10, build, judge,
+    return {9, "Вторые сутки без сна, движение в темноте", {{kTired, {}}, {kFlare, {}, true}, {kRested, {}}, {kDay, {}}, {kShootTired, {}}, {kShootRested, {}}, {kPause, {}}}, build, judge,
             compare,
             "Этап 2: забыть часть приказа и переспросить."};
 }

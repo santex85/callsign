@@ -83,14 +83,14 @@ void judge(const Run& run, Report& report) {
 }
 
 void compare(Report& report) {
-    report.required("из окопа гранату бросают", report.total("бросил", kRgd) > 0.0);
-    report.required("и Ф-1 из окопа бросают", report.total("бросил", kF1) > 0.0);
+    report.compared("из окопа гранату бросают", report.total("бросил", kRgd) > 0.0, report.mean("бросил", kRgd), "больше 0");
+    report.compared("и Ф-1 из окопа бросают", report.total("бросил", kF1) > 0.0, report.mean("бросил", kF1), "больше 0");
 }
 
 }  // namespace
 
 Scenario grenade_range() {
-    return {10, "Враг в 20 метрах, под рукой граната", {{kRgd, {}}, {kF1, {}}, {kField, {}}}, 10, build, judge, compare,
+    return {10, "Враг в 20 метрах, под рукой граната", {{kRgd, {}}, {kF1, {}}, {kField, {}}}, build, judge, compare,
             "Этап 2: крикнуть своим, ждать команды, свои на линии броска. Отпустить рычаг и держать гранату "
             "общие типы не позволяют: запал идёт с броска. Проверяем, что она не рвётся в руке."};
 }

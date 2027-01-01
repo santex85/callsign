@@ -72,18 +72,20 @@ void judge(const Run& run, Report& report) {
 }
 
 void compare(Report& report) {
-    report.required("ответный огонь начинается в разное время", report.spread("до ответного огня, секунд") > 0.5);  // временное
+    const double spread = report.spread("до ответного огня, секунд");
+    report.compared("ответный огонь начинается в разное время", spread > 0.5, spread, "разброс больше 0,5 с");  // временное
     const auto accuracy = [&](const char* where) {
         return report.total("попадания", where) / report.total("выстрелы", where);  // без выстрелов NaN
     };
     // В описании меткость падает примерно в 10 раз. Втрое это запас на случайность; временное.
-    report.required("под огнём попадает в разы реже, чем в тишине", accuracy("под огнём") < accuracy("в тишине") / 3);
+    report.compared("под огнём попадает в разы реже, чем в тишине", accuracy("под огнём") < accuracy("в тишине") / 3,
+                    accuracy("под огнём") / accuracy("в тишине"), "меньше 0,333 меткости в тишине");
 }
 
 }  // namespace
 
 Scenario shooter_cover_near() {
-    return {2, "Стрелок виден, укрытие рядом", {{"под огнём", {}}, {"в тишине", {}}}, 10, build, judge, compare,
+    return {2, "Стрелок виден, укрытие рядом", {{"под огнём", {}}, {"в тишине", {}}}, build, judge, compare,
             "Этап 2: назвать своим направление и расстояние."};
 }
 
