@@ -91,6 +91,7 @@ template <class Visit, class Corner>
 void walk(const GridSize& grid, const Ray& ray, Span span, Face face, Visit&& visit, Corner&& corner) {
     std::int64_t x = grid.column(ray.at(0, span.begin));
     std::int64_t y = grid.row(ray.at(1, span.begin));
+    const Face entry = face;
     if (ray.is_point) {
         if (grid.has(x, y)) visit(x, y, span, face);
         return;
@@ -112,6 +113,10 @@ void walk(const GridSize& grid, const Ray& ray, Span span, Face face, Visit&& vi
         const bool cross_x = both || next_x < next_y;
         const bool cross_y = both || !cross_x;
         face = {{cross_x ? step_x : 0, cross_y ? step_y : 0, 0}};
+        // Вошёл на карту ровно через угол клетки: одна грань от края карты, вторая от клетки.
+        if (next - span.begin <= ray.touch) {
+            for (int axis = 0; axis < 3; ++axis) face.along[axis] |= entry.along[axis];
+        }
         if (both && next > span.begin && corner(x + step_x, y, x, y + step_y, next, face)) return;
         if (cross_x) x += step_x;
         if (cross_y) y += step_y;
