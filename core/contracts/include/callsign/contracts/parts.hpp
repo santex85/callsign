@@ -197,6 +197,9 @@ public:
     virtual ~Navigation() = default;
     // Точки пути без начальной. Пусто (nullopt): пройти нельзя.
     virtual std::optional<std::vector<Vec3>> find_path(const PathQuery& query) const = 0;
+    // Начало того же пути, быстро и на любое расстояние. Кончается либо самой целью, либо промежуточной точкой,
+    // и до неё не меньше 5 м от цели: тогда, подходя к ней, спрашивают снова. Пусто, как и у find_path: пройти нельзя.
+    virtual std::optional<std::vector<Vec3>> find_path_start(const PathQuery& query) const { return find_path(query); }
     // Ближние места, где можно спрятаться. Пустой список: боец не знает укрытия.
     // Отдаёт только то, что боец мог знать: место под ним, место внутри familiar
     // или место, которое само либо его край видно из eye. Про остальную местность молчит.
@@ -217,6 +220,10 @@ struct DecisionInput {
     const Order& order;
     const ActionProgress& activity;
     std::span<const CoverSpot> covers;
+    // Своя у каждого бойца и одинаковая весь бой. Нужна для того, что решилось один раз и держится,
+    // random же на каждом шаге новый.
+    Random steady{0, 0};
+    std::optional<float> since_shot_s = {};  // сколько прошло с последней своей пули. Пусто: в этом бою не стрелял
 };
 
 class DecisionPart {
@@ -237,7 +244,12 @@ struct ActionInput {
     // Не пусто на первом шаге нового действия, если оно прервало начатое. Убрать последствия
     // прерванного, например Pose::exposed после выглядывания, должна эта часть.
     const ActionProgress* interrupted = nullptr;
+    // Можно ли на этом шаге искать путь. Нет: цикл отложил поиск, чтобы шаг не вышел долгим, и скоро разрешит.
+    bool may_find_path = true;
 };
+
+// Нужен ли бойцу поиск пути на этом шаге. Soon: ещё идёт по прежнему куску. Now: без него встанет.
+enum class PathNeed : std::uint8_t { None, Soon, Now };
 
 struct ActionResult {
     Pose pose;
@@ -247,10 +259,17 @@ struct ActionResult {
     std::vector<EventBody> events;  // шаги, перезарядка, перевязка. Выстрел и его звук создаёт баллистика
 };
 
+// Цикл зовёт действия всех бойцов сразу из нескольких потоков, поэтому advance и path_need:
+// - меняют только то, что возвращают, и ничего не хранят в части, даже счётчика или кэша;
+// - видят только своего бойца из Input: что на этом шаге сделали другие, ещё неизвестно;
+// - случайность берут только из Input, она своя у каждого бойца.
+// Что касается других (выстрел, звук), отдают в ActionResult: цикл соберёт это по порядку номеров.
 class Actions {
 public:
     virtual ~Actions() = default;
     virtual ActionResult advance(const ActionInput& input) const = 0;
+    // Отвечает быстро, сам путь не ищет.
+    virtual PathNeed path_need(const ActionInput&) const { return PathNeed::None; }
 };
 
 // --- Пули, мины и гранаты ---

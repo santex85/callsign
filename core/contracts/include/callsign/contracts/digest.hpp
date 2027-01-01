@@ -74,7 +74,7 @@ CALLSIGN_DIGEST(Body, id, side, pose, loadout, condition, velocity, fired)
 CALLSIGN_DIGEST(Character, composure, discipline, initiative, care, observation, endurance)
 CALLSIGN_DIGEST(Wound, region, severity, bleeding)
 CALLSIGN_DIGEST(FighterState, suppression, fear, stage, fatigue, awake, stress, blood, wounds, trust, experience,
-                condition)
+                condition, occupied)
 CALLSIGN_DIGEST(Order, kind, place, radius, risk)
 CALLSIGN_DIGEST(Threat, type, direction, error, source, confidence, time, danger, saved_by, respond)
 CALLSIGN_DIGEST(Contact, id, subject, side, position, error, confidence, noticed, condition, stance)
