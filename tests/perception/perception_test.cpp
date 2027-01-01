@@ -32,7 +32,7 @@ const Catalog& catalog() {
 }
 const ParameterTable& numbers() {
     static const ParameterTable table =
-        make_data()->load_parameters(std::filesystem::path(CALLSIGN_DATA_DIR) / "perception/perception.toml");
+        make_data()->load_parameters(std::filesystem::path(CALLSIGN_DATA_DIR) / "perception/numbers.toml");
     return table;
 }
 float number(const char* name) { return static_cast<float>(numbers().at(name).value); }
