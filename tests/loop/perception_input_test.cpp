@@ -1,5 +1,7 @@
 // Что цикл отдаёт зрению: память самого бойца и дымку.
 
+#include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -76,4 +78,29 @@ TEST_CASE("неверная дымка: бой не начинается") {
         setup.environment.haze_visibility_m = wrong;
         CHECK_THROWS_AS(Battle(std::move(setup), lively::make_parts(), lively::make_catalog(), {}), std::invalid_argument);
     }
+}
+
+TEST_CASE("список стрелявших совпадает с отметками на телах") {
+    struct Watcher final : Perception {
+        std::atomic<int>* shots;
+        std::vector<Percept> observe(const PerceptionInput& in) const override {
+            std::vector<FighterId> fired;
+            for (const Body& body : in.world.bodies) {
+                if (body.fired) fired.push_back(body.id);
+            }
+            if (!std::equal(fired.begin(), fired.end(), in.world.shooters.begin(), in.world.shooters.end())) {
+                throw std::logic_error("список стрелявших не тот");
+            }
+            *shots += static_cast<int>(fired.size());
+            return lively::Perception{}.observe(in);
+        }
+    };
+    std::atomic<int> shots = 0;
+    Parts parts = lively::make_parts();
+    auto watcher = std::make_unique<Watcher>();
+    watcher->shots = &shots;
+    parts.perception = std::move(watcher);
+    Battle battle(lively::make_setup(40, 5), std::move(parts), lively::make_catalog(), {});
+    for (int i = 0; i < 200; ++i) battle.step();
+    CHECK(shots > 0);
 }
