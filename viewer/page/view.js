@@ -785,8 +785,9 @@
   // --- Кадр ---
   let before = null, rested = 0;
   function paint(now) {
-    if (playing && before !== null) {
-      time = Math.min(battle.lastTick, time + Math.min(250, now - before) / 1000 * perSecond * Number($('speed').value));
+    // Метка кадра бывает чуть раньше прошлого рисования, назад время не идёт. В скрытой вкладке бой стоит.
+    if (playing && before !== null && !document.hidden) {
+      time = Math.min(battle.lastTick, time + Math.max(0, Math.min(600, now - before)) / 1000 * perSecond * Number($('speed').value));
       if (time >= battle.lastTick) play(false);
       drawn = true;
     }
@@ -816,8 +817,8 @@
     }
   }
   function frame(now) {
+    requestAnimationFrame(frame);  // раньше рисования: ошибка в одном кадре не должна остановить остальные
     paint(now);
-    requestAnimationFrame(frame);
   }
 
   if (film.note) {
