@@ -1,0 +1,19 @@
+# Угрозы глазами бойца, эпоха 2014–2015. Новая угроза это новая запись в конце файла.
+# saved_by и can_respond это проектное решение. Остальные угрозы (дроны) появятся вместе со своими эпохами.
+
+[[threat]]
+name = "Стрелок"
+saved_by = ["parapet", "smoke"]
+can_respond = "yes"
+
+[[threat]]
+name = "Мины и артиллерия"
+saved_by = ["trench", "overhead"]
+can_respond = "no"
+[threat.numbers]
+warning_time_s = { value = 2, min = 1, max = 3, provisional = "сколько секунд слышен подлёт: догадка, измерений не нашли" }
+
+[[threat]]
+name = "Растяжка или мина на земле"
+saved_by = ["go_around", "stand_still"]
+can_respond = "sometimes" # снять, если умеет

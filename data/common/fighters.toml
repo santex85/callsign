@@ -1,0 +1,188 @@
+# Восемь бойцов прототипа. Люди вымышленные.
+# Место на карте, приказ и знания ставит сценарий.
+# Черты: 1 мало, 3 как у большинства, 5 очень много. Сумма у каждого 18, чтобы не было героя без слабостей.
+
+[marks]
+composure = { min = 1, max = 5, design = "черта характера, шкала прототипа" }
+discipline = { min = 1, max = 5, design = "черта характера, шкала прототипа" }
+initiative = { min = 1, max = 5, design = "черта характера, шкала прототипа" }
+care = { min = 1, max = 5, design = "черта характера, шкала прототипа" }
+observation = { min = 1, max = 5, design = "черта характера, шкала прототипа" }
+endurance = { min = 1, max = 5, design = "черта характера, шкала прототипа" }
+experience = { min = 0, max = 1, provisional = "новичок 0, обстрелян 0.5, опытный 1" }
+stress = { min = 0, max = 1, provisional = "низкий 0.2, средний 0.5, высокий 0.8" }
+trust_in_commander = { min = 0, max = 1, provisional = "спорит 0.4, не знает 0.5, скорее да 0.7, полностью 0.9, сам командир 1" }
+fatigue = { min = 0, max = 1, provisional = "отдохнувший; другое ставит сценарий" }
+hours_awake = { min = 0, max = 100, provisional = "отдохнувший; другое ставит сценарий" }
+rounds_loaded = { min = 0, max = 100, provisional = "полный магазин или лента" }
+rounds_spare = { min = 0, max = 600, provisional = "сколько носили в 2014–2015, не нашли" }
+grenades = { min = 0, max = 6, provisional = "сколько носили в 2014–2015, не нашли" }
+bandages = { min = 0, max = 20, provisional = "сколько носили в 2014–2015, не нашли" }
+
+[[fighter]]
+name = "Мастер"
+side = "ours"
+composure = 5
+discipline = 4
+initiative = 3
+care = 3
+observation = 2
+endurance = 1
+experience = 1.0
+stress = 0.5
+trust_in_commander = 1.0
+fatigue = 0
+hours_awake = 0
+weapon = "АК-74"
+rounds_loaded = 30
+rounds_spare = 180
+grenade = "РГД-5"
+grenades = 2
+bandages = 2
+
+[[fighter]]
+name = "Сыч"
+side = "ours"
+composure = 4
+discipline = 3
+initiative = 2
+care = 1
+observation = 5
+endurance = 3
+experience = 1.0
+stress = 0.8
+trust_in_commander = 0.9
+fatigue = 0
+hours_awake = 0
+weapon = "АК-74"
+rounds_loaded = 30
+rounds_spare = 180
+grenade = "РГД-5"
+grenades = 2
+bandages = 2
+
+[[fighter]]
+name = "Кремень"
+side = "ours"
+composure = 3
+discipline = 5
+initiative = 1
+care = 3
+observation = 1
+endurance = 5
+experience = 1.0
+stress = 0.5
+trust_in_commander = 0.9
+fatigue = 0
+hours_awake = 0
+weapon = "ПКМ"
+rounds_loaded = 100
+rounds_spare = 300
+grenade = "РГД-5"
+grenades = 2
+bandages = 2
+
+[[fighter]]
+name = "Спичка"
+side = "ours"
+composure = 2
+discipline = 2
+initiative = 4
+care = 2
+observation = 4
+endurance = 4
+experience = 0.5
+stress = 0.2
+trust_in_commander = 0.7
+fatigue = 0
+hours_awake = 0
+weapon = "АК-74"
+rounds_loaded = 30
+rounds_spare = 180
+grenade = "РГД-5"
+grenades = 2
+bandages = 2
+
+[[fighter]]
+name = "Лис"
+side = "ours"
+composure = 4
+discipline = 1
+initiative = 5
+care = 2
+observation = 4
+endurance = 2
+experience = 0.5
+stress = 0.2
+trust_in_commander = 0.4
+fatigue = 0
+hours_awake = 0
+weapon = "АК-74"
+rounds_loaded = 30
+rounds_spare = 180
+grenade = "РГД-5"
+grenades = 2
+bandages = 2
+
+[[fighter]]
+name = "Док"
+side = "ours"
+composure = 3
+discipline = 4
+initiative = 2
+care = 4
+observation = 3
+endurance = 2
+experience = 1.0
+stress = 0.5
+trust_in_commander = 0.7
+fatigue = 0
+hours_awake = 0
+weapon = "АК-74"
+rounds_loaded = 30
+rounds_spare = 180
+grenade = "РГД-5"
+grenades = 2
+bandages = 8
+
+[[fighter]]
+name = "Якорь"
+side = "ours"
+composure = 2
+discipline = 2
+initiative = 4
+care = 5
+observation = 1
+endurance = 4
+experience = 0.5
+stress = 0.5
+trust_in_commander = 0.7
+fatigue = 0
+hours_awake = 0
+weapon = "АК-74"
+rounds_loaded = 30
+rounds_spare = 180
+grenade = "РГД-5"
+grenades = 2
+bandages = 2
+
+[[fighter]]
+name = "Малёк"
+side = "ours"
+composure = 1
+discipline = 4
+initiative = 2
+care = 3
+observation = 4
+endurance = 4
+experience = 0.0
+stress = 0.2
+trust_in_commander = 0.5
+fatigue = 0
+hours_awake = 0
+weapon = "АК-74"
+rounds_loaded = 30
+rounds_spare = 180
+grenade = "РГД-5"
+grenades = 2
+bandages = 2
