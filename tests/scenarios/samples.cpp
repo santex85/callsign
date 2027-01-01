@@ -230,6 +230,11 @@ Sample sample5() {
         if (c.fighter != "Лис" || c.t < 30) return;
         stand(m, {65.0f, 77.0f, 0.0f}, Stance::Standing);
         m.mind.knowledge.contacts.assign(1, spotted(m.puppets.front().pose.position, c.tick));
+    }}, {"сорвался и убежал за край карты", [](const Cue& c, Moment& m) {
+        if (c.fighter != "Спичка" || c.t < 20) return;
+        stand(m, Vec3{50.0f, 105.0f, 0.0f}, Stance::Standing);
+        m.mind.state.fear_stage = FearStage::Apathetic;
+        if (m.decision) m.decision->reason.arguments.assign(1, {Argument::State, 1.0f});
     }}};
     return s;
 }

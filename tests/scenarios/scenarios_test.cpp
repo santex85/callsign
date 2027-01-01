@@ -3,6 +3,7 @@
 #include <iostream>
 #include <memory>
 #include <set>
+#include <vector>
 
 #include "callsign/actions/stub.hpp"
 #include "callsign/app/assemble.hpp"
@@ -15,6 +16,7 @@
 #include "callsign/state/stub.hpp"
 #include "callsign/terrain/stub.hpp"
 #include "callsign/terrain/terrain.hpp"
+#include "callsign/loop/workers.hpp"
 #include "doctest/doctest.h"
 #include "samples.hpp"
 #include "scenario.hpp"
@@ -54,6 +56,14 @@ struct InstantBallistics final : Ballistics {
     }
 };
 
+// Считает независимые отчёты в нескольких потоках. Сверять их надо снаружи, в одном потоке.
+template <class Work>
+std::vector<Report> at_once(std::size_t count, Work&& work) {
+    std::vector<Report> reports(count);
+    Workers(0).for_each(count, [&](std::size_t i) { reports[i] = work(i); });
+    return reports;
+}
+
 const Rule* find_rule(const Report& report, const std::string& text) {
     const auto& rules = report.rules();
     const auto found = std::find_if(rules.begin(), rules.end(), [&](const Rule& r) { return r.text == text; });
@@ -78,14 +88,20 @@ bool everywhere_in_main_trench(Test&& test) {
 TEST_CASE("боец-образец проходит, и каждое нарушение ломает своё правило") {
     for (const Sample& sample : all_samples()) {
         CAPTURE(sample.scenario.title);
-        const Report ideal = perform(sample, {});
+        // Прогоны не зависят друг от друга и считаются одновременно, а судим их по порядку.
+        std::vector<Play> plays{Play{}};
+        for (const Violation& violation : sample.violations) plays.push_back(violation.spoil);
+        for (const Variation& variation : sample.accepted) plays.push_back(variation.change);
+        const std::vector<Report> reports = at_once(plays.size(), [&](std::size_t i) { return perform(sample, plays[i]); });
+        auto next = reports.begin();
+        const Report& ideal = *next++;
         INFO(ideal.text());
         CHECK(ideal.passed());
 
         std::set<std::string> broken;
         for (const Violation& violation : sample.violations) {
             CAPTURE(violation.rule);
-            const Report report = perform(sample, violation.spoil);
+            const Report& report = *next++;
             const Rule* rule = find_rule(report, violation.rule);
             REQUIRE(rule);
             CHECK_FALSE(rule->holds());
@@ -94,7 +110,7 @@ TEST_CASE("боец-образец проходит, и каждое наруш�
         }
         for (const Variation& variation : sample.accepted) {
             CAPTURE(variation.what);
-            const Report report = perform(sample, variation.change);
+            const Report& report = *next++;
             INFO(report.text());
             CHECK(report.passed());
         }
@@ -124,9 +140,11 @@ TEST_CASE("срыв снимает запреты, но только если о
 
 TEST_CASE("на заглушках все десять запускаются и не проходят") {
     const Catalog& catalog = game_catalog();
-    for (const Scenario& scenario : all_scenarios()) {
-        CAPTURE(scenario.title);
-        const Report report = run_scenario(scenario, catalog, stub_parts, 1);
+    const auto scenarios = all_scenarios();
+    const auto reports = at_once(scenarios.size(), [&](std::size_t i) { return run_scenario(scenarios[i], catalog, stub_parts, 1); });
+    for (std::size_t i = 0; i < scenarios.size(); ++i) {
+        CAPTURE(scenarios[i].title);
+        const Report& report = reports[i];
         const Rule* weapons = find_rule(report, "оружие сценария есть в каталоге");
         REQUIRE(weapons);
         CHECK(weapons->holds());  // не прошёл из-за поведения, а не из-за пустого каталога
@@ -188,6 +206,12 @@ TEST_CASE("местность сценариев такая, как описан
         CHECK(scene.covered(pose_at(kPost, Stance::Standing, false, 0.0f)));
         CHECK_FALSE(scene.covered(pose_at(kPost, Stance::Standing, true, 0.0f)));
         CHECK_FALSE(scene.covered(pose_at({50.0f, 18.5f, 0.0f}, Stance::Prone, false, 0.0f)));
+    }
+    SUBCASE("луч проходит и за краем карты, а на карте по-прежнему упирается в бруствер") {
+        const MapDesc map = first_scene(shooter_cover_near()).setup.map;
+        CHECK(clear_line(map, {-5.0f, 50.0f, 1.0f}, {105.0f, 50.0f, 1.0f}, true));
+        CHECK(clear_line(map, {10.0f, -5.0f, 1.0f}, {10.0f, 105.0f, 1.0f}, true));
+        CHECK_FALSE(clear_line(map, {50.0f, -5.0f, 0.2f}, {50.0f, 105.0f, 0.2f}, true));
     }
     SUBCASE("1: стрелка из окопа не видно, а пуля долетает") {
         const Scene scene = first_scene(bullet_from_nowhere());
@@ -271,8 +295,9 @@ TEST_CASE("настоящая земля видит местность сцен�
 TEST_CASE("на текущей сборке игры все десять запускаются") {
     const Catalog& catalog = game_catalog();
     int passed = 0;
-    for (const Scenario& scenario : all_scenarios()) {
-        const Report report = run_scenario(scenario, catalog, game_parts, 1);
+    const auto scenarios = all_scenarios();
+    for (const Report& report :
+         at_once(scenarios.size(), [&](std::size_t i) { return run_scenario(scenarios[i], catalog, game_parts, 1); })) {
         CHECK_FALSE(report.rules().empty());
         passed += report.passed() ? 1 : 0;
     }
@@ -283,12 +308,13 @@ TEST_CASE("на текущей сборке игры все десять зап�
 // поэтому запускается отдельной командой, см. README.md.
 TEST_CASE("приёмка" * doctest::skip()) {
     const Catalog& catalog = game_catalog();
-    for (const Scenario& scenario : all_scenarios()) {
-        SUBCASE((std::to_string(scenario.number) + ". " + scenario.title).c_str()) {
-            const Report report = run_scenario(scenario, catalog, game_parts);
-            std::cout << scenario.number << ". " << scenario.title << ": " << (report.passed() ? "проходит" : "НЕ проходит") << "\n"
-                      << report.text() << "  не проверяется: " << scenario.not_checked << "\n\n";
-            CHECK(report.passed());
-        }
+    const auto scenarios = all_scenarios();
+    const auto reports = at_once(scenarios.size(), [&](std::size_t i) { return run_scenario(scenarios[i], catalog, game_parts); });
+    for (std::size_t i = 0; i < scenarios.size(); ++i) {
+        const Scenario& scenario = scenarios[i];
+        CAPTURE(scenario.title);
+        std::cout << scenario.number << ". " << scenario.title << ": " << (reports[i].passed() ? "проходит" : "НЕ проходит") << "\n"
+                  << reports[i].text() << "  не проверяется: " << scenario.not_checked << "\n\n";
+        CHECK(reports[i].passed());
     }
 }
