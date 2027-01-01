@@ -6,7 +6,7 @@
 unreal/probe.sh build     # собрать ядро и проект, нужен Mac с Unreal 5.9
 unreal/probe.sh quick     # короткий прогон: всё ли работает
 unreal/probe.sh measure   # весь замер, 100, 200 и 500 на сторону
-unreal/probe.sh look 200  # просто посмотреть
+unreal/look.command 200   # посмотреть самому: соберёт и откроет, клавиши написаны на экране, Esc закрывает
 ```
 
 ## Устройство

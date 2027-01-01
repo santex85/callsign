@@ -24,6 +24,7 @@ class UStaticMesh;
 //   -Fps=0          предел кадров, 0 без предела
 //   -Measure=20 -Settle=5   секунд замера и ожидания перед ним на каждую камеру
 //   -Hold           после замера не закрываться
+//   -Watch          не замер, а просмотр: камерой управляет человек, показатели на экране. Всё в ProbeWatch.cpp
 UCLASS()
 class AProbeBattle : public AActor
 {
@@ -34,6 +35,10 @@ public:
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+
+	// Для просмотра: что написать на экране.
+	TArray<FString> WatchNumbers() const;
+	TArray<FString> WatchKeys() const;
 
 private:
 	struct FFrameRow
@@ -61,6 +66,12 @@ private:
 	void RecordFrame(double Now);
 	void Finish();
 	void TakePictures();
+	void WatchBegin();
+	void WatchFrame(double Now);
+	void WatchCount(double Now, double FrameMs);
+	void WatchInput(float Seconds);
+	void WatchFighter(bool bOtherSide);
+	void WatchPlaceCamera();
 	void Fail(const FString& Why);
 
 	UPROPERTY() TObjectPtr<UStaticMesh> Cube;
@@ -76,7 +87,7 @@ private:
 	FString LibPath, DataDir, OutPath, BattleKind = TEXT("battle"), Quality = TEXT("full"), Scene = TEXT("map"), Shadows = TEXT("virtual");
 	int32 Side = 100, Threads = 0;
 	float FpsLimit = 0.0f, MeasureSeconds = 20.0f, SettleSeconds = 5.0f;
-	bool bHold = false;
+	bool bHold = false, bWatch = false;
 
 	const callsign_bridge* Bridge = nullptr;
 	callsign_battle* Battle = nullptr;
@@ -92,6 +103,26 @@ private:
 	int32 PictureFrames = 0;
 	bool bDone = false;    // замер записан, дальше только снимки экрана
 	bool bFailed = false;
+
+	// Просмотр.
+	enum class EWatchView { Top, Command, Fighter, Free };
+	EWatchView WatchView = EWatchView::Fighter;
+	FRotator WatchLook = FRotator(-25.0, -90.0, 0.0);
+	FVector WatchPlace = FVector::ZeroVector;
+	double WatchDistance = 1000.0;
+	bool bShowKeys = true;
+	struct FWatchStep
+	{
+		double EndedS = 0.0, Ms = 0.0;
+	};
+	TArray<FWatchStep> WatchSteps;  // за последние секунды
+	double WorstStepMs = 0.0;
+	int32 LateSteps = 0, FramesCounted = 0;
+	double CountedSince = 0.0, CpuAtCount = 0.0, LongestFrameMs = 0.0;
+	double ShownFps = 0.0, ShownLongestMs = 0.0, ShownCores = 0.0, ShownGameMs = 0.0, ShownRenderMs = 0.0, ShownGpuMs = 0.0;
+	double GameSum = 0.0, RenderSum = 0.0, GpuSum = 0.0;
+	int32 InRanks[2] = {0, 0}, OfAll[2] = {0, 0};
+
 	TArray<FFrameRow> Frames;
 	TArray<FTransform> Scratch[3], HeadPlaces, RiflePlaces, TracerPlaces;
 };

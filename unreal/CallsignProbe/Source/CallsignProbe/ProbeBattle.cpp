@@ -95,7 +95,8 @@ void AProbeBattle::BeginPlay()
 	Camera = GetWorld()->SpawnActor<ACameraActor>();
 	Camera->GetCameraComponent()->SetFieldOfView(CameraFov);
 	Camera->GetCameraComponent()->SetConstraintAspectRatio(false);
-	Frames.Reserve(200000);
+	if (bWatch) WatchBegin();
+	else Frames.Reserve(200000);
 	ShowBattle();
 	MoveCamera();
 	QuietSince = PreviousFrame = FPlatformTime::Seconds();
@@ -132,6 +133,7 @@ void AProbeBattle::ReadOptions()
 	FParse::Value(Line, TEXT("Measure="), MeasureSeconds);
 	FParse::Value(Line, TEXT("Settle="), SettleSeconds);
 	bHold = FParse::Param(Line, TEXT("Hold"));
+	bWatch = FParse::Param(Line, TEXT("Watch"));
 }
 
 bool AProbeBattle::OpenBattle()
@@ -163,7 +165,7 @@ bool AProbeBattle::OpenBattle()
 	Wish.per_side = static_cast<uint32>(Side);
 	Wish.threads = static_cast<uint32>(Threads);
 	Wish.kind = BattleKind == TEXT("heavy") ? 1 : BattleKind == TEXT("volley") ? 2 : 0;
-	Wish.seconds = CameraCount * (SettleSeconds + MeasureSeconds) + 1.0;
+	Wish.seconds = bWatch ? 1800.0 : CameraCount * (SettleSeconds + MeasureSeconds) + 1.0;
 	Battle = Bridge->open(&Wish);
 	if (!Battle)
 	{
@@ -468,6 +470,11 @@ void AProbeBattle::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	if (!Battle || bFailed) return;
 	const double Now = FPlatformTime::Seconds();
+	if (bWatch)
+	{
+		WatchFrame(Now);
+		return;
+	}
 	if (!bDone) RecordFrame(Now);
 	PreviousFrame = Now;
 

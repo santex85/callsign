@@ -4,7 +4,7 @@
 #   unreal/probe.sh quick                   короткий прогон 100 на 100: проверить, что всё работает
 #   unreal/probe.sh measure [100 200 500]   весь замер
 #   unreal/probe.sh recheck                 короткий повтор: залпы на 500, испорченные прогоны, бой без Unreal и рядом с ним
-#   unreal/probe.sh look [100]              просто посмотреть бой, окно закрыть самому
+#   unreal/probe.sh look [100] [battle|volley] [full|light]   посмотреть бой самому, клавиши на экране, Esc закрывает
 # UE=папка Unreal, OUT=новая папка для результата, RES=размер экрана, THREADS=потоков ядра (0: сколько есть).
 set -eu
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -180,9 +180,10 @@ quick)
     quick_runs
     finish ;;
 look)
-    mkdir -p "$OUT"
-    RES=1920x1080w  # w: обычное окно
-    play look "${1:-100}" battle full 60 600 5 || true ;;
+    [ -f "$module" ] && [ -f "$lib" ] || { echo "Сначала: unreal/probe.sh build" >&2; exit 1; }
+    exec "$UE/Engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor" "$project" -game -Res="$RES" -ForceRes \
+        -nosplash -nosound -unattended -abslog="$build/look-log.txt" -CallsignLib="$lib" -CallsignData="$root/data" -Threads="$THREADS" \
+        -Watch -Side="${1:-100}" -Battle="${2:-battle}" -Quality="${3:-full}" > /dev/null 2>&1 ;;
 recheck)
     mkdir -p "$OUT"
     describe
