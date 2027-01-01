@@ -72,7 +72,7 @@ Parts assemble_parts(const AssemblyInput& input) {
 }
 
 void introduce_squads(BattleSetup& setup, std::size_t squad_size) {
-    constexpr float place_error_m = 1.0f;  // где стоят, показали до боя: шаг влево, шаг вправо
+    constexpr float place_error_m = 1.0f;  // временное: где стоят, показали до боя, шаг влево, шаг вправо
     if (squad_size == 0) return;
     for (const Side side : {Side::Ours, Side::Theirs}) {
         std::vector<std::uint32_t> people;

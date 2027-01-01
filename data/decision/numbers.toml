@@ -110,7 +110,7 @@ unknown_own = { value = 0.5, min = 0.3, max = 0.7, provisional = "пока ни�
 unknown_near = { value = 0.3, min = 0, max = 0.5, provisional = "насколько это меняет знакомый свой или враг рядом с ним" }
 unknown_near_m = { value = 15, min = 5, max = 30, provisional = "рядом это ближе этого" }
 unknown_fired = { value = 0.1, min = 0, max = 0.5, provisional = "пули с его стороны проходят вплотную: сомнений остаётся столько" }
-fired_at_me_s = { value = 10, min = 3, max = 60, provisional = "столько помнит, что оттуда стреляли по нему" }
+fired_at_me_s = { value = 30, min = 3, max = 60, provisional = "столько помнит, что оттуда стреляли по нему" }
 empty_m = { value = 2, min = 1, max = 5, provisional = "помнит врага ближе этого, а не видит: его там уже нет" }
 grenade_nerve = { value = 0.5, min = 0, max = 1.5, provisional = "хладнокровный и опытный решается, остальные тянут" }
 grenade_margin_s = { value = 0.8, min = 0.5, max = 2, provisional = "сколько ещё не высовывается сверх времени запала" }
