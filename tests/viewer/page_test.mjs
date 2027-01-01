@@ -163,7 +163,7 @@ assert.match(view(-1, -1, -1).text, /неизвестный: не понял, с
 // Поза врага в памяти и поза цели, когда боец их знает.
 assert.match(battle.contactView(flint, {subject: foe, side: 1, x: 0, y: 0, error: 1, confidence: 90, noticed: 0, condition: -1, stance: 2}, 0).text, /запомнил: лежит/);
 assert.doesNotMatch(view(1, 2).text, /запомнил/);
-assert.match(battle.optionText(flint, 0, {kind: 4, x: 0, y: 0, stance: 0, targetStance: 1}), /, цель пригнулся$/);
+assert.match(battle.optionText(flint, 0, {kind: 4, x: 0, y: 0, stance: 0, targetStance: 1}), /, поза цели: пригнулся$/);
 
 // Срыв виден в важном, возвращение в себя нет. Свой, принятый за врага, назван своим.
 const broken = changed(f => {

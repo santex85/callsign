@@ -280,7 +280,7 @@ function openBattle(film) {
       const name = words.action[o.kind];
       return name.charAt(0).toUpperCase() + name.slice(1) + (o.kind === 2 ? ': ' + words.stance[o.stance] : '') +
         (battle.hasTarget(o.kind) ? ', ' + battle.whereText(battle.pose(i, tick), o) : '') +
-        (o.targetStance >= 0 ? ', цель ' + words.stance[o.targetStance] : '');
+        (o.targetStance >= 0 ? ', поза цели: ' + words.stance[o.targetStance] : '');
     },
     chosenText(i, index) {
       const {tick, chosen} = battle.choice(i, index);
