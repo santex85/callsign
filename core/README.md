@@ -2,7 +2,7 @@
 
 ## Устройство
 
-- `contracts/`: общие типы и границы частей. Начинать с [`parts.hpp`](contracts/include/callsign/contracts/parts.hpp), там же шесть правил для всех частей.
+- `contracts/`: общие типы и границы частей. Начинать с [`parts.hpp`](contracts/include/callsign/contracts/parts.hpp), там же шесть правил для всех частей. Общие формулы (число пи, сила тяжести, влияние черты) в [`formulas.hpp`](contracts/include/callsign/contracts/formulas.hpp), свои копии не заводить.
 - `loop/`: шаг боя, расписание решений, потоки.
 - `app/`: единственное место, где части соединяются. Какая часть настоящая, а какая заглушка, решает `assemble_parts`.
 - остальные папки: по одной части в каждой.
