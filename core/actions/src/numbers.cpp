@@ -36,6 +36,7 @@ ActionNumbers read_numbers(const ParameterTable& table) {
                                      {"thrifty_magazines", &n.thrifty_magazines}, {"peek_s", &n.peek_s}, {"throw_s", &n.throw_s},
                                      {"throw_error_mrad", &n.throw_error_mrad}, {"throw_stress_error", &n.throw_stress_error},
                                      {"release_m", &n.release_m}, {"bandage_s", &n.bandage_s}, {"resume_m", &n.resume_m},
+                                     {"patience_s", &n.patience_s}, {"squeeze_share", &n.squeeze_share}, {"taken_near_m", &n.taken_near_m},
                                      {"run_audible_m", &n.run_audible_m}, {"crouch_audible_m", &n.crouch_audible_m},
                                      {"crawl_audible_m", &n.crawl_audible_m}, {"reload_audible_m", &n.reload_audible_m}}) {
         read(name, *into, 0.0f);

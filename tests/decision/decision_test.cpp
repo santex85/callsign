@@ -1028,3 +1028,48 @@ TEST_CASE("плохие числа видно при создании") {
     CHECK_THROWS_AS(make_decision(unfinished, numbers()), std::out_of_range);
     CHECK_NOTHROW(make_decision(Catalog{}, numbers()));
 }
+
+TEST_CASE("занятое укрытие: туда, где кто-то уже лежит, не бежит, а выбирает свободное") {
+    const auto neighbour = [](Vec3 place, float confidence, Condition condition = Condition::Active) {
+        Contact c;
+        c.id = 50;
+        c.subject = FighterId{3};
+        c.side = Side::Ours;
+        c.last_position = place;
+        c.confidence = confidence;
+        c.last_noticed = 1000;
+        c.condition = condition;
+        return c;
+    };
+    // Куда собирается бежать: выбрал он это или только обдумал.
+    const auto runs_to = [](const Situation& s) {
+        const Decision d = s.decide();
+        std::vector<Vec3> places;
+        if (d.keep_current) places.push_back(s.activity.action.target);
+        else if (d.action.kind == ActionKind::MoveTo) places.push_back(d.action.target);
+        for (const RejectedOption& other : d.rejected) {
+            if (other.action.kind == ActionKind::MoveTo) places.push_back(other.action.target);
+        }
+        REQUIRE(!places.empty());
+        for (const Vec3 place : places) CHECK(place == places.front());
+        return places.front();
+    };
+    Situation s;
+    s.enemy(60);
+    s.trench_at({53, 20, 0});
+    s.trench_at({50, 12, 0});
+    CHECK(runs_to(s) == Vec3{53, 20, 0});
+    for (const Condition condition : {Condition::Active, Condition::Dead}) {
+        Situation taken = s;
+        taken.knowledge.contacts.push_back(neighbour({53.2f, 20, 0}, 1.0f, condition));
+        CHECK(runs_to(taken) == Vec3{50, 12, 0});
+        // И начатый бег туда не продолжает.
+        taken.activity = {{ActionKind::MoveTo, {53, 20, 0}, Stance::Standing}, ActionPhase::Running, 2.0f, {}, 0};
+        CHECK(runs_to(taken) == Vec3{50, 12, 0});
+    }
+    Situation beside = s, forgotten = s;
+    beside.knowledge.contacts.push_back(neighbour({54.5f, 20, 0}, 1.0f));
+    CHECK(runs_to(beside) == Vec3{53, 20, 0});
+    forgotten.knowledge.contacts.push_back(neighbour({53, 20, 0}, 0.05f));
+    CHECK(runs_to(forgotten) == Vec3{53, 20, 0});
+}
