@@ -9,6 +9,7 @@
 #include "callsign/journal/journal.hpp"
 #include "callsign/knowledge/knowledge.hpp"
 #include "callsign/knowledge/stub.hpp"
+#include "callsign/navigation/navigation.hpp"
 #include "callsign/navigation/stub.hpp"
 #include "callsign/perception/perception.hpp"
 #include "callsign/perception/stub.hpp"
@@ -46,7 +47,10 @@ std::unique_ptr<DataLoader> make_data_loader() { return make_data(); }
 Parts assemble_parts(const AssemblyInput& input) {
     Parts parts;
     parts.terrain = make_terrain(input.map);
-    parts.navigation = make_stub_navigation();
+    // Без папки данных нет размеров тела: путь тогда прямая линия, укрытий нет.
+    parts.navigation = input.data_dir.empty()
+                           ? make_stub_navigation()
+                           : make_navigation(input.map, *parts.terrain, input.catalog.body, part_numbers(input, "navigation"));
     // Без папки данных нет ни чисел, ни размеров тела: смотреть и слушать нечем.
     parts.perception = input.data_dir.empty()
                            ? make_stub_perception()

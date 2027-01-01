@@ -30,5 +30,5 @@ SANITIZE=address,undefined ./check.sh   # поиск ошибок памяти
 | `core/` | ядро, [как устроено и как написать часть](core/README.md) |
 | `tests/` | проверки, своя папка у каждой части |
 | `data/` | числа, своя папка у каждой части, общее в `data/common` |
-| `viewer/` | просмотрщик боя, пока пусто |
+| `viewer/` | просмотрщик боя в браузере, [как открыть](viewer/README.md) |
 | `third_party/` | [чужие библиотеки](third_party/README.md) |
