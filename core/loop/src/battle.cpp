@@ -155,15 +155,24 @@ void Battle::deliver_events() {
         inbox.own_events.clear();
         inbox.sounds.clear();
     }
+    std::vector<const Event*> sounds;
     for (const Event& event : events_) {
         if (const auto target = event_target(event.body)) inboxes_.at(target->value).own_events.push_back(event.body);
-        if (const auto* sound = std::get_if<Sound>(&event.body)) {
-            nearby_.for_each_near(ground(sound->origin), sound->audible_radius_m, [&](FighterId id) {
-                if (event.cause == id && !heard_by_its_cause(sound->kind)) return;
-                inboxes_[id.value].sounds.push_back(*sound);
-            });
-        }
+        if (std::holds_alternative<Sound>(event.body)) sounds.push_back(&event);
     }
+    if (sounds.empty()) return;
+    // После залпа каждый слышит сотни звуков сразу. Поэтому каждый собирает свои сам, в порядке событий.
+    workers_.for_each(bodies_.size(), [&](std::size_t i) {
+        const Vec2 ear = ground(bodies_[i].pose.position);
+        for (const Event* event : sounds) {
+            const Sound& sound = std::get<Sound>(event->body);
+            const Vec2 origin = ground(sound.origin);
+            const float dx = ear.x - origin.x, dy = ear.y - origin.y, radius_m = sound.audible_radius_m;
+            if (!(radius_m >= 0.0f) || !(dx * dx + dy * dy <= radius_m * radius_m)) continue;
+            if (event->cause == bodies_[i].id && !heard_by_its_cause(sound.kind)) continue;
+            inboxes_[i].sounds.push_back(sound);
+        }
+    });
 }
 
 // Закончил дело: решает, что дальше, не дожидаясь своей очереди. Три ограничения, чтобы не думать каждый шаг:

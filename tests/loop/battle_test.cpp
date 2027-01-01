@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cmath>
 #include <limits>
 #include <map>
 #include <mutex>
@@ -346,4 +347,50 @@ TEST_CASE("решение знает, давно ли боец стрелял с
     for (int i = 0; i < 400; ++i) battle.step();
     CHECK(log.checked > 20);
     CHECK(log.silent > 20);
+}
+
+TEST_CASE("залп слышен каждому своими звуками и в порядке событий при любом числе потоков") {
+    constexpr int kFighters = 30, kSounds = 200;
+    const auto origin = [](int n) { return Vec3{static_cast<float>(n * 37 % 300), 0, 0}; };
+    const auto radius = [](int n) { return n % 7 == 0 ? -1.0f : static_cast<float>(10 + n % 50); };
+    struct Ears final : Perception {
+        std::vector<std::vector<float>>* heard;  // у каждого бойца свой список, потоки не мешают друг другу
+        std::vector<Percept> observe(const PerceptionInput& in) const override {
+            for (const Sound& sound : in.sounds) (*heard)[in.self.id.value].push_back(sound.origin.x);
+            return {};
+        }
+    };
+    struct Bangs final : Ballistics {
+        BallisticsResult advance(const BallisticsInput& in) const override {
+            BallisticsResult result;
+            for (const Launch& launch : in.launches) {
+                result.events.push_back({launch.shooter, Sound{SoundKind::Explosion, launch.muzzle, launch.aim_point.x}});
+            }
+            return result;
+        }
+    };
+    std::vector<std::vector<float>> expected(kFighters);
+    for (int i = 0; i < kFighters; ++i) {
+        for (int n = 0; n < kSounds; ++n) {
+            if (radius(n) >= 0.0f && std::abs(origin(n).x - static_cast<float>(i * 10)) <= radius(n)) {
+                expected[static_cast<std::size_t>(i)].push_back(origin(n).x);
+            }
+        }
+    }
+    for (const unsigned threads : {1u, 4u, 15u}) {
+        CAPTURE(threads);
+        std::vector<std::vector<float>> heard(kFighters);
+        Parts parts = lively::make_parts();
+        auto ears = std::make_unique<Ears>();
+        ears->heard = &heard;
+        parts.perception = std::move(ears);
+        parts.actions = std::make_unique<EndlessActions>();
+        parts.ballistics = std::make_unique<Bangs>();
+        BattleSetup setup;
+        for (int i = 0; i < kFighters; ++i) setup.fighters.push_back(at(static_cast<float>(i * 10), 0));
+        for (int n = 0; n < kSounds; ++n) setup.scripted_launches.push_back({2, {std::nullopt, {}, origin(n), {radius(n), 0, 0}}});
+        Battle battle(std::move(setup), std::move(parts), lively::make_catalog(), with_threads(threads));
+        battle.run_seconds(1.0);
+        CHECK(heard == expected);
+    }
 }
