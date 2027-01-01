@@ -12,9 +12,21 @@ header label { margin-left: auto; }
 button, select { font: inherit; color: inherit; background: #fff; border: 1px solid #b9beb4; border-radius: 6px; padding: 4px 10px; cursor: pointer; }
 button:hover { background: #eef0e8; }
 :focus-visible { outline: 3px solid #e0a100; outline-offset: 1px; }
-main { flex: 1; min-height: 0; display: grid; grid-template-columns: 220px minmax(0, 1fr) 360px; border-block: 1px solid var(--line); }
+main { flex: 1; min-height: 0; display: grid; grid-template-columns: 240px minmax(0, 1fr) 360px; border-block: 1px solid var(--line); }
 #roster, #panel { overflow: auto; background: #fff; }
-#roster { border-right: 1px solid var(--line); padding: 6px; }
+#side { display: flex; flex-direction: column; min-height: 0; background: #fff; border-right: 1px solid var(--line); }
+#tally { padding: 6px 10px; font-size: 13px; border-bottom: 1px solid var(--line); }
+#tally p { margin: 0 0 3px; border-left: 4px solid var(--side); padding-left: 7px; }
+#filter { display: flex; gap: 4px; padding: 6px 6px 0; font-size: 13px; }
+#filter select { min-width: 0; flex: 1; padding: 3px; }
+input[type=search] { font: inherit; min-width: 0; flex: 1; padding: 3px 6px; border: 1px solid #b9beb4; border-radius: 6px; }
+#roster { flex: 3 1 0; padding: 6px; }
+#side > h2 { font-size: 13px; margin: 0; padding: 6px 10px 2px; color: var(--soft); border-top: 1px solid var(--line); }
+#important { flex: 2 1 0; overflow: auto; list-style: none; margin: 0; padding: 0 6px 6px; position: relative; }
+#important button { display: grid; grid-template-columns: 2.9em 1fr; width: 100%; text-align: left; border: 0; border-left: 4px solid var(--side); border-radius: 4px; padding: 2px 6px; background: none; font-size: 13px; }
+#important button:hover { background: #eef0e8; }
+#important .now button { background: #e3e8d8; }
+#important .later { opacity: .55; }
 #roster h2 { font-size: 13px; margin: 8px 6px 2px; color: var(--soft); }
 #roster button { display: block; width: 100%; text-align: left; border: 0; border-left: 4px solid var(--side); border-radius: 4px; margin: 2px 0; padding: 3px 8px; background: none; }
 #roster button:hover { background: #eef0e8; }
@@ -55,9 +67,11 @@ footer { padding: 6px 16px 10px; background: #fff; }
 #seek { width: 100%; margin: 0; }
 @media (max-width: 900px) {
   html, body { height: auto; }
-  main { display: block; }
-  #field { height: 55vh; }
+  main { display: flex; flex-direction: column; }
+  #field { order: -1; flex: none; height: 55vh; }
   #whose { display: none; }
+  #side { display: block; border: 0; }
+  #important { max-height: 30vh; }
   #roster { display: flex; overflow-x: auto; border: 0; }
   #roster h2 { display: none; }
   #roster button { width: 130px; flex: none; }

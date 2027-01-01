@@ -17,6 +17,7 @@ bool same(const Vec3& a, const Vec3& b) { return a == b; }
 
 bool same(const Activity& a, const Activity& b) {
     return a.action.kind == b.action.kind && same(a.action.target, b.action.target) && a.action.stance == b.action.stance &&
+           a.action.target_stance == b.action.target_stance &&
            a.phase == b.phase && a.route == b.route;
 }
 
@@ -26,7 +27,7 @@ bool same(const std::vector<Wound>& a, const std::vector<Wound>& b) {
     });
 }
 
-// Кто, чья сторона, x, y, ошибка места, уверенность, когда замечен, состояние. -1: боец не понял.
+// Кто, чья сторона, x, y, ошибка места, уверенность, когда замечен, состояние, поза. -1: боец не понял.
 std::vector<std::int64_t> numbers(const Contact& c) {
     return {c.subject ? std::int64_t{c.subject->value} : -1,
             c.side ? static_cast<int>(*c.side) : -1,
@@ -35,7 +36,8 @@ std::vector<std::int64_t> numbers(const Contact& c) {
             centimeters(c.position_error_m),
             percent(c.confidence),
             c.last_noticed,
-            c.condition ? static_cast<int>(*c.condition) : -1};
+            c.condition ? static_cast<int>(*c.condition) : -1,
+            c.stance ? static_cast<int>(*c.stance) : -1};
 }
 
 // Вид, направление, ошибка направления, уверенность, опасность, время в десятых, можно ли ответить,
