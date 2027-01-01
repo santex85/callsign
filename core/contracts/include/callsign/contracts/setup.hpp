@@ -6,6 +6,7 @@
 
 #include "callsign/contracts/ballistics.hpp"
 #include "callsign/contracts/fighter.hpp"
+#include "callsign/contracts/flare.hpp"
 #include "callsign/contracts/knowledge.hpp"
 #include "callsign/contracts/map.hpp"
 
@@ -23,7 +24,7 @@ struct FighterSpec {
 };
 
 struct Environment {
-    float light = 1.0f;  // 0 полная темнота, 1 ясный день
+    float light = 1.0f;  // 0 полная темнота, 1 ясный день. Это фон на весь бой, осветительные мины отдельно
 };
 
 // Огонь по сценарию: миномёт из-за края карты или пуля неизвестно откуда.
@@ -39,6 +40,7 @@ struct BattleSetup {
     Environment environment;
     std::vector<FighterSpec> fighters;
     std::vector<ScriptedLaunch> scripted_launches;
+    std::vector<ScriptedFlare> scripted_flares;
 };
 
 }  // namespace callsign

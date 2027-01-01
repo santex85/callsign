@@ -38,7 +38,13 @@ struct FeltDanger {
     float distance_m = 0.0f;  // ноль: попало
 };
 
-using Percept = std::variant<SeenFighter, HeardSound, FeltDanger>;
+// Увидел горящую осветительную мину.
+struct SeenFlare {
+    Vec3 direction;
+    float age_s = 0.0f;  // ноль: вспыхнула только что
+};
+
+using Percept = std::variant<SeenFighter, HeardSound, FeltDanger, SeenFlare>;
 
 // Что боец помнит о другом человеке.
 struct Contact {

@@ -1,0 +1,15 @@
+# Осветительные мины. Для советской 82-мм мины чисел не нашли, взяты мины того же калибра из каталогов изготовителей.
+# min и max это разброс между тремя каталогами.
+
+[sources]
+ill82_arsenal = "https://arsenal-defense.com/?p=741"
+ill82_bulcomers = "https://bulcomersks.com/military-products/ammunition/mortar-rounds/82mm-mortar-round-ill82/"
+m67 = "https://www.yugoimport.com/sites/default/files/documents/2024-02/82%20mm%2C%20ILL%20M67%20eng..pdf"
+
+[[flare]]
+name = "82-мм осветительная мина"
+[flare.numbers]
+burn_time_s = { value = 35, min = 30, max = 40, source = ["ill82_arsenal", "ill82_bulcomers", "m67"], comment = "35, 30 и 40 по порядку источников" }
+descent_mps = { value = 5, min = 2.4, max = 6, source = ["ill82_bulcomers", "m67"], comment = "4–6 в первом источнике, взята середина; 2,4 во втором" }
+intensity_cd = { value = 300000, min = 300000, max = 850000, source = ["ill82_arsenal", "ill82_bulcomers", "m67"], comment = "300, 850 и 500 тысяч по порядку источников, взято наименьшее" }
+burst_height_m = { value = 300, min = 300, max = 300, source = "ill82_arsenal", comment = "разброса в источнике нет" }

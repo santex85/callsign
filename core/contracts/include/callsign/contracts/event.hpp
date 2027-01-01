@@ -53,7 +53,13 @@ struct SelfAid {
     float bleeding_stopped = 0.0f;  // 0..1, сколько кровотечения убрано
 };
 
-using EventBody = std::variant<ShotFired, NearMiss, Hit, Explosion, Sound, SelfAid>;
+// Осветительная мина раскрылась и загорелась. Что горит сейчас, лежит в WorldView::flares.
+struct FlareLit {
+    FlareTypeId type;
+    Vec3 position;
+};
+
+using EventBody = std::variant<ShotFired, NearMiss, Hit, Explosion, Sound, SelfAid, FlareLit>;
 
 // Событие с настоящим виновником. Виновника видит журнал, бойцам цикл отдаёт только body.
 struct Event {

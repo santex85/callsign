@@ -27,6 +27,7 @@ trait_step  = { value = 1, min = 1, max = 1, design = "так решили дл�
 | `data/common/weapons.toml`, `threats.toml` | `load_catalog("data")` | список оружия и угроз, общие свойства |
 | `data/<часть>/weapons.toml`, `threats.toml` | там же | числа части про это оружие: `name` и `numbers` |
 | `data/common/body.toml` | там же | размеры тела для каждой позы |
+| `data/common/flares.toml` | там же | осветительные мины |
 | `data/common/fighters.toml` | `load_fighters` | бойцы, черты от 1 до 5 |
 | карта | `load_map` | см. ниже |
 
