@@ -451,6 +451,8 @@ bool CoverFinder::knows_shield(Vec3 p, const BodyShape& shape, const std::vector
                 if (known(hit.blocked_at + inside, nullptr)) return true;
             } else {
                 for (const Obstacle& o : obstacles_) {
+                    // Ствол стоит внутри листвы. Пулю держит он, и то, что листва видна, о нём не говорит.
+                    if (ray == RayKind::Bullet && o.material == Material::Foliage) continue;
                     if (touches(o, hit.blocked_at) && known(hit.blocked_at, &o)) return true;
                 }
             }

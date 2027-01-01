@@ -11,7 +11,7 @@ namespace {
 // Заведомо простой поиск: кратчайшее число метров по клеткам, без цены подъёма. Бесконечность: не дойти.
 float simple_distance(const Field& f, Vec2 from, Vec2 to) {
     const int side = static_cast<int>(f.map.width_m() / f.map.cell_m);
-    const float width = body().at(Stance::Standing, false).half_width_m - 0.001f;
+    const float width = body().at(Stance::Standing, false).half_width_m - 0.00005f;  // почти вплотную, как и сама часть: щель на миллиметр уже тела это не проход
     const auto center = [&](int i) { return Vec2{(static_cast<float>(i % side) + 0.5f) * 0.25f, (static_cast<float>(i / side) + 0.5f) * 0.25f}; };
     const auto cell = [&](Vec2 p) { return static_cast<int>(p.y / 0.25f) * side + static_cast<int>(p.x / 0.25f); };
     std::vector<float> best(static_cast<std::size_t>(side * side), std::numeric_limits<float>::infinity());
@@ -109,6 +109,20 @@ TEST_CASE("прижатый к стене боец может отойти, но
     CHECK(std::any_of(around->begin(), around->end(), [](Vec3 p) { return p.y < 20 || p.y > 60; }));
 }
 
+TEST_CASE("начал на миллиметр ближе полуширины: вдоль стены идёт, но ближе к ней не подходит") {
+    Field f = flat();
+    f.put({50, 20, 0}, {50.2f, 60, 2});
+    f.build();
+    const Vec3 from = f.at(49.751f, 40);
+    REQUIRE(f.touches(ground(from), 0.25f));
+    for (const Vec2 to : {Vec2{49.74f, 55}, {49.7f, 30}, {50.1f, 65}, {51, 40}, {40, 40}}) {
+        CAPTURE(to.x); CAPTURE(to.y);
+        const auto path = f.navigation->find_path({from, f.at(to.x, to.y)});
+        REQUIRE(path);
+        CHECK(f.walk(from, *path));
+    }
+}
+
 TEST_CASE("окоп рядом обходит, длинный пересекает, высокую стенку не берёт") {
     Field f = flat();
     SUBCASE("короткий окоп обойти дешевле") {
@@ -150,15 +164,38 @@ TEST_CASE("под перекрытием проходит, если помеща
     }
 }
 
+TEST_CASE("угол высокой стенки не срезает и через узкий уступ её не берёт") {
+    // Четыре клетки у точки (12.5, 12.5): внизу слева ровно, вверху справа высоко, сбоку ступень вполовину ниже.
+    for (const float side : {0.0f, 1.3f, 2.6f}) {
+        CAPTURE(side);
+        Field f(make_flat_map(25.0f, 25.0f));
+        f.dig({12.5f, 0}, {25, 12.5f}, side);
+        f.dig({0, 12.5f}, {12.5f, 25}, side);
+        f.dig({12.5f, 12.5f}, {25, 25}, 2.6f);
+        f.build();
+        for (const float shift : {-0.02f, -0.001f, 0.0f, 0.001f, 0.02f}) {
+            CAPTURE(shift);
+            const Vec3 from = f.at(11.5f + shift, 11.5f), to = f.at(13.5f + shift, 13.5f);
+            const auto path = f.navigation->find_path({from, to});
+            CHECK(path.has_value() == (side == 1.3f));  // по ступени в обход угла можно
+            if (!path) continue;
+            CHECK(path->size() > 1);
+            CHECK(f.walk(from, *path));
+        }
+    }
+}
+
 TEST_CASE("случайные поля: путь цел и находится всегда, когда его находит простой поиск") {
     int found = 0, missing = 0;
-    for (std::uint64_t seed = 1; seed <= 12; ++seed) {
+    for (std::uint64_t seed = 1; seed <= 40; ++seed) {
         CAPTURE(seed);
         Random random(seed, 1);
         Field f(make_flat_map(25.0f, 25.0f));
         for (int i = 0; i < 6; ++i) {
             const Vec2 low{random.between(0, 22), random.between(0, 22)};
-            f.dig(low, {low.x + random.between(1, 8), low.y + random.between(1, 8)}, random.between(-3.5f, 3.0f));
+            const Vec2 size{random.between(1, 8), random.between(1, 8)};
+            const float height = random.between(-3.5f, 3.0f);
+            f.dig(low, {low.x + size.x, low.y + size.y}, height);
         }
         for (int i = 0; i < 25; ++i) {
             const float x = random.between(0, 22), y = random.between(0, 22);
@@ -219,7 +256,7 @@ TEST_CASE("карта прототипа: пути между случайным
     Random random(3, 1);
     int found = 0;
     for (int i = 0; i < 60; ++i) {
-        const Vec3 from = f.at(random.between(0, 100), random.between(0, 100)), to = f.at(random.between(0, 100), random.between(0, 100));
+        const Vec3 from = random_place(f, random, 0, 100), to = random_place(f, random, 0, 100);
         if (f.touches(ground(from), 0.25f) || f.touches(ground(to), 0.25f)) continue;
         CAPTURE(from.x); CAPTURE(from.y); CAPTURE(to.x); CAPTURE(to.y);
         const auto path = f.navigation->find_path({from, to});
