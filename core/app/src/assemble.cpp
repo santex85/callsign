@@ -1,6 +1,8 @@
 #include "callsign/app/assemble.hpp"
 
+#include <algorithm>
 #include <string>
+#include <vector>
 
 #include "callsign/actions/actions.hpp"
 #include "callsign/ballistics/ballistics.hpp"
@@ -69,6 +71,37 @@ Parts assemble_parts(const AssemblyInput& input) {
     return parts;
 }
 
+void introduce_squads(BattleSetup& setup, std::size_t squad_size) {
+    constexpr float place_error_m = 1.0f;  // временное: где стоят, показали до боя, шаг влево, шаг вправо
+    if (squad_size == 0) return;
+    for (const Side side : {Side::Ours, Side::Theirs}) {
+        std::vector<std::uint32_t> people;
+        for (std::uint32_t i = 0; i < setup.fighters.size(); ++i) {
+            if (setup.fighters[i].side == side) people.push_back(i);
+        }
+        for (std::size_t me = 0; me < people.size(); ++me) {
+            Knowledge& known = setup.fighters[people[me]].knowledge;
+            const std::size_t first = me / squad_size * squad_size;
+            for (std::size_t other = first; other < std::min(first + squad_size, people.size()); ++other) {
+                const FighterId id{people[other]};
+                const bool already = std::any_of(known.contacts.begin(), known.contacts.end(), [&](const Contact& c) { return c.subject == id; });
+                if (other == me || already) continue;
+                const Pose& pose = setup.fighters[id.value].pose;
+                Contact comrade;
+                comrade.id = known.next_contact_id++;
+                comrade.subject = id;
+                comrade.side = side;
+                comrade.last_position = pose.position;
+                comrade.position_error_m = place_error_m;
+                comrade.confidence = 1.0f;
+                comrade.condition = Condition::Active;
+                comrade.stance = pose.stance;
+                known.contacts.push_back(comrade);
+            }
+        }
+    }
+}
+
 BattleSetup make_empty_battle(std::uint32_t ours, std::uint32_t theirs, std::uint64_t seed) {
     constexpr float half_pi = 1.57079633f;
     BattleSetup setup;
@@ -78,6 +111,7 @@ BattleSetup make_empty_battle(std::uint32_t ours, std::uint32_t theirs, std::uin
     const auto step = [](std::uint32_t count) { return 40.0f / static_cast<float>(count / 24 + 1); };
     add_group(setup, ours, Side::Ours, 5.0f, step(ours), half_pi);
     add_group(setup, theirs, Side::Theirs, 95.0f, -step(theirs), -half_pi);
+    introduce_squads(setup);
     return setup;
 }
 

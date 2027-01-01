@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -22,7 +23,13 @@ std::unique_ptr<DataLoader> make_data_loader();
 // Собирает ядро. Здесь решается, какая часть настоящая, а какая пока заглушка.
 Parts assemble_parts(const AssemblyInput& input);
 
-// Пустой бой: ровная карта 100x100 м, бойцы стоят двумя группами у противоположных краёв.
+// К началу боя каждый знает своё отделение и где оно стоит. Отделение это squad_size бойцов одной стороны подряд по списку,
+// восемь это временное число.
+// Про остальных своих не знает ничего: их места он увидит или услышит сам.
+// Вызывать, когда все уже расставлены. Кого боец знал и раньше, остаётся как было.
+void introduce_squads(BattleSetup& setup, std::size_t squad_size = 8);
+
+// Пустой бой: ровная карта 100x100 м, бойцы стоят двумя группами у противоположных краёв. Своё отделение каждый знает.
 BattleSetup make_empty_battle(std::uint32_t ours, std::uint32_t theirs, std::uint64_t seed);
 
 }  // namespace callsign
