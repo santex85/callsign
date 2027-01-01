@@ -1,6 +1,7 @@
 #include "callsign/loop/battle.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <stdexcept>
 #include <string>
@@ -26,6 +27,7 @@ void check_settings(const LoopSettings& s) {
             "предельный возраст списка укрытий не может быть меньше обычного");
     require(s.cover_moved_m >= 0.0f && s.cover_same_place_m >= 0.0f, "расстояния для укрытий не могут быть меньше нуля");
     require(s.cover_searches_per_tick > 0 && s.cover_wait_ticks > 0, "поисков укрытий за шаг и шагов ожидания должно быть больше нуля");
+    require(s.path_searches_per_tick > 0, "path_searches_per_tick должно быть больше нуля");
 }
 
 void check_parts(const Parts& p) {
@@ -88,6 +90,7 @@ Battle::Battle(BattleSetup setup, Parts parts, const Catalog& catalog, LoopSetti
     }
     inboxes_.resize(count);
     thoughts_.resize(count);
+    moves_.resize(count);
     std::stable_sort(setup_.scripted_launches.begin(), setup_.scripted_launches.end(),
                      [](const ScriptedLaunch& a, const ScriptedLaunch& b) { return a.tick < b.tick; });
     std::stable_sort(setup_.scripted_flares.begin(), setup_.scripted_flares.end(),
@@ -107,6 +110,11 @@ void Battle::step() {
     workers_.for_each(bodies_.size(), [this](std::size_t i) { thoughts_[i] = notice(i); });
     share_cover_searches();
     workers_.for_each_single(deciding_.size(), [this](std::size_t i) { decide(deciding_[i]); });
+    accept_thoughts();
+    share_path_searches();
+    workers_.for_each(bodies_.size(), [this](std::size_t i) {
+        if (moves_[i].acts) moves_[i].result = parts_.actions->advance(action_input(i));
+    });
     apply();
     record();
 }
@@ -298,16 +306,13 @@ void Battle::decide(std::size_t index) {
     thought.schedule.next_think = clock_.tick + period - (clock_.tick + static_cast<Tick>(index)) % period;
 }
 
-void Battle::apply() {
-    const RandomSource random(setup_.seed, clock_.tick);
-    events_.clear();
+void Battle::accept_thoughts() {
     decisions_.clear();
-    std::vector<Launch> launches;
-
     for (std::size_t i = 0; i < bodies_.size(); ++i) {
         Body& body = bodies_[i];
         Mind& mind = minds_[i];
         Thought& thought = thoughts_[i];
+        moves_[i] = {};
         mind.knowledge = std::move(thought.knowledge);
         mind.state = std::move(thought.state);
         body.condition = mind.state.condition;
@@ -332,7 +337,7 @@ void Battle::apply() {
             if (mind.activity.phase == ActionPhase::Running) mind.activity.phase = ActionPhase::Interrupted;
             continue;
         }
-        std::optional<ActionProgress> interrupted;
+        std::optional<ActionProgress>& interrupted = moves_[i].interrupted;
         if (thought.decision) {
             ++stats_.decisions;
             if (thought.sharp) ++stats_.sharp_reactions;
@@ -348,11 +353,58 @@ void Battle::apply() {
             }
             decisions_.push_back({body.id, std::move(*thought.decision)});
         }
-        if (mind.activity.phase != ActionPhase::Running) continue;
+        moves_[i].acts = mind.activity.phase == ActionPhase::Running;
+    }
+}
 
-        ActionResult result = parts_.actions->advance(
-            {clock_, random.stream(RandomUse::Actions, body.id), body, mind.character, mind.state, mind.activity,
-             interrupted ? &*interrupted : nullptr});
+ActionInput Battle::action_input(std::size_t index) const {
+    const Body& body = bodies_[index];
+    const Mind& mind = minds_[index];
+    const Move& move = moves_[index];
+    return {clock_,
+            RandomSource(setup_.seed, clock_.tick).stream(RandomUse::Actions, body.id),
+            body,
+            mind.character,
+            mind.state,
+            mind.activity,
+            move.interrupted ? &*move.interrupted : nullptr,
+            move.may_find_path};
+}
+
+// Сначала те, кто без пути стоит, среди них кто дольше занят делом. Время поиска сюда не входит,
+// иначе бой зависел бы от скорости компьютера. При равенстве стороны чередуются: бойцы одной стороны стоят подряд,
+// и по одному лишь номеру она всегда трогалась бы первой.
+void Battle::share_path_searches() {
+    std::vector<Turn> turns;
+    std::array<int, 2> of_side{};
+    for (std::size_t i = 0; i < moves_.size(); ++i) {
+        if (!moves_[i].acts) continue;
+        const PathNeed need = parts_.actions->path_need(action_input(i));
+        if (need == PathNeed::None) continue;
+        // Ждал путь и заново решил идти: в конец очереди не отправляем.
+        const auto& before = moves_[i].interrupted;
+        const bool kept_waiting = before && before->action.kind == ActionKind::MoveTo && before->route.empty();
+        Turn turn;
+        turn.index = i;
+        turn.rank = need == PathNeed::Now ? 0 : 1;
+        turn.waited = kept_waiting ? before->elapsed_s : minds_[i].activity.elapsed_s;
+        turn.lot = static_cast<float>(of_side.at(static_cast<std::size_t>(bodies_[i].side))++);
+        turns.push_back(turn);
+        moves_[i].may_find_path = false;
+    }
+    for (const std::size_t i : take_turns(std::move(turns), settings_.path_searches_per_tick)) moves_[i].may_find_path = true;
+}
+
+void Battle::apply() {
+    const RandomSource random(setup_.seed, clock_.tick);
+    events_.clear();
+    std::vector<Launch> launches;
+
+    for (std::size_t i = 0; i < bodies_.size(); ++i) {
+        if (!moves_[i].acts) continue;
+        Body& body = bodies_[i];
+        Mind& mind = minds_[i];
+        ActionResult& result = moves_[i].result;
         body.velocity = (result.pose.position - body.pose.position) * static_cast<float>(settings_.ticks_per_second);
         body.pose = result.pose;
         body.loadout = result.loadout;

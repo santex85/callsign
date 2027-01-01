@@ -37,11 +37,11 @@ TEST_CASE("в собранном бою противника успокаива�
         Threat threat;
         threat.danger = 1.0f;
         threat.confidence = 1.0f;
-        fighter.knowledge.threats = {threat};
+        fighter.knowledge.threats.push_back(threat);
         Contact contact;
         contact.side = remembered;
         contact.confidence = 1.0f;
-        fighter.knowledge.contacts = {contact};
+        fighter.knowledge.contacts.push_back(contact);
         Parts parts = assemble_parts({setup.map, catalog, CALLSIGN_DATA_DIR, {}});
         Battle battle(std::move(setup), std::move(parts), catalog, {});
         battle.run_seconds(5.0);

@@ -34,6 +34,10 @@ struct LoopSettings {
     std::uint32_t cover_searches_per_tick = 40;  // столько поисков за шаг, пока никто не ждёт слишком долго (20–80)
     int cover_wait_ticks = 6;              // дольше этого боец под резкой опасностью поиска не ждёт (2–10)
     float nearby_cell_m = 10.0f;
+
+    // Больше путей за один шаг не ищем, остальные бойцы ждут следующих шагов. Поиск занимает около миллисекунды
+    // одного потока, так что и тысяча одновременных приказов не задерживает бой.
+    std::uint32_t path_searches_per_tick = 64;
 };
 
 struct LoopStats {
@@ -46,10 +50,11 @@ struct LoopStats {
     Tick longest_cover_wait = 0;        // сколько шагов ждал самый долгий срочный поиск
 };
 
-// Один бой. Каждый шаг состоит из двух половин:
+// Один бой. Каждый шаг состоит из трёх частей:
 // 1. Думают все сразу, в нескольких потоках, глядя на неизменный мир прошлого шага.
 //    Каждый пишет только в свою ячейку. Между «заметил» и «решил» один поток раздаёт поиски укрытий.
-// 2. Изменения применяются в одном потоке по порядку номеров.
+// 2. Решения принимаются в одном потоке, затем все действуют, снова в нескольких: тело каждого зависит только от него самого.
+// 3. Изменения применяются в одном потоке по порядку номеров.
 // Поэтому результат не зависит от числа потоков.
 //
 // События шага доходят до бойцов на следующем шаге, через 50 мс.
@@ -113,12 +118,23 @@ private:
         std::vector<CoverSpot> found;
     };
 
+    // Кто на этом шаге действует.
+    struct Move {
+        bool acts = false;
+        bool may_find_path = true;
+        std::optional<ActionProgress> interrupted;
+        ActionResult result;
+    };
+
     void deliver_events();
     Thought notice(std::size_t index) const;
     CoverNeed cover_need(const CoverMemory& memory, const Thought& thought, Vec3 position) const;
     void share_cover_searches();
     void decide(std::size_t index);
     std::vector<CoverSpot> remembered_covers(const CoverMemory& memory, Vec3 position) const;
+    void accept_thoughts();
+    ActionInput action_input(std::size_t index) const;
+    void share_path_searches();
     void apply();
     bool just_finished(const Mind& mind, const Schedule& schedule) const;
     int think_period(const Schedule& schedule, const Knowledge& knowledge) const;
@@ -149,6 +165,7 @@ private:
     std::vector<Inbox> inboxes_;
     std::vector<Thought> thoughts_;
     std::vector<std::size_t> deciding_;  // кто решает на этом шаге, сначала те, кто ищет укрытие
+    std::vector<Move> moves_;
     LoopStats stats_;
     bool finished_ = false;
 };
