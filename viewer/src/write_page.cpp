@@ -5,6 +5,7 @@
 #include <string_view>
 
 #include "callsign/viewer/viewer.hpp"
+#include "film_part.hpp"
 #include "numbers.hpp"
 #include "page_files.hpp"
 #include "words.hpp"
@@ -66,11 +67,14 @@ private:
     bool first_ = true;
 };
 
-// Строки подряд, каждая разницей с прошлой: числа получаются короткими.
-void write_track(Json& json, std::string_view name, const Track& track) {
+constexpr Tick from_start = -1;  // вместо after: страница ещё ничего не знает
+
+// Строки подряд, каждая разницей с прошлой: числа получаются короткими. Строки не позже after у страницы уже есть.
+void write_track(Json& json, std::string_view name, const Track& track, Tick after) {
     json.key(name);
     json.open('[');
     for (std::size_t i = 0; i < track.rows.size(); ++i) {
+        if (track.rows[i][0] <= after) continue;
         for (std::size_t c = 0; c < track.rows[i].size(); ++c) {
             json.add(track.rows[i][c] - (i > 0 ? track.rows[i - 1][c] : 0));
         }
@@ -116,25 +120,16 @@ void write_changed(Json& json, const std::vector<Row>& rows, const std::vector<R
     json.close(']');
 }
 
-void write_fighter(Json& json, const FighterSpec& spec, const FighterFilm& film) {
-    json.open('{');
-    json.key("name");
-    json.add(spec.name);
-    json.key("side");
-    json.add(static_cast<int>(spec.side));
-    json.key("weapon");
-    json.add(spec.loadout.weapon == WeaponId{} ? -1 : std::int64_t{spec.loadout.weapon.value});
-    json.key("character");
-    const Character& c = spec.character;
-    json.list(percent(c.composure), percent(c.discipline), percent(c.initiative), percent(c.care), percent(c.observation),
-              percent(c.endurance));
-    write_track(json, "body", film.body);
-    write_track(json, "ammo", film.ammo);
-    write_track(json, "state", film.state);
-    write_track(json, "order", film.order);
+// Всё, что меняется у бойца по ходу боя.
+void write_changes(Json& json, const FighterFilm& film, Tick after) {
+    write_track(json, "body", film.body, after);
+    write_track(json, "ammo", film.ammo, after);
+    write_track(json, "state", film.state, after);
+    write_track(json, "order", film.order, after);
     json.key("wounds");
     json.open('[');
     for (const Wounds& w : film.wounds) {
+        if (w.tick <= after) continue;
         json.open('[');
         json.add(w.tick);
         for (const Wound& wound : w.wounds) {
@@ -146,6 +141,7 @@ void write_fighter(Json& json, const FighterSpec& spec, const FighterFilm& film)
     json.key("activity");
     json.open('[');
     for (const Activity& a : film.activity) {
+        if (a.tick <= after) continue;
         json.open('[');
         json.add(a.tick);
         json.add(static_cast<int>(a.action.kind));
@@ -163,6 +159,10 @@ void write_fighter(Json& json, const FighterSpec& spec, const FighterFilm& film)
     const Known nothing;
     const Known* before = &nothing;
     for (const Known& k : film.known) {
+        if (k.tick <= after) {
+            before = &k;
+            continue;
+        }
         json.open('[');
         json.add(k.tick);
         write_changed(json, k.contacts, before->contacts);
@@ -174,6 +174,7 @@ void write_fighter(Json& json, const FighterSpec& spec, const FighterFilm& film)
     json.key("choices");
     json.open('[');
     for (const Choice& choice : film.choices) {
+        if (choice.tick <= after) continue;
         json.open('[');
         json.add(choice.tick);
         write_option(json, choice.chosen);
@@ -183,6 +184,21 @@ void write_fighter(Json& json, const FighterSpec& spec, const FighterFilm& film)
         json.close(']');
     }
     json.close(']');
+}
+
+void write_fighter(Json& json, const FighterSpec& spec, const FighterFilm& film) {
+    json.open('{');
+    json.key("name");
+    json.add(spec.name);
+    json.key("side");
+    json.add(static_cast<int>(spec.side));
+    json.key("weapon");
+    json.add(spec.loadout.weapon == WeaponId{} ? -1 : std::int64_t{spec.loadout.weapon.value});
+    json.key("character");
+    const Character& c = spec.character;
+    json.list(percent(c.composure), percent(c.discipline), percent(c.initiative), percent(c.care), percent(c.observation),
+              percent(c.endurance));
+    write_changes(json, film, from_start);
     json.close('}');
 }
 
@@ -256,6 +272,25 @@ std::string_view word(RecordState state) {
     return "damaged";
 }
 
+void write_events(Json& json, const Film& film, Tick after) {
+    const auto who = [](const std::optional<FighterId>& id) { return id ? std::int64_t{id->value} : -1; };
+    json.key("marks");
+    json.open('[');
+    for (const Mark& m : film.marks) {
+        if (m.tick <= after) continue;
+        json.list(m.tick, static_cast<int>(m.kind), who(m.cause), who(m.target), m.item, centimeters(m.place.x),
+                  centimeters(m.place.y), m.detail);
+    }
+    json.close(']');
+    json.key("flights");
+    json.open('[');
+    for (const Flight& f : film.flights) {
+        if (f.tick <= after) continue;
+        json.list(f.tick, f.weapon, centimeters(f.from.x), centimeters(f.from.y), centimeters(f.to.x), centimeters(f.to.y));
+    }
+    json.close(']');
+}
+
 void write_film(Json& json, const Film& film) {
     json.open('{');
     json.key("note");
@@ -266,8 +301,14 @@ void write_film(Json& json, const Film& film) {
     json.add(word(film.state));
     json.key("ticks_per_second");
     json.add(film.ticks_per_second);
+    json.key("first_tick");
+    json.add(film.first_tick);
     json.key("last_tick");
     json.add(film.last_tick);
+    json.key("live");
+    json.add(film.live);
+    json.key("title");
+    json.add(film.title);
     json.key("light");
     json.add(percent(film.setup.environment.light));
     json.key("haze_m");
@@ -302,24 +343,36 @@ void write_film(Json& json, const Film& film) {
     for (std::size_t i = 0; i < film.fighters.size(); ++i) write_fighter(json, film.setup.fighters[i], film.fighters[i]);
     json.close(']');
 
-    const auto who = [](const std::optional<FighterId>& id) { return id ? std::int64_t{id->value} : -1; };
-    json.key("marks");
-    json.open('[');
-    for (const Mark& m : film.marks) {
-        json.list(m.tick, static_cast<int>(m.kind), who(m.cause), who(m.target), m.item, centimeters(m.place.x),
-                  centimeters(m.place.y), m.detail);
-    }
-    json.close(']');
-    json.key("flights");
-    json.open('[');
-    for (const Flight& f : film.flights) {
-        json.list(f.tick, f.weapon, centimeters(f.from.x), centimeters(f.from.y), centimeters(f.to.x), centimeters(f.to.y));
-    }
-    json.close(']');
+    write_events(json, film, from_start);
     json.close('}');
 }
 
 }  // namespace
+
+void write_film_part(const Film& film, Tick after, std::size_t texts_from, bool over, const StepTimes& times, std::ostream& out) {
+    Json json(out);
+    json.open('{');
+    json.key("last_tick");
+    json.add(film.last_tick);
+    json.key("over");
+    json.add(static_cast<int>(over));
+    json.key("times");
+    json.list(times.steps, times.total_us, times.longest_us, times.longest_tick, times.late, times.threads);
+    json.key("texts");
+    json.open('[');
+    for (std::size_t i = texts_from; i < film.texts.size(); ++i) json.add(film.texts[i]);
+    json.close(']');
+    json.key("fighters");
+    json.open('[');
+    for (const FighterFilm& f : film.fighters) {
+        json.open('{');
+        write_changes(json, f, after);
+        json.close('}');
+    }
+    json.close(']');
+    write_events(json, film, after);
+    json.close('}');
+}
 
 void write_page(const Film& film, std::ostream& out) {
     std::string_view rest = page_html();

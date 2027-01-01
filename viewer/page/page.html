@@ -10,6 +10,7 @@
 <header>
   <h1>Бой сверху</h1>
   <span id="setting"></span>
+  <button id="again" hidden>Новый бой</button>
   <label>Причины над бойцами
     <select id="labels">
       <option value="all">у всех</option>
@@ -22,6 +23,7 @@
 </header>
 <p id="note" hidden></p>
 <p id="broken" hidden></p>
+<p id="calc" class="soft" hidden></p>
 <main>
   <div id="side">
     <div id="tally"></div>
@@ -83,6 +85,7 @@
         <option value="16">16</option>
       </select>
     </label>
+    <span id="slow" hidden></span>
     <span id="whose"></span>
   </div>
   <canvas id="strip" aria-hidden="true"></canvas>
