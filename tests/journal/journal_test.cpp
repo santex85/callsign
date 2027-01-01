@@ -276,6 +276,32 @@ TEST_CASE("запись: начальная обстановка и катало
     CHECK_FALSE(body.contains(Stance::Prone, true));
 }
 
+TEST_CASE("запись: дымка и то, что боец понял о состоянии человека") {
+    BattleSetup setup;
+    setup.map = make_flat_map(10.0f, 10.0f);
+    setup.environment.haze_visibility_m = 80.0f;
+    FighterSpec fighter;
+    for (const std::optional<Condition> each : {std::optional<Condition>{}, std::optional{Condition::Active}, std::optional{Condition::Dead}}) {
+        fighter.knowledge.contacts.emplace_back();
+        fighter.knowledge.contacts.back().condition = each;
+    }
+    setup.fighters.push_back(fighter);
+
+    const TempFile file("haze");
+    const auto journal = make_journal(file.path);
+    journal->begin(setup, {});
+    journal->finish();
+
+    const auto record = open_record(file.path);
+    CHECK(record->setup().environment.haze_visibility_m == 80.0f);
+    REQUIRE(record->setup().fighters.size() == 1);
+    const auto& contacts = record->setup().fighters[0].knowledge.contacts;
+    REQUIRE(contacts.size() == 3);
+    CHECK_FALSE(contacts[0].condition.has_value());
+    CHECK(contacts[1].condition == Condition::Active);
+    CHECK(contacts[2].condition == Condition::Dead);
+}
+
 TEST_CASE("запись: решение, причина, доводы и отвергнутые варианты читаются как были") {
     OneFighter one;
     const TempFile file("decision");

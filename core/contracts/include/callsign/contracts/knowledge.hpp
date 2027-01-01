@@ -21,7 +21,7 @@ struct SeenFighter {
     float position_error_m = 0.0f;
     Stance stance = Stance::Standing;
     bool firing = false;
-    std::optional<Condition> condition;  // пусто: не понял, залёг он, ранен или убит
+    std::optional<Condition> condition;  // пусто: не понял, в строю он, ранен или убит
 };
 
 struct HeardSound {
@@ -56,6 +56,7 @@ struct Contact {
     float position_error_m = 0.0f;
     float confidence = 0.0f;  // 0..1, падает со временем
     Tick last_noticed = 0;
+    std::optional<Condition> condition;  // пусто: не понял, в строю он, ранен или убит
 };
 
 // Место, которое боец знает, даже если сейчас его не видит: свой окоп, пройденный путь.
