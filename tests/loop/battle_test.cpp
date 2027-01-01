@@ -1,7 +1,10 @@
 #include "callsign/loop/battle.hpp"
 
+#include <algorithm>
+#include <array>
 #include <atomic>
 #include <limits>
+#include <map>
 #include <mutex>
 #include <set>
 #include <stdexcept>
@@ -247,4 +250,47 @@ TEST_CASE("журнал закрывается один раз, дальше ш�
     battle.finish();
     CHECK(finished == 1);
     CHECK_THROWS_AS(battle.step(), std::logic_error);
+}
+
+namespace {
+
+// Что решению выпало из постоянной последовательности: номер бойца, шаг, число.
+struct SteadyDecision final : DecisionPart {
+    std::vector<std::array<std::uint64_t, 3>>* seen;
+    std::mutex* lock;
+    SteadyDecision(std::vector<std::array<std::uint64_t, 3>>& s, std::mutex& m) : seen(&s), lock(&m) {}
+    Decision decide(const DecisionInput& in) const override {
+        Random steady = in.steady;
+        const std::lock_guard guard(*lock);
+        seen->push_back({in.self.id.value, static_cast<std::uint64_t>(in.clock.tick), steady.next()});
+        return {};
+    }
+};
+
+std::vector<std::array<std::uint64_t, 3>> steady_draws(unsigned threads, std::uint64_t seed) {
+    std::vector<std::array<std::uint64_t, 3>> seen;
+    std::mutex lock;
+    Parts parts = lively::make_parts();
+    parts.decision = std::make_unique<SteadyDecision>(seen, lock);
+    Battle battle(lively::make_setup(60, seed), std::move(parts), lively::make_catalog(), with_threads(threads));
+    for (int i = 0; i < 100; ++i) battle.step();
+    std::sort(seen.begin(), seen.end());
+    return seen;
+}
+
+}  // namespace
+
+TEST_CASE("постоянная случайность решения: своя у каждого бойца и одна на весь бой") {
+    const auto draws = steady_draws(1, 11);
+    std::map<std::uint64_t, std::uint64_t> by_fighter;
+    std::set<std::uint64_t> different;
+    for (const auto& [fighter, tick, number] : draws) {
+        CHECK(by_fighter.try_emplace(fighter, number).first->second == number);
+        different.insert(number);
+    }
+    CHECK(by_fighter.size() == 60);
+    CHECK(draws.size() > 120);  // каждый решал не один раз
+    CHECK(different.size() > 55);
+    CHECK(steady_draws(4, 11) == draws);
+    CHECK(steady_draws(1, 12) != draws);
 }
