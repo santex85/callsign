@@ -622,6 +622,26 @@ TEST_CASE("враг рядом и его не видно: на дне не от�
     CHECK(lying(12.0f, 0.8f) < 0.5);
 }
 
+TEST_CASE("из укрытия видна только голова: обстрелянный под пулями это помнит, новичок в первом бою нет") {
+    const auto held_down = [](float experience, bool trench) {
+        Situation s;
+        if (trench) s.in_trench();
+        s.enemy(50.0f, false);
+        s.self.pose.stance = Stance::Prone;
+        s.state.suppression = 0.5f;
+        s.state.fear = 0.0f;
+        s.state.experience = experience;
+        s.doing(ActionKind::Wait, 8.0f, {}, Stance::Prone);
+        const Decision d = s.decide();
+        const RejectedOption* peek = rejected(d, ActionKind::Peek);
+        REQUIRE((peek || d.action.kind == ActionKind::Peek));
+        return -weight(peek ? peek->reason : d.reason, Argument::State);
+    };
+    CHECK(held_down(0.0f, true) > held_down(0.5f, true) + 0.4f);
+    CHECK(held_down(1.0f, true) == doctest::Approx(held_down(0.5f, true)));
+    CHECK(held_down(0.0f, false) == doctest::Approx(held_down(1.0f, false)));  // в поле укрытия нет, и знать нечего
+}
+
 TEST_CASE("погибший свой не держит на месте") {
     Situation s;
     s.in_trench().way_back().enemy(25.0f, false, 1.0f, 0.9f);
