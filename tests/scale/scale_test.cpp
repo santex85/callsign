@@ -124,6 +124,23 @@ TEST_CASE("все стоят на земле, порознь, не в дерев
     }
 }
 
+TEST_CASE("каждый знает своё отделение, и оно стоит рядом") {
+    for (const std::uint32_t side : {20u, 100u, 500u}) {
+        CAPTURE(side);
+        const BattleSetup setup = make_big_battle({.per_side = side, .ground = Ground::Copies}, catalog(), CALLSIGN_DATA_DIR);
+        for (std::uint32_t i = 0; i < 2 * side; ++i) {
+            const FighterSpec& f = setup.fighters[i];
+            const std::uint32_t place_in_side = i % side;
+            const std::uint32_t squad = std::min(8u, side - place_in_side / 8 * 8);
+            CHECK(f.knowledge.contacts.size() == squad - 1);
+            for (const Contact& mate : f.knowledge.contacts) {
+                CHECK(mate.side == f.side);
+                CHECK(length(mate.last_position - f.pose.position) < 200.0f);  // до 200 м держит отделение, не через всю карту
+            }
+        }
+    }
+}
+
 TEST_CASE("стрельба по расписанию: сколько попросили, столько и выстрелов") {
     const BattleSetup quiet = make_big_battle({.per_side = 5, .shots_per_minute = 0}, catalog(), CALLSIGN_DATA_DIR);
     CHECK(quiet.scripted_launches.empty());

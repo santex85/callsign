@@ -71,8 +71,11 @@ void add_side(BattleSetup& setup, const Terrain& land, const std::vector<Fighter
         FighterSpec fighter = people[i % people.size()];
         fighter.name = (side == Side::Ours ? "Свой " : "Чужой ") + std::to_string(i + 1);
         fighter.side = side;
-        const float x = width * (static_cast<float>(i % columns) + 0.5f) / static_cast<float>(columns);
-        const float y = half * (static_cast<float>(i / columns) + 0.5f) / static_cast<float>(rows);
+        // Ряды идут змейкой, чтобы отделение на стыке рядов не разорвало по краям карты.
+        const std::uint32_t row = i / columns;
+        const std::uint32_t column = row % 2 == 0 ? i % columns : columns - 1 - i % columns;
+        const float x = width * (static_cast<float>(column) + 0.5f) / static_cast<float>(columns);
+        const float y = half * (static_cast<float>(row) + 0.5f) / static_cast<float>(rows);
         const Vec2 place = clear_place(setup.map, {x, side == Side::Ours ? y : depth - y});
         fighter.pose.position = {place.x, place.y, land.height_at(place)};
         fighter.pose.facing_rad = side == Side::Ours ? 1.57079633f : -1.57079633f;
@@ -134,6 +137,7 @@ BattleSetup make_big_battle(const BigBattle& wanted, const Catalog& catalog, con
     const auto land = make_terrain(setup.map);
     add_side(setup, *land, people, Side::Ours, wanted.per_side);
     add_side(setup, *land, people, Side::Theirs, wanted.per_side);
+    introduce_squads(setup);
     add_steady_fire(setup, wanted);
     return setup;
 }
