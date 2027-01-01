@@ -5,9 +5,10 @@
 #include <deque>
 #include <functional>
 #include <limits>
-#include <numbers>
 #include <span>
 #include <tuple>
+
+#include "callsign/contracts/formulas.hpp"
 
 namespace callsign::navigation {
 namespace {
@@ -18,7 +19,6 @@ constexpr float rim_rise_m = 0.2f;      // край ямы выше места �
 constexpr float refine_m = 1.0f;        // в пределах шага выбираем место получше
 constexpr double first_ring_m = 8.0;
 constexpr float touch_m = 1e-3f;
-constexpr float pi = std::numbers::pi_v<float>;
 constexpr float across_body[] = {0.0f, -1.0f, 1.0f, -0.5f, 0.5f, -0.75f, 0.75f, -0.25f, 0.25f};
 constexpr Stance stances[] = {Stance::Standing, Stance::Crouching, Stance::Prone};
 

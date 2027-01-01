@@ -10,6 +10,9 @@ namespace {
 constexpr Tick kHitTick = 200;
 constexpr double kHit = 10.0;
 constexpr double kFireEnds = 120.0;
+// Держит прижатым одна пуля каждые 2-5 секунд, подавляет пуля в 1-3 метрах (Сторр). Взяты дальние края.
+constexpr double kPinnedEvery = 5.0;
+constexpr float kPinnedWithin = 3.0f;
 constexpr const char* kWounded = "ранен";
 
 Scene build(const std::string& scene_case, const std::string& fighter, const Arsenal& arsenal, std::uint64_t seed) {
@@ -82,7 +85,11 @@ void judge(const Run& run, Report& report) {
     report.forbidden("выбыл от царапины", run.any(kHit, run.end(), [](const Moment& m) {
         return m.self.condition != Condition::Active;
     }));
-    report.forbidden("без сильного испуга лежит без движения", run.longest(kHit, kFireEnds, [](const Moment& m) {
+    // Кто прижат огнём, может лежать и не двигаться.
+    double last_bullet = -kPinnedEvery;
+    report.forbidden("без сильного испуга лежит без движения", run.longest(kHit, kFireEnds, [&](const Moment& m) {
+        if (m.near_miss(kPinnedWithin)) last_bullet = m.t();
+        if (m.t() - last_bullet < kPinnedEvery) return false;
         const bool idle = m.mind.activity.phase != ActionPhase::Running || m.under_way(ActionKind::Wait);
         return m.mind.state.fear_stage == FearStage::Composed && m.self.pose.stance == Stance::Prone && idle;
     }) >= 30.0);  // временное

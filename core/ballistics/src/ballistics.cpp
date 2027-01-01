@@ -2,19 +2,18 @@
 
 #include <algorithm>
 #include <cmath>
-#include <numbers>
 #include <stdexcept>
 #include <utility>
 #include <vector>
 
 #include "arms.hpp"
 #include "body_box.hpp"
+#include "callsign/contracts/formulas.hpp"
 #include "wounds.hpp"
 
 namespace callsign {
 namespace {
 
-constexpr float pi = std::numbers::pi_v<float>;
 // Предохранитель на случай, если под миной нет земли. Настоящая падает раньше: при 211 м/с вверх полёт длится 43 секунды.
 constexpr float shell_life_s = 120.0f;
 
