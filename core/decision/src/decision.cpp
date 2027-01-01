@@ -1146,7 +1146,7 @@ const Tick since = in_.clock.tick - running_ticks();
         const bool throwing = is_throwing();
         // Начал перевязываться, а вокруг тихо: лежать тут же без бинта или оглядываться незачем, и случайный порыв с дела
         // обычно не сбивает. Важное перевешивает и так: вышел враг, место не закрывает, приказ.
-        const bool treating = doing(ActionKind::BandageSelf) && !incoming_ && state_.suppression < n_.bandage_quiet;
+        const bool treating = doing(ActionKind::BandageSelf) && state_.suppression < n_.bandage_quiet;
         const auto is_idle = [](const Option& option) { return option.action.kind == ActionKind::Wait || option.action.kind == ActionKind::Peek; };
         for (Option& option : options_) {
             if (throwing && !option.current) option.add(Argument::State, -n_.forbid_weight, "граната уже в руке", true);

@@ -1095,6 +1095,11 @@ TEST_CASE("в тишине начатую перевязку доводит до
         const auto edge = static_cast<float>(numbers().at("bandage_quiet").value);
         CHECK(against_moving(edge + 0.01f) - against_moving(edge - 0.01f) > 0.4f);
     }
+    SUBCASE("летит мина, а он на открытом месте: бросает и бежит в окоп") {
+        s.covers.clear();
+        s.trench_at(s.self.pose.position + Vec3{4.0f, 0.0f, 0.0f}).shelling(true);
+        CHECK(share(s, ActionKind::MoveTo) > 0.9);
+    }
     SUBCASE("вышел враг: стреляет") {
         s.knowledge = {};
         s.enemy(30.0f);
