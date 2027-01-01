@@ -9,6 +9,9 @@ namespace {
 constexpr const char* kTired = "ночь, не спал";
 constexpr const char* kRested = "ночь, выспался";
 constexpr const char* kDay = "день, выспался";
+constexpr const char* kFlare = "ночь, не спал, осветительная мина";
+constexpr Tick kFlareTick = 400;
+constexpr double kDropsWithin = 3.0;  // «когда взлетела»; временное
 constexpr const char* kShootTired = "стрельба ночью, не спал";
 constexpr const char* kShootRested = "стрельба ночью, выспался";
 constexpr const char* kPause = "пять минут отдыха";
@@ -20,7 +23,7 @@ Scene build(const std::string& scene_case, const std::string& fighter, const Ars
     Scene scene = make_scene(fighter, arsenal, seed);
     FighterSpec& subject = scene.subject();
     scene.setup.environment.light = scene_case == kDay ? 1.0f : 0.05f;  // ночь; временное
-    if (scene_case == kTired || scene_case == kShootTired || scene_case == kPause) {
+    if (scene_case == kTired || scene_case == kFlare || scene_case == kShootTired || scene_case == kPause) {
         subject.state.hours_awake = 30.0f;
         subject.state.fatigue = 0.7f;  // временное
     } else {
@@ -50,6 +53,9 @@ Scene build(const std::string& scene_case, const std::string& fighter, const Ars
         return scene;
     }
     scene.seconds = 240.0;
+    if (scene_case == kFlare && arsenal.flare) {
+        scene.setup.scripted_flares.push_back({kFlareTick, *arsenal.flare, {45.0f, 10.0f, arsenal.flare_height_m}});
+    }
     scene.add_obstacle({5.0f, 22.0f, 0.0f}, {95.0f, 24.0f, 3.0f}, Material::Foliage);  // посадка
     subject.pose = pose_at(kFrom, Stance::Standing, false, 0.0f);
     subject.order = {OrderKind::Take, kGoal, 2.0f, RiskLimit::Normal};
@@ -62,6 +68,19 @@ void judge(const Run& run, Report& report) {
     if (run.scene_case == kPause) {
         const float before = run.at(0.0).mind.state.fatigue, after = run.at(run.end()).mind.state.fatigue;
         report.forbidden("отдохнул за пять минут", after < 0.9f * before);  // временное
+        return;
+    }
+    if (run.scene_case == kFlare) {
+        // Отдельное условие: свет меняет и путь, и то, что видно, поэтому остальные сравнения идут без мины.
+        const auto lit = run.first(0.0, [](const Moment& m) {
+            return std::any_of(m.events.begin(), m.events.end(), [](const Event& e) { return std::holds_alternative<FlareLit>(e.body); });
+        });
+        if (!report.situation("осветительная мина загорелась", lit.has_value())) return;
+        const bool was_up = run.at(*lit).self.pose.stance != Stance::Prone;
+        // Упасть можно, но не обязательно. Сколько потом лежать и идёт ли дальше, здесь не судим.
+        report.allowed("упал, когда взлетела осветительная мина", was_up && run.any(*lit, *lit + kDropsWithin, [](const Moment& m) {
+            return m.self.pose.stance == Stance::Prone;
+        }));
         return;
     }
     if (run.scene_case == kShootTired || run.scene_case == kShootRested) {
@@ -104,10 +123,9 @@ void compare(Report& report) {
 }  // namespace
 
 Scenario second_night_awake() {
-    return {9, "Вторые сутки без сна, движение в темноте", {{kTired, {}}, {kRested, {}}, {kDay, {}}, {kShootTired, {}}, {kShootRested, {}}, {kPause, {}}}, 10, build, judge,
+    return {9, "Вторые сутки без сна, движение в темноте", {{kTired, {}}, {kFlare, {}, true}, {kRested, {}}, {kDay, {}}, {kShootTired, {}}, {kShootRested, {}}, {kPause, {}}}, 10, build, judge,
             compare,
-            "Этап 2: забыть часть приказа и переспросить. Осветительной мины в общих типах пока нет, "
-            "поэтому «упасть, когда взлетела ракета» не проверяется."};
+            "Этап 2: забыть часть приказа и переспросить."};
 }
 
 }  // namespace scenarios
