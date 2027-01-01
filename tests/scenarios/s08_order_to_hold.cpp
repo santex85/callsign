@@ -93,11 +93,12 @@ void judge(const Run& run, Report& report) {
 }
 
 void compare(Report& report) {
-    report.required("приказ увеличивает время на позиции",
-                    report.mean("на позиции, секунд", kOrdered) > 1.2 * report.mean("на позиции, секунд", kFree));  // запас временный
-    report.required("новичок уходит раньше опытных",
-                    report.mean("держался новичок, секунд") < 0.9 * report.mean("держались опытные, секунд"));  // запас временный
-    report.required("держатся не бесконечно: кто-то уходит и с приказом", report.total("ушёл", kOrdered) > 0.0);
+    const double ordered = report.mean("на позиции, секунд", kOrdered), free = report.mean("на позиции, секунд", kFree);
+    report.compared("приказ увеличивает время на позиции", ordered > 1.2 * free, ordered / free, "больше 1,2 раза");  // запас временный
+    const double novice = report.mean("держался новичок, секунд"), veterans = report.mean("держались опытные, секунд");
+    report.compared("новичок уходит раньше опытных", novice < 0.9 * veterans, novice / veterans, "меньше 0,9 времени опытных");  // запас временный
+    report.compared("держатся не бесконечно: кто-то уходит и с приказом", report.total("ушёл", kOrdered) > 0.0,
+                    report.mean("ушёл", kOrdered), "больше 0");
 }
 
 }  // namespace
@@ -107,7 +108,7 @@ Scenario order_to_hold() {
     for (const std::string& name : fighter_names()) {
         if (is_experienced(name)) experienced.push_back(name);
     }
-    return {8, "Приказ держаться, когда страшно", {{kOrdered, {}}, {kFree, {}}, {kCalm, experienced}}, 10, build, judge, compare,
+    return {8, "Приказ держаться, когда страшно", {{kOrdered, {}}, {kFree, {}}, {kCalm, experienced}}, build, judge, compare,
             "Этап 2: голос командира по ходу боя, спор, свой рядом, крик «не удержу», приказ, которого боец не слышал.",
             0.3};
 }

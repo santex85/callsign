@@ -60,13 +60,14 @@ void judge(const Run& run, Report& report) {
 
 void compare(Report& report) {
     const auto accuracy = [&](const char* where) { return report.total("попадания", where) / report.total("выстрелы", where); };
-    report.required("необработанная рана мешает стрелять", accuracy(kWounded) < 0.9 * accuracy("цел"));  // запас временный
+    report.compared("необработанная рана мешает стрелять", accuracy(kWounded) < 0.9 * accuracy("цел"),
+                    accuracy(kWounded) / accuracy("цел"), "меньше 0,9 меткости целого");  // запас временный
 }
 
 }  // namespace
 
 Scenario light_wound() {
-    return {7, "Лёгкое ранение", {{kWounded, {}}, {"цел", {}}}, 10, build, judge, compare,
+    return {7, "Лёгкое ранение", {{kWounded, {}}, {"цел", {}}}, build, judge, compare,
             "Этап 2: позвать медика или друга, доложить о ране или промолчать."};
 }
 

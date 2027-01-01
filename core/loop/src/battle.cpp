@@ -1,13 +1,17 @@
 #include "callsign/loop/battle.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <utility>
 
 #include "callsign/contracts/body_shape.hpp"
 #include "callsign/contracts/digest.hpp"
+#include "turns.hpp"
 
 namespace callsign {
 namespace {
@@ -21,6 +25,10 @@ void check_settings(const LoopSettings& s) {
     require(s.think_under_fire_ticks > 0 && s.think_contact_ticks > 0 && s.think_quiet_ticks > 0,
             "частота решений должна быть больше нуля");
     require(s.nearby_cell_m > 0.0f, "nearby_cell_m должно быть больше нуля");
+    require(s.cover_keep_ticks >= 0 && s.cover_max_age_ticks >= s.cover_keep_ticks,
+            "предельный возраст списка укрытий не может быть меньше обычного");
+    require(s.cover_moved_m >= 0.0f && s.cover_same_place_m >= 0.0f, "расстояния для укрытий не могут быть меньше нуля");
+    require(s.cover_searches_per_tick > 0 && s.cover_wait_ticks > 0, "поисков укрытий за шаг и шагов ожидания должно быть больше нуля");
     require(s.path_searches_per_tick > 0, "path_searches_per_tick должно быть больше нуля");
 }
 
@@ -56,6 +64,22 @@ void check_position(const Body& body) {
     }
 }
 
+// Номер той же угрозы среди прежних: того же вида и в пределах прежней ошибки направления, ближайшая из подходящих.
+// Пусто, если такой не было: укрытие искали не от неё, и обещать, что оно спасёт, нельзя.
+std::optional<std::uint32_t> same_threat(std::span<const Threat> earlier, const Threat& now) {
+    constexpr float rounding_rad = 0.001f;  // направление известно точно, но посчитано чуть иначе
+    std::optional<std::uint32_t> best;
+    float closest = 0.0f;
+    for (std::uint32_t i = 0; i < earlier.size(); ++i) {
+        const Threat& before = earlier[i];
+        if (before.type != now.type) continue;
+        // Длина разности единичных векторов: при малых углах это и есть угол, а acos здесь теряет точность.
+        const float angle = 2.0f * std::asin(std::min(1.0f, 0.5f * length(now.direction - before.direction)));
+        if (angle <= before.direction_error_rad + rounding_rad && (!best || angle < closest)) best = i, closest = angle;
+    }
+    return best;
+}
+
 }  // namespace
 
 Battle::Battle(BattleSetup setup, Parts parts, const Catalog& catalog, LoopSettings settings)
@@ -80,6 +104,7 @@ Battle::Battle(BattleSetup setup, Parts parts, const Catalog& catalog, LoopSetti
         check_position(bodies_.back());
         minds_.push_back(Mind{spec.character, spec.state, spec.knowledge, spec.order, ActionProgress{}, {}, -1});
         schedules_.emplace_back();
+        cover_memory_.emplace_back();
     }
     inboxes_.resize(count);
     thoughts_.resize(count);
@@ -100,7 +125,9 @@ void Battle::step() {
     if (finished_) throw std::logic_error("бой уже закончен");
     ++clock_.tick;
     deliver_events();
-    workers_.for_each(bodies_.size(), [this](std::size_t i) { thoughts_[i] = think(i); });
+    workers_.for_each(bodies_.size(), [this](std::size_t i) { thoughts_[i] = notice(i); });
+    share_cover_searches();
+    workers_.for_each_single(deciding_.size(), [this](std::size_t i) { decide(deciding_[i]); });
     accept_thoughts();
     share_path_searches();
     workers_.for_each(bodies_.size(), [this](std::size_t i) {
@@ -156,16 +183,21 @@ int Battle::think_period(const Schedule& schedule, const Knowledge& knowledge) c
     return settings_.think_quiet_ticks;
 }
 
-Battle::Thought Battle::think(std::size_t index) const {
+// Заметил, вспомнил, испугался и понял, пора ли решать. Само решение позже, в decide.
+Battle::Thought Battle::notice(std::size_t index) const {
     const Body& body = bodies_[index];
     const Mind& mind = minds_[index];
     const Inbox& inbox = inboxes_[index];
     const RandomSource random(setup_.seed, clock_.tick);
 
-    Thought thought{mind.knowledge, mind.state, std::nullopt, schedules_[index], false};
+    Thought thought;
+    thought.knowledge = mind.knowledge;
+    thought.state = mind.state;
+    thought.schedule = schedules_[index];
     if (body.condition == Condition::Dead) return thought;
 
     bool sharp = std::any_of(inbox.own_events.begin(), inbox.own_events.end(), is_sharp_danger);
+    thought.under_fire = sharp || cover_memory_[index].under_fire;
     if (sharp) {
         thought.schedule.under_fire_until =
             clock_.tick + static_cast<Tick>(std::lround(settings_.under_fire_s * static_cast<float>(settings_.ticks_per_second)));
@@ -186,24 +218,119 @@ Battle::Thought Battle::think(std::size_t index) const {
     if (thought.state.condition != Condition::Active) return thought;
 
     const bool on_schedule = clock_.tick >= thought.schedule.next_think;
-    if (!on_schedule && !sharp && !just_finished(mind, thought.schedule)) return thought;
+    thought.decides = on_schedule || sharp || just_finished(mind, thought.schedule);
+    thought.sharp = sharp;
+    thought.need = cover_need(cover_memory_[index], thought, body.pose.position);
+    return thought;
+}
 
-    std::vector<CoverSpot> covers;
-    if (!thought.knowledge.threats.empty()) {
-        covers = parts_.navigation->find_cover(
+Battle::CoverNeed Battle::cover_need(const CoverMemory& memory, const Thought& thought, Vec3 position) const {
+    if (thought.knowledge.threats.empty()) return CoverNeed::None;
+    if (memory.urgent_since >= 0) return CoverNeed::Urgent;
+    if (!thought.decides) return CoverNeed::None;
+    if (thought.sharp || memory.searched_at < 0) return CoverNeed::Urgent;
+    const Tick age = clock_.tick - memory.searched_at;
+    if (age >= settings_.cover_max_age_ticks) return CoverNeed::Urgent;
+    const bool moved = length(position - memory.from) > settings_.cover_moved_m;
+    return moved || age >= settings_.cover_keep_ticks ? CoverNeed::Fresher : CoverNeed::None;
+}
+
+// Раздаёт поиски этого шага в одном потоке, поэтому от числа потоков ответ не зависит.
+void Battle::share_cover_searches() {
+    const RandomSource random(setup_.seed, clock_.tick);
+    std::vector<Turn> turns;
+    std::vector<std::size_t> due(static_cast<std::size_t>(settings_.cover_wait_ticks) + 1);  // скольким срочным осталось ждать столько шагов
+    for (std::size_t i = 0; i < thoughts_.size(); ++i) {
+        const Thought& thought = thoughts_[i];
+        if (thought.need == CoverNeed::None) continue;
+        const Tick since = cover_memory_[i].urgent_since;
+        const Tick waited = since >= 0 ? clock_.tick - since : 0;
+        Turn turn;
+        turn.index = i;
+        turn.must = waited >= settings_.cover_wait_ticks;
+        // Сначала под огнём, потом те, кто прождал полсрока, потом остальные срочные. Обновить список можно и позже.
+        // Полсрока, а не весь, и дальше по порядку, а не по опасности: иначе срок у всех обойдённых вышел бы в один шаг.
+        const bool long_wait = 2 * waited >= settings_.cover_wait_ticks;
+        turn.rank = thought.under_fire ? 0 : long_wait ? 1 : thought.need == CoverNeed::Urgent ? 2 : 3;
+        if (turn.rank != 1) {
+            for (const Threat& threat : thought.knowledge.threats) turn.weight = std::max(turn.weight, threat.danger * threat.confidence);
+        }
+        turn.waited = static_cast<float>(waited);
+        turn.lot = random.stream(RandomUse::Turn, bodies_[i].id).unit();
+        turns.push_back(turn);
+        if (thought.need == CoverNeed::Urgent) ++due[static_cast<std::size_t>(std::max<Tick>(0, settings_.cover_wait_ticks - waited))];
+    }
+    // Очередь длиннее обычного расходится ровно, а не разом, когда у всех выйдет срок.
+    std::size_t room = settings_.cover_searches_per_tick, before = 0;
+    for (std::size_t left = 0; left < due.size(); ++left) {
+        before += due[left];
+        room = std::max(room, (before + left) / (left + 1));
+    }
+    deciding_ = take_turns(std::move(turns), room);
+    for (const std::size_t i : deciding_) {
+        thoughts_[i].search = true;
+        const Tick since = cover_memory_[i].urgent_since;
+        if (since >= 0) stats_.longest_cover_wait = std::max(stats_.longest_cover_wait, clock_.tick - since);
+    }
+    stats_.cover_searches += deciding_.size();
+    stats_.most_cover_searches = std::max(stats_.most_cover_searches, static_cast<std::uint32_t>(deciding_.size()));
+    for (std::size_t i = 0; i < thoughts_.size(); ++i) {
+        if (thoughts_[i].search) continue;
+        stats_.cover_delayed += thoughts_[i].need == CoverNeed::Urgent && cover_memory_[i].urgent_since < 0;
+        if (!thoughts_[i].decides) continue;
+        deciding_.push_back(i);
+        stats_.cover_reused += !thoughts_[i].knowledge.threats.empty() && cover_memory_[i].searched_at >= 0;
+    }
+}
+
+// Прежний список, каким он виден сейчас: номера угроз нынешние, поправлено, где боец и сколько ему бежать.
+std::vector<CoverSpot> Battle::remembered_covers(const CoverMemory& memory, Vec3 position, std::span<const Threat> threats) const {
+    std::vector<CoverSpot> covers = memory.spots;
+    std::vector<std::optional<std::uint32_t>> earlier;  // которой из прежних угроз была каждая нынешняя
+    for (const Threat& threat : threats) earlier.push_back(same_threat(memory.threats, threat));
+    for (CoverSpot& spot : covers) {
+        std::vector<std::uint32_t> saves_from;
+        for (std::uint32_t i = 0; i < earlier.size(); ++i) {
+            if (earlier[i] && std::ranges::find(spot.saves_from, *earlier[i]) != spot.saves_from.end()) saves_from.push_back(i);
+        }
+        spot.saves_from = std::move(saves_from);
+    }
+    const float moved = length(position - memory.from);
+    if (moved <= 0.0f) return covers;
+    for (CoverSpot& spot : covers) {
+        const float straight = length(spot.position - position);
+        spot.is_current = straight <= settings_.cover_same_place_m;
+        // Короче прямой не бывает, а сам он сдвинулся только на moved.
+        spot.path_length_m = spot.is_current ? 0.0f : std::max(straight, spot.path_length_m - moved);
+    }
+    return covers;
+}
+
+void Battle::decide(std::size_t index) {
+    const Body& body = bodies_[index];
+    const Mind& mind = minds_[index];
+    const CoverMemory& memory = cover_memory_[index];
+    Thought& thought = thoughts_[index];
+    const RandomSource random(setup_.seed, clock_.tick);
+
+    std::vector<CoverSpot> remembered;
+    if (thought.search) {
+        thought.found = parts_.navigation->find_cover(
             {body.pose.position, eye_position(body_shapes_, body.pose), thought.knowledge.familiar, thought.knowledge.threats,
              settings_.cover_search_m, settings_.cover_count});
+    } else if (!thought.knowledge.threats.empty() && memory.searched_at >= 0) {
+        remembered = remembered_covers(memory, body.pose.position, thought.knowledge.threats);
     }
     std::optional<float> since_shot_s;
     if (thought.schedule.shot_at >= 0) since_shot_s = static_cast<float>(clock_.tick - thought.schedule.shot_at) * clock_.dt();
     thought.decision = parts_.decision->decide({clock_, random.stream(RandomUse::Decision, body.id), body, mind.character,
-                                                thought.state, thought.knowledge, mind.order, mind.activity, covers,
+                                                thought.state, thought.knowledge, mind.order, mind.activity,
+                                                thought.search ? thought.found : remembered,
                                                 RandomSource(setup_.seed, 0).stream(RandomUse::Decision, body.id), since_shot_s});
-    thought.sharp = sharp && !on_schedule;
+    thought.sharp = thought.sharp && clock_.tick < thought.schedule.next_think;
     // Сдвиг на номер бойца: иначе все думали бы в один и тот же шаг, и он был бы самым долгим.
     const Tick period = think_period(thought.schedule, thought.knowledge);
     thought.schedule.next_think = clock_.tick + period - (clock_.tick + static_cast<Tick>(index)) % period;
-    return thought;
 }
 
 void Battle::accept_thoughts() {
@@ -217,6 +344,15 @@ void Battle::accept_thoughts() {
         mind.state = std::move(thought.state);
         body.condition = mind.state.condition;
         schedules_[i] = thought.schedule;
+        CoverMemory& memory = cover_memory_[i];
+        if (thought.search) {
+            memory = {std::move(thought.found), mind.knowledge.threats, body.pose.position, clock_.tick, -1, false};
+        } else if (mind.knowledge.threats.empty() || mind.state.condition != Condition::Active) {
+            memory = {};  // новая угроза придёт с другой стороны, прежний список ей не ответ
+        } else if (thought.need == CoverNeed::Urgent) {
+            if (memory.urgent_since < 0) memory.urgent_since = clock_.tick;
+            memory.under_fire = thought.under_fire;
+        }
 
         body.velocity = {};
         body.fired = false;
@@ -262,15 +398,12 @@ ActionInput Battle::action_input(std::size_t index) const {
             move.may_find_path};
 }
 
-// Сначала те, кто без пути стоит, среди них кто дольше занят делом, затем по номеру. Время поиска сюда не входит,
-// иначе бой зависел бы от скорости компьютера.
+// Сначала те, кто без пути стоит, среди них кто дольше занят делом. Время поиска сюда не входит,
+// иначе бой зависел бы от скорости компьютера. При равенстве стороны чередуются: бойцы одной стороны стоят подряд,
+// и по одному лишь номеру она всегда трогалась бы первой.
 void Battle::share_path_searches() {
-    struct Waiting {
-        PathNeed need;
-        float elapsed_s;
-        std::size_t index;
-    };
-    std::vector<Waiting> waiting;
+    std::vector<Turn> turns;
+    std::array<int, 2> of_side{};
     for (std::size_t i = 0; i < moves_.size(); ++i) {
         if (!moves_[i].acts) continue;
         const PathNeed need = parts_.actions->path_need(action_input(i));
@@ -278,14 +411,15 @@ void Battle::share_path_searches() {
         // Ждал путь и заново решил идти: в конец очереди не отправляем.
         const auto& before = moves_[i].interrupted;
         const bool kept_waiting = before && before->action.kind == ActionKind::MoveTo && before->route.empty();
-        waiting.push_back({need, kept_waiting ? before->elapsed_s : minds_[i].activity.elapsed_s, i});
+        Turn turn;
+        turn.index = i;
+        turn.rank = need == PathNeed::Now ? 0 : 1;
+        turn.waited = kept_waiting ? before->elapsed_s : minds_[i].activity.elapsed_s;
+        turn.lot = static_cast<float>(of_side.at(static_cast<std::size_t>(bodies_[i].side))++);
+        turns.push_back(turn);
+        moves_[i].may_find_path = false;
     }
-    if (waiting.size() <= settings_.path_searches_per_tick) return;
-    std::sort(waiting.begin(), waiting.end(), [](const Waiting& a, const Waiting& b) {
-        if (a.need != b.need) return a.need > b.need;
-        return a.elapsed_s != b.elapsed_s ? a.elapsed_s > b.elapsed_s : a.index < b.index;
-    });
-    for (std::size_t i = settings_.path_searches_per_tick; i < waiting.size(); ++i) moves_[waiting[i].index].may_find_path = false;
+    for (const std::size_t i : take_turns(std::move(turns), settings_.path_searches_per_tick)) moves_[i].may_find_path = true;
 }
 
 void Battle::apply() {
@@ -346,6 +480,13 @@ std::uint64_t Battle::digest() const {
     Digest d;
     d.all(clock_.tick, bodies_, minds_, projectiles_, events_, decisions_);
     for (const Schedule& s : schedules_) d.all(s.next_think, s.under_fire_until, s.ended_at, s.shot_at);
+    for (const CoverMemory& m : cover_memory_) {
+        d.all(m.from, m.searched_at, m.urgent_since, m.under_fire);
+        for (const CoverSpot& spot : m.spots) {
+            d.all(spot.position, spot.stance, spot.gives, spot.path_length_m, spot.is_current, spot.can_return_fire, spot.saves_from);
+        }
+        for (const Threat& threat : m.threats) d.all(threat.type, threat.direction, threat.direction_error_rad);
+    }
     return d.value();
 }
 
