@@ -59,7 +59,14 @@ public:
         BallisticsResult result = inner_->advance(input);
         for (Event& event : result.events) {
             auto* hit = std::get_if<Hit>(&event.body);
-            if (hit && hit->target != kSubject) hit->wound.severity = hit->wound.bleeding = 0.0f;
+            if (!hit) continue;
+            if (hit->target != kSubject) {
+                hit->wound.severity = hit->wound.bleeding = 0.0f;
+            } else if (event.cause && *event.cause != kSubject) {
+                // Манекен целил выше, но боец успел встать под пулю. Она всё равно проходит рядом.
+                const Vec3 over = top_position(stage_->subject) + Vec3{0.0f, 0.0f, kOverhead};
+                event.body = NearMiss{kSubject, hit->weapon, over, hit->travel_direction, kOverhead};
+            }
         }
         for (const InjectedEvent& injected : stage_->scene.injected) {
             if (injected.tick == input.clock.tick) result.events.push_back({std::nullopt, injected.body});

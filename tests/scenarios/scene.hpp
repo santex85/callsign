@@ -16,6 +16,7 @@ using namespace callsign;
 inline constexpr FighterId kSubject{0};
 inline constexpr FighterId kEnemy{1};
 inline constexpr int kTicksPerSecond = 20;
+inline constexpr float kOverhead = 0.3f;  // на сколько выше бойца проходит пуля манекена, метров
 
 // Прямоугольный окоп или канава. Сценарий сам знает, где укрыто, и не спрашивает об этом проверяемый код.
 struct Trench {
@@ -27,7 +28,7 @@ struct Trench {
 };
 
 // Манекен не падает: попадание в него считается, но рана нулевая. Иначе удачный выстрел обрывал бы сценарий.
-// Целится всегда чуть выше бойца: пуля проходит рядом, но не ранит.
+// Целится всегда чуть выше бойца: пуля проходит рядом, но не ранит, даже если боец успел встать, пока она летит.
 struct Puppet {
     std::function<Pose(double t)> pose;
     std::function<bool(Tick tick)> fires = [](Tick) { return false; };
