@@ -43,6 +43,7 @@ struct Script {
 
     std::mutex lock;
     std::vector<std::uint32_t> saves_from;  // что ответит поиск про дальнее место
+    std::vector<Protection> gives;
 
     Tick now = 0;
     std::vector<Search> searches;
@@ -79,7 +80,7 @@ struct ScriptedKnowledge final : KnowledgePart {
             threat.danger = danger;
             result.knowledge.threats.push_back(threat);
         }
-        if (script->threats) result.knowledge.threats = script->threats(in.clock.tick);
+        if (script->threats && !result.knowledge.threats.empty()) result.knowledge.threats = script->threats(in.clock.tick);
         result.sharp_danger = script->alarm(id, in.clock.tick);
         return result;
     }
@@ -99,6 +100,7 @@ struct RecordingNavigation final : callsign::Navigation {
         there.position = query.from + Vec3{0, 5, 0};
         there.path_length_m = 7.0f;
         there.saves_from = script->saves_from;
+        there.gives = script->gives;
         return {here, there};
     }
 };
@@ -218,11 +220,29 @@ TEST_CASE("сдвинувшийся боец ищет заново, а чуть 
             CHECK(std::count(ticks.begin(), ticks.end(), choice.tick) == 1);
         }
     }
+    SUBCASE("переступил в окопе: из укрытия он от этого не вышел") {
+        for (const float shift : {0.03f, 0.045f, 0.0571f, 0.08f}) {
+            CAPTURE(shift);
+            Script steps;
+            steps.walk = [&](Vec3 p, Tick) { return p + Vec3{0, shift, 0}; };
+            play(steps, 1, 60);
+            for (const Choice& choice : steps.choices) {
+                CAPTURE(choice.tick);
+                REQUIRE(choice.covers.size() == 2);
+                CHECK(choice.covers[0].is_current);
+            }
+        }
+    }
     SUBCASE("сместился на 0,4 м") {
         step = 0.0571f;
         script.now = 0;
-        play(script, 1, 7);
-        const auto last = std::find_if(script.choices.begin(), script.choices.end(), [](const Choice& c) { return c.tick == 7; });
+        // Поиск за шаг один, и на седьмом его забирает боец под огнём: иначе список обновился бы сразу.
+        script.danger = [](int i, Tick tick) { return i == 1 && tick < 7 ? -1.0f : 0.5f; };
+        script.shot_at = [](int i, Tick tick) { return i == 1 && tick == 6; };
+        LoopSettings settings;
+        settings.cover_searches_per_tick = 1;
+        play(script, 2, 7, settings);
+        const auto last = std::find_if(script.choices.begin(), script.choices.end(), [](const Choice& c) { return c.fighter == 0 && c.tick == 7; });
         REQUIRE(last != script.choices.end());
         CHECK(script.searched(0) == std::vector<Tick>{1});
         REQUIRE(last->covers.size() == 2);
@@ -252,12 +272,69 @@ TEST_CASE("в прежнем списке номера угроз нынешни
     SUBCASE("сместилась в пределах ошибки") { later = {threat(0, 0.08f, 0.02f)}, expected = {0}; }
     SUBCASE("сместилась дальше ошибки") { later = {threat(0, 0.15f, 0.5f)}, expected = {}; }
     SUBCASE("оттуда же, но другого вида") { later = {threat(2, 0.0f, 0.1f)}, expected = {}; }
-    play(script, 1, 7);
+    // Поиск за шаг один, и на седьмом его забирает боец под огнём: иначе при новой угрозе список обновился бы сразу.
+    script.danger = [](int i, Tick tick) { return i == 1 && tick < 7 ? -1.0f : 0.5f; };
+    script.shot_at = [](int i, Tick tick) { return i == 1 && tick == 6; };
+    LoopSettings settings;
+    settings.cover_searches_per_tick = 1;
+    play(script, 2, 7, settings);
     CHECK(script.searched(0) == std::vector<Tick>{1});
     REQUIRE(script.choices.back().tick == 7);
     REQUIRE(script.choices.back().covers.size() == 2);
     CHECK(script.choices.back().covers[1].saves_from == expected);
     CHECK(script.choices.front().covers[1].saves_from == script.saves_from);
+}
+
+namespace {
+
+Threat bullets(float angle, std::vector<Protection> saved_by = {Protection::Parapet}) {
+    Threat threat;
+    threat.direction = {std::sin(angle), std::cos(angle), 0};
+    threat.direction_error_rad = 0.1f;
+    threat.saved_by = std::move(saved_by);
+    return threat;
+}
+
+}  // namespace
+
+TEST_CASE("появилась угроза, от которой укрытие не искали: список обновляется при первом же решении") {
+    Script script;
+    script.threats = [](Tick tick) { return tick < 5 ? std::vector{bullets(0.0f)} : std::vector{bullets(0.0f), bullets(1.5f)}; };
+    SUBCASE("с другой стороны") {
+        play(script, 1, 7);
+        CHECK(script.searched(0) == std::vector<Tick>{1, 7});
+    }
+    SUBCASE("та же, чуть уточнилась") {
+        script.threats = [](Tick tick) { return std::vector{bullets(tick < 5 ? 0.0f : 0.05f)}; };
+        play(script, 1, 7);
+        CHECK(script.searched(0) == std::vector<Tick>{1});
+    }
+    SUBCASE("мина под ногами: её обходят, а не прячутся") {
+        script.threats = [](Tick tick) {
+            return tick < 5 ? std::vector{bullets(0.0f)} : std::vector{bullets(0.0f), bullets(1.5f, {Protection::GoAround})};
+        };
+        play(script, 1, 7);
+        CHECK(script.searched(0) == std::vector<Tick>{1});
+    }
+}
+
+TEST_CASE("поиск от новой угрозы ждёт очереди: заслону боец пока не верит, окопу верит") {
+    Script script;
+    script.gives = {Protection::Parapet, Protection::Trench, Protection::Concealment};
+    script.threats = [](Tick tick) { return tick < 5 ? std::vector{bullets(0.0f)} : std::vector{bullets(0.0f), bullets(1.5f)}; };
+    script.danger = [](int i, Tick tick) { return i == 1 && tick < 7 ? -1.0f : 0.5f; };
+    script.shot_at = [](int i, Tick tick) { return i == 1 && tick == 6; };
+    LoopSettings settings;
+    settings.cover_searches_per_tick = 1;
+    play(script, 2, 8, settings);
+    CHECK(script.searched(0) == std::vector<Tick>{1, 8});
+    for (const Choice& choice : script.choices) {
+        if (choice.fighter != 0) continue;
+        CAPTURE(choice.tick);
+        const auto expected = choice.tick == 7 ? std::vector{Protection::Trench} : script.gives;
+        REQUIRE(choice.covers.size() == 2);
+        CHECK((choice.covers[1].gives == expected));
+    }
 }
 
 TEST_CASE("залп по всем: в шаге поисков не больше заданного, все решают сразу, и каждый дожидается поиска") {

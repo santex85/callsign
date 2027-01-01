@@ -728,11 +728,13 @@ private:
             if (assume(*wanted, in, out, stage) && facing) next_stage(in, out, stage, Stage::Main);
             return;
         }
+        if (reached(in_stage(in, out, stage), n_.draw_s * slowdown(in))) out.progress.grenade = GrenadeIn::Hand;
         if (!reached(in_stage(in, out, stage), n_.throw_s * slowdown(in))) return;
         const float error = n_.throw_error_mrad * 0.001f * (1.0f + n_.throw_stress_error * stress(in.state)) *
                             (1.0f + n_.arm_wound_error * wound_burden(in.state, BodyRegion::Arm)) * by_trait(n_.novice_error, in.state.experience);
         out.launches.push_back({in.self.id, out.loadout.grenade, hand(out.pose), on_ground(target), error});
         --out.loadout.grenades;
+        out.progress.grenade = GrenadeIn::Air;
         next_stage(in, out, stage, Stage::After);
     }
 
