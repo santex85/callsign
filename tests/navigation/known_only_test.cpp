@@ -100,33 +100,42 @@ TEST_CASE("случайные поля: преграда или яма, кото
 }
 
 TEST_CASE("ответный огонь: мешает только та стенка, о которой боец знает") {
-    const auto ask = [](bool wall, std::vector<FamiliarArea> familiar) {
-        Field f = flat();
-        f.put({45, 50, 0}, {55, 50.3f, 1.2f});
-        f.put({30, 60, 0}, {70, 60.5f, 3}, Material::Foliage);
-        if (wall) f.put({30, 61, 0}, {70, 61.3f, 3});
-        f.build();
-        return Ask{f, f.at(50, 40), {shooter({50, 90, 0})}, std::move(familiar)}.covers();
-    };
-    const auto open = ask(false, {}), secret = ask(true, {}), known = ask(true, {{{50, 61, 0}, 25}});
-    REQUIRE_FALSE(open.empty());
-    CHECK(open.front().can_return_fire);
-    CHECK(same(secret, open));
-    REQUIRE_FALSE(known.empty());
-    for (const CoverSpot& spot : known) CHECK_FALSE(spot.can_return_fire);
+    for (const float y : {60.0f, 51.5f}) {  // вдали и рядом с самим местом
+        CAPTURE(y);
+        const auto ask = [&](bool wall, std::vector<FamiliarArea> familiar) {
+            Field f = flat();
+            f.put({45, 50, 0}, {55, 50.3f, 1.2f});
+            f.put({30, y, 0}, {70, y + 0.5f, 3}, Material::Foliage);
+            if (wall) f.put({30, y + 1, 0}, {70, y + 1.3f, 3});
+            f.build();
+            return Ask{f, f.at(50, 40), {shooter({50, 90, 0})}, std::move(familiar)}.covers();
+        };
+        const auto open = ask(false, {}), secret = ask(true, {}), known = ask(true, {{{50, y + 1, 0}, 25}});
+        REQUIRE_FALSE(open.empty());
+        CHECK(open.front().can_return_fire);
+        CHECK(same(secret, open));
+        REQUIRE_FALSE(known.empty());
+        for (const CoverSpot& spot : known) {
+            if (spot.position.y < y) CHECK_FALSE(spot.can_return_fire);
+        }
+    }
 }
 
 TEST_CASE("длина пути: мешает только та преграда, о которой боец знает") {
-    const auto ask = [](bool secret, bool dug, bool known) {
+    enum class Secret { None, Wall, Pit, Ditch, Bank };
+    const auto ask = [](bool detour, Secret secret, bool known) {
         Field f = flat();
         f.put({45, 60, 0}, {55, 60.3f, 1.2f});
-        f.put({40, 50, 0}, {60, 50.5f, 2}, Material::Foliage);
-        if (secret && !dug) f.put({42, 51, 0}, {58, 51.3f, 1.5f});
-        if (secret && dug) f.dig({42, 51}, {58, 53}, -1.9f);  // такую стенку не взять
+        f.put({30, 50, 0}, {70, 50.5f, 2}, Material::Foliage);
+        if (detour) f.put({46, 45, 0}, {57, 45.3f, 1.5f});  // эту видно, прямо не пройти
+        if (secret == Secret::Wall) f.put({42, 51, 0}, {58, 51.3f, 1.5f});
+        if (secret == Secret::Pit) f.dig({42, 51}, {58, 53}, -1.9f);  // такую стенку не взять
+        if (secret == Secret::Ditch) f.dig({42, 51}, {58, 53}, -1.0f);
+        if (secret == Secret::Bank) f.dig({42, 51}, {58, 53}, 0.7f);
         f.build();
         std::vector<FamiliarArea> familiar{{{50, 59, 0}, 3}};
         if (known) familiar.push_back({{50, 52, 0}, 10});
-        return Ask{f, f.at(50, 40), {shooter({50, 90, 0})}, std::move(familiar)}.covers();
+        return Ask{f, f.at(50, 40), {shooter({50, 90, 0})}, std::move(familiar), 40.0f, 50}.covers();
     };
     const auto nearest = [](const std::vector<CoverSpot>& spots) {
         float best = 1000.0f;
@@ -135,30 +144,84 @@ TEST_CASE("длина пути: мешает только та преграда,
         }
         return best;
     };
-    const auto open = ask(false, false, false);
-    REQUIRE_FALSE(open.empty());
-    for (const bool dug : {false, true}) {
-        CAPTURE(dug);
-        CHECK(same(ask(true, dug, false), open));
-        const auto known = ask(true, dug, true);
-        REQUIRE_FALSE(known.empty());
-        if (!dug) CHECK(nearest(known) > nearest(open) + 2.0f);
+    for (const bool detour : {false, true}) {
+        CAPTURE(detour);
+        const auto open = ask(detour, Secret::None, false);
+        REQUIRE(nearest(open) < 100.0f);
+        for (const Secret secret : {Secret::Wall, Secret::Pit, Secret::Ditch, Secret::Bank}) {
+            CAPTURE(static_cast<int>(secret));
+            CHECK(same(ask(detour, secret, false), open));
+        }
+        CHECK(nearest(ask(detour, Secret::Wall, true)) > nearest(open) + 1.0f);
     }
 }
 
 TEST_CASE("ствол в листве той же высоты: листва видна, ствола боец не знает") {
     const Vec3 enemy{50, 90, 0};
-    const auto ask = [&](float trunk_m, std::vector<FamiliarArea> familiar) {
+    for (const float leaves_m : {2.0f, 1.2f}) {
+        CAPTURE(leaves_m);
+        const auto ask = [&](float trunk_m, std::vector<FamiliarArea> familiar) {
+            Field f = flat();
+            f.put({48, 50, 0}, {52, 53, leaves_m}, Material::Foliage);
+            if (trunk_m > 0.0f) f.put({49, 51, 0}, {51, 51.5f, trunk_m}, Material::Wood);
+            f.build();
+            return Ask{f, f.at(50, 40), {shooter(enemy)}, std::move(familiar)}.covers();
+        };
+        CHECK(ask(0, {}).empty());
+        CHECK(ask(leaves_m, {}).empty());
+        CHECK_FALSE(ask(leaves_m, {{{50, 51, 0}, 3}}).empty());
+        CHECK_FALSE(ask(leaves_m + 1, {}).empty());  // торчит над листвой, его видно
+    }
+}
+
+TEST_CASE("невидимый ствол у края листвы не сдвигает место рядом с ним") {
+    for (const float y : {46.65f, 46.7f, 46.75f, 46.8f, 46.85f, 46.9f}) {
+        CAPTURE(y);
+        const auto ask = [&](bool trunk) {
+            Field f = flat();
+            f.put({47, 44, 0}, {47.3f, y, 1.9f});
+            f.put({47, y, 0}, {56, y + 2, 2}, Material::Foliage);
+            if (trunk) f.put({47.5f, y + 0.02f, 0}, {55, y + 1, 1.5f}, Material::Wood);
+            f.build();
+            return Ask{f, f.at(52, 38), {shooter({10, 46, 0})}}.covers();
+        };
+        CHECK(same(ask(true), ask(false)));
+    }
+}
+
+TEST_CASE("невидимая стенка не подсказывает место в кустах") {
+    for (const bool wall : {false, true}) {
+        CAPTURE(wall);
         Field f = flat();
-        f.put({48, 50, 0}, {52, 53, 2}, Material::Foliage);
-        if (trunk_m > 0.0f) f.put({49, 51, 0}, {51, 51.5f, trunk_m}, Material::Wood);
+        f.put({40, 50, 0}, {60, 50.5f, 2}, Material::Foliage);
+        if (wall) f.put({40, 50.6f, 0}, {60, 50.9f, 1.5f});
         f.build();
-        return Ask{f, f.at(50, 40), {shooter(enemy)}, std::move(familiar)}.covers();
-    };
-    CHECK(ask(0, {}).empty());
-    CHECK(ask(2, {}).empty());
-    CHECK_FALSE(ask(2, {{{50, 51, 0}, 3}}).empty());
-    CHECK_FALSE(ask(3, {}).empty());  // торчит над листвой, его видно
+        Threat threat = shooter({50, 90, 0});
+        threat.saved_by = {Protection::Concealment, Protection::Parapet};
+        CHECK(Ask{f, f.at(70, 40), {threat}}.covers().empty());
+        CHECK(Ask{f, f.at(70, 40), {threat}, {{{50, 50, 0}, 3}}}.covers().empty() != wall);
+    }
+}
+
+TEST_CASE("известна только сторона: холм, которого боец не видит, ответа не меняет") {
+    for (const float wall_m : {0.8f, 1.1f, 1.5f}) {
+        CAPTURE(wall_m);
+        const auto ask = [&](float hill_m) {
+            Field f = flat();
+            f.put({40, 50, 0}, {60, 50.3f, wall_m});
+            f.put({0, 60, 0}, {100, 60.5f, 12}, Material::Foliage);
+            if (hill_m > 0.0f) f.dig({0, 80}, {100, 95}, hill_m);
+            f.build();
+            Threat threat = shooter({});
+            threat.source.reset();
+            threat.direction = {0, 1, 0};
+            return Ask{f, f.at(50, 40), {threat}}.covers();
+        };
+        const auto open = ask(0);
+        REQUIRE_FALSE(open.empty());
+        CHECK(same(ask(2), open));
+        CHECK(same(ask(4), open));
+    }
 }
 
 TEST_CASE("случайные поля: порядок угроз ответа не меняет") {

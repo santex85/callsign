@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace callsign::navigation {
 namespace {
@@ -58,6 +59,26 @@ bool Awareness::sees(CellId cell, const Obstacle* obstacle) const {
         if (seen.visible || touches(*obstacle, seen.blocked_at)) return true;
     }
     return false;
+}
+
+Vec2 Awareness::stand(CellId cell) {
+    if (!ground_.tight(cell)) return ground_.stand(cell);
+    const auto known = stands_.find(cell);
+    return known != stands_.end() ? known->second : stands_.emplace(cell, ground_.stand(cell, this)).first->second;
+}
+
+float Awareness::top(CellId cell) {
+    const auto [found, fresh] = tops_.try_emplace(cell, -std::numeric_limits<float>::infinity());
+    float& top = found->second;
+    if (!fresh) return top;
+    if (knows(cell, nullptr)) top = ground_.height(cell);
+    const CellId x = cell % ground_.columns(), y = cell / ground_.columns();
+    for (const Obstacle* o : solids_) {
+        const CellId first = ground_.cell_at(ground(o->min)), last = ground_.cell_at(ground(o->max));
+        if (x < first % ground_.columns() || x > last % ground_.columns() || y < first / ground_.columns() || y > last / ground_.columns()) continue;
+        if (o->max.z > top && knows(cell, o)) top = o->max.z;
+    }
+    return top;
 }
 
 bool Awareness::knows_roof(Vec3 p) {

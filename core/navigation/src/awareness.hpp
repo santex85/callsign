@@ -25,6 +25,9 @@ public:
     bool knows(CellId cell, const Obstacle* obstacle);
     bool knows_box(std::uint32_t box, CellId cell) override { return knows(cell, solids_[box]); }
     bool knows_ground(CellId cell) override { return knows(cell, nullptr); }
+    Vec2 stand(CellId cell) override;
+    // Верх известной земли и известных препятствий в клетке.
+    float top(CellId cell);
     bool knows_roof(Vec3 p);
     // Остановит ли луч то, о чём боец знает. Незнакомое пропускаем и ищем дальше.
     // at_home: рядом с point боец знает всё, потому что это знакомое место.
@@ -40,6 +43,8 @@ private:
     const CoverQuery& query_;
     float reach_m_;
     std::unordered_map<std::uint64_t, bool> known_;
+    std::unordered_map<CellId, Vec2> stands_;
+    std::unordered_map<CellId, float> tops_;
 };
 
 }  // namespace callsign::navigation

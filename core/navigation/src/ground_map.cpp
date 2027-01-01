@@ -1,8 +1,10 @@
 #include "ground_map.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
+#include <numeric>
 
 namespace callsign::navigation {
 namespace {
@@ -10,8 +12,23 @@ namespace {
 constexpr double touch_m = 1e-4;  // касание препятствия не мешает
 constexpr double ledge_m = 0.05;  // уступ уже этого не ступень: стенки до него и после него берут за один раз
 constexpr int stand_side = 5;     // в клетке пять на пять мест, где можно встать
+constexpr int middle_stand = stand_side * stand_side / 2;
 constexpr std::uint8_t no_stand = 255;
 constexpr double infinity = std::numeric_limits<double>::infinity();
+
+// Места по порядку от середины клетки к краям.
+const std::array<std::uint8_t, stand_side * stand_side> stand_order = [] {
+    std::array<std::uint8_t, stand_side * stand_side> order{};
+    std::iota(order.begin(), order.end(), std::uint8_t{0});
+    std::stable_sort(order.begin(), order.end(), [](int a, int b) {
+        const auto off = [](int i) {
+            const int x = i % stand_side - stand_side / 2, y = i / stand_side - stand_side / 2;
+            return x * x + y * y;
+        };
+        return off(a) < off(b);
+    });
+    return order;
+}();
 
 // Есть ли на куске [t0, t1] прямой точка внутри прямоугольника.
 bool crosses(const double from[2], const double delta[2], double t0, double t1, const double low[2], const double high[2]) {
@@ -52,13 +69,24 @@ Vec2 GroundMap::center(CellId cell) const {
 
 bool GroundMap::can_stand(CellId cell) const { return stands_[static_cast<std::size_t>(cell)] != no_stand; }
 
-Vec2 GroundMap::stand(CellId cell) const {
-    // Где стоять нельзя, берём середину: кто не знает о преграде, идёт туда.
-    const int place = can_stand(cell) ? stands_[static_cast<std::size_t>(cell)] : stand_side * stand_side / 2;
+bool GroundMap::tight(CellId cell) const { return stands_[static_cast<std::size_t>(cell)] != middle_stand; }
+
+Vec2 GroundMap::spot(CellId cell, int place) const {
     const auto shifted = [&](CellId index, int step) {
         return static_cast<float>((index + (step + 0.5) / stand_side) * cell_m_);
     };
     return {shifted(cell % columns_, place % stand_side), shifted(cell / columns_, place / stand_side)};
+}
+
+Vec2 GroundMap::stand(CellId cell, Belief* belief) const {
+    if (belief && tight(cell)) {
+        for (const std::uint8_t place : stand_order) {
+            const Vec2 p = spot(cell, place);
+            if (climb_along(p, p, Start::Clear, belief)) return p;
+        }
+        return spot(cell, middle_stand);
+    }
+    return spot(cell, can_stand(cell) ? stands_[static_cast<std::size_t>(cell)] : middle_stand);
 }
 
 std::span<const std::uint32_t> GroundMap::boxes_near(CellId cell) const {
@@ -84,20 +112,10 @@ void GroundMap::find_boxes(const MapDesc& map) {
 }
 
 void GroundMap::find_stands() {
-    // Места по порядку от середины клетки к краям.
-    std::vector<std::uint8_t> order;
-    for (std::uint8_t i = 0; i < stand_side * stand_side; ++i) order.push_back(i);
-    std::stable_sort(order.begin(), order.end(), [](int a, int b) {
-        const auto off = [](int i) {
-            const int x = i % stand_side - stand_side / 2, y = i / stand_side - stand_side / 2;
-            return x * x + y * y;
-        };
-        return off(a) < off(b);
-    });
     stands_.assign(heights_.size(), no_stand);
     for (CellId cell = 0; cell < static_cast<CellId>(heights_.size()); ++cell) {
         std::uint8_t& place = stands_[static_cast<std::size_t>(cell)];
-        for (const std::uint8_t i : order) {
+        for (const std::uint8_t i : stand_order) {
             place = i;
             if (boxes_near(cell).empty()) break;
             if (climb_along(stand(cell), stand(cell))) break;
@@ -119,8 +137,7 @@ void GroundMap::find_exits() {
                 if (open ? !std::isfinite(step_climb(id(x, y), d)) : !climb_along(stand(id(x, y)), stand(id(nx, ny)))) continue;
                 exits_[static_cast<std::size_t>(id(x, y))] |= static_cast<std::uint8_t>(1 << d);
                 exits_[static_cast<std::size_t>(id(nx, ny))] |= static_cast<std::uint8_t>(1 << (d + 4));
-                constexpr int middle = stand_side * stand_side / 2;
-                if (stands_[static_cast<std::size_t>(id(x, y))] != middle || stands_[static_cast<std::size_t>(id(nx, ny))] != middle) continue;
+                if (tight(id(x, y)) || tight(id(nx, ny))) continue;
                 if (step_climb(id(x, y), d) == 0.0) easy_[static_cast<std::size_t>(id(x, y))] |= static_cast<std::uint8_t>(1 << d);
                 if (step_climb(id(nx, ny), d + 4) == 0.0) easy_[static_cast<std::size_t>(id(nx, ny))] |= static_cast<std::uint8_t>(1 << (d + 4));
             }

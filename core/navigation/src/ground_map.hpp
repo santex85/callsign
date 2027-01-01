@@ -19,6 +19,7 @@ public:
     virtual ~Belief() = default;
     virtual bool knows_box(std::uint32_t box, CellId cell) = 0;  // box: номер препятствия без листвы
     virtual bool knows_ground(CellId cell) = 0;
+    virtual Vec2 stand(CellId cell) = 0;  // где он встанет в клетке
 };
 
 // Где может пройти человек. Клетки те же, что у земли, ходят от клетки к клетке.
@@ -41,7 +42,10 @@ public:
     CellId cell_at(Vec2 p) const { return id(column(p.x), row(p.y)); }
     Vec2 center(CellId cell) const;
     // Где в клетке стоят: в середине, а если там тесно, то сбоку. Иначе узкая дверь между серединами была бы закрыта.
-    Vec2 stand(CellId cell) const;
+    // С belief мешает только то, что известно. Стоять негде: середина.
+    Vec2 stand(CellId cell, Belief* belief = nullptr) const;
+    // В середине клетки стоять тесно или нельзя.
+    bool tight(CellId cell) const;
     float height(CellId cell) const { return heights_[static_cast<std::size_t>(cell)]; }
     float height(Vec2 p) const { return height(cell_at(p)); }
 
@@ -70,6 +74,7 @@ private:
     // За краем карты ближайшая клетка, как у земли. После clamp число не меньше нуля, и отбросить дробь то же, что floor.
     CellId column(double x) const { return static_cast<CellId>(std::clamp(x / cell_m_, 0.0, columns_ - 1.0)); }
     CellId row(double y) const { return static_cast<CellId>(std::clamp(y / cell_m_, 0.0, rows_ - 1.0)); }
+    Vec2 spot(CellId cell, int place) const;
     std::span<const std::uint32_t> boxes_near(CellId cell) const;
     std::optional<double> climb_between(CellId from, CellId to, Belief* belief = nullptr) const;
     std::optional<double> climb_over_corner(CellId from, int dx, int dy, Belief* belief = nullptr) const;

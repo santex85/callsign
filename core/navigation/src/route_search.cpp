@@ -56,7 +56,7 @@ std::vector<RouteSearch::Link> RouteSearch::links(Vec2 point, std::optional<Grou
     for (CellId ny = y - 1; ny <= y + 1; ++ny) {
         for (CellId nx = x - 1; nx <= x + 1; ++nx) {
             if (!map_.has(nx, ny) || (!belief_ && map_.component(map_.id(nx, ny)) < 0)) continue;
-            const Vec2 center = map_.stand(map_.id(nx, ny));
+            const Vec2 center = stand(map_.id(nx, ny));
             const auto climb = leaving ? map_.climb_along(point, center, *leaving, belief_)
                                        : map_.climb_along(center, point, GroundMap::Start::Clear, belief_);
             if (!climb) continue;
@@ -195,10 +195,11 @@ std::optional<RouteSearch::Link> RouteSearch::explore(const Vec2* goal, const st
             const GroundMap::Step step = GroundMap::steps[d];
             const CellId next = top.cell + step.dy * map_.columns() + step.dx;
             std::optional<double> climb = 0.0;
-            if (!map_.can_step(top.cell, d)) {
-                // Пройти нельзя, но боец об этом может не знать.
-                if (!belief_ || !map_.has(top.cell % map_.columns() + step.dx, top.cell / map_.columns() + step.dy)) continue;
-                climb = map_.climb_along(map_.stand(top.cell), map_.stand(next), GroundMap::Start::Clear, belief_);
+            const bool can = map_.can_step(top.cell, d);
+            if (!can && !(belief_ && map_.has(top.cell % map_.columns() + step.dx, top.cell / map_.columns() + step.dy))) continue;
+            // Пройти нельзя, но боец об этом может не знать. Где тесно, он может и встать иначе.
+            if (!can || (belief_ && (map_.tight(top.cell) || map_.tight(next)))) {
+                climb = map_.climb_along(stand(top.cell), stand(next), GroundMap::Start::Clear, belief_);
                 if (!climb) continue;
             } else if (!map_.easy_step(top.cell, d)) {
                 climb = map_.step_climb(top.cell, d, belief_);
@@ -207,7 +208,7 @@ std::optional<RouteSearch::Link> RouteSearch::explore(const Vec2* goal, const st
                 const double flat = step.dx != 0 && step.dy != 0 ? diagonal : side;
                 reach(next, top.cost + flat, length + flat, top.cell);
             } else {
-                const double flat = distance(map_.stand(top.cell), map_.stand(next));
+                const double flat = distance(stand(top.cell), stand(next));
                 reach(next, top.cost + flat + climb_cost_ * *climb, length + flat, top.cell);
             }
         }
@@ -218,7 +219,7 @@ std::optional<RouteSearch::Link> RouteSearch::explore(const Vec2* goal, const st
 // Убирает лишние повороты. Спрямлять через подъём, который путь обошёл, нельзя.
 Route RouteSearch::pull_straight(const Link& end, Vec2 goal) {
     std::vector<Vec2> line{goal};
-    for (CellId cell = end.cell; cell != no_cell; cell = nodes_.at(cell).parent) line.push_back(map_.stand(cell));
+    for (CellId cell = end.cell; cell != no_cell; cell = nodes_.at(cell).parent) line.push_back(stand(cell));
     line.push_back(from_);
     std::reverse(line.begin(), line.end());
 

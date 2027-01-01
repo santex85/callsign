@@ -37,6 +37,7 @@ private:
     static constexpr int sides = 16;
     struct Place {
         CellId cell = no_cell;
+        Vec2 center;  // где в клетке стоять
         bool roof = false;
         bool walls_near = false;            // рядом есть препятствие, одной земли для проверки мало
         float pit_m = 0.0f;                // на какой высоте над дном земля ещё закрывает почти со всех сторон
@@ -91,11 +92,15 @@ private:
         DangerSet saved = 0;
     };
 
-    Dangers read_threats(const CoverQuery& query) const;
+    Dangers read_threats(const CoverQuery& query, Awareness& aware) const;
+    // Что вокруг места. Пусто: укрыться нечем. С aware считаем только известное.
+    std::optional<Place> measure(CellId cell, Vec2 center, Awareness* aware = nullptr) const;
+    float top(CellId cell, Awareness* aware) const { return aware ? aware->top(cell) : tops_[static_cast<std::size_t>(cell)]; }
+    float ground_near(Vec2 p) const;
     float pit_at(Vec2 p) const;
     Vec3 on_ground(Vec2 p) const { return {p.x, p.y, ground_.height(p)}; }
-    bool wide_shield(const Place& place, Vec3 source) const;
-    bool wide_shield(const Place& place, std::span<const Danger> dangers) const;
+    bool wide_shield(const Place& place, Vec3 source, Awareness* aware) const;
+    bool wide_shield(const Place& place, std::span<const Danger> dangers, Awareness* aware) const;
     std::vector<std::uint8_t> cells_near_walls(const MapDesc& map) const;
     struct Promise {
         std::size_t saves = 0;   // от скольких угроз место может спасти
@@ -104,7 +109,7 @@ private:
         float shield_m = 0.0f;   // выше этого роста рядом ничего не заслонит
     };
     enum class Width { Guess, Check };  // проверять ли, что преграда шире тела
-    Promise promise(const Place& place, const Dangers& dangers, Width width) const;
+    Promise promise(const Place& place, const Dangers& dangers, Width width, Awareness* aware = nullptr) const;
     float shield_from(const Place& place, std::span<const Danger> dangers) const;
     std::optional<Shelter> shelter_at(Vec3 p, float pit_m, bool roof, const Dangers& dangers, Shields shields, const Promise& promise,
                                       Awareness& aware) const;
@@ -134,6 +139,7 @@ private:
     std::vector<Place> places_;
     std::vector<Obstacle> obstacles_;
     std::vector<const Obstacle*> solids_;  // они же без листвы, порядок как у GroundMap
+    std::vector<std::uint8_t> near_walls_;
     std::vector<float> tops_;  // верх земли и всего, что останавливает пулю, в каждой клетке
 };
 

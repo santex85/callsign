@@ -67,6 +67,7 @@ private:
     // leaving пуст: идут к точке, а не от неё.
     std::vector<Link> links(Vec2 point, std::optional<GroundMap::Start> leaving) const;
     std::vector<Link> starts() const;
+    Vec2 stand(CellId cell) const { return belief_ ? belief_->stand(cell) : map_.stand(cell); }
     std::vector<Link> ends(Vec2 goal) const;
     struct Entry {
         double estimate;
