@@ -88,6 +88,32 @@ assert.equal(battle.marks.filter(m => m.kind === MARK.hit).length, 3);
 assert.ok(battle.marks.some(m => m.kind === MARK.nearMiss && m.from));
 assert.ok(battle.events(number('В')).some(e => e.text === 'Ранение: голова, АК-74'));
 
+// Важное по времени: контакт и первый выстрел каждой стороны, все раны, все потери. Список по порядку.
+const important = battle.highlights();
+const count = start => important.filter(h => h.text.startsWith(start)).length;
+assert.deepEqual(['Первый контакт', 'Первый выстрел', 'Ранение'].map(count), [2, 2, 3]);
+assert.ok(important.every((h, k) => k === 0 || important[k - 1].tick <= h.tick));
+const death = important.find(h => h.who === number('Противник 4') && h.text === 'Теперь убит');
+assert.ok(death);
+assert.equal(battle.recent(death.who, death.tick, 20), death);
+assert.notEqual(battle.recent(death.who, death.tick - 1, 20), death);
+assert.equal(battle.recent(death.who, death.tick + 20, 20), undefined);
+assert.deepEqual(battle.tally(0, 0), {all: 4, active: 4, hurt: 0, down: 0, dead: 0});
+assert.deepEqual(battle.tally(0, battle.lastTick), {all: 4, active: 4, hurt: 1, down: 0, dead: 0});
+assert.deepEqual(battle.tally(1, battle.lastTick), {all: 4, active: 2, hurt: 0, down: 1, dead: 1});
+assert.equal(battle.tally(1, death.tick - 1).dead, 0);
+
+// Раны подряд это одна строка, попадания в убитого не считаются.
+{
+  const copy = structuredClone(film);
+  const hit = (tick, who) => [tick, MARK.hit, 0, who, 0, 0, 0, 1];
+  copy.marks = [hit(100, 0), hit(100, 0), hit(140, 0), hit(181, 0), hit(death.tick + 1, death.who)];
+  const wounds = openBattle(copy).highlights().filter(h => h.text.startsWith('Ранение'));
+  const region = film.words.region[1];
+  assert.deepEqual(wounds.map(h => [h.tick, h.start, h.text]),
+    [[100, 'Ранение: ' + region, 'Ранение: ' + region + ', всего ран: 3'], [181, 'Ранение: ' + region, 'Ранение: ' + region]]);
+}
+
 // --- Страница говорит то, что в записи, даже если записано странное ---
 const changed = change => {
   const copy = structuredClone(film);
@@ -134,6 +160,21 @@ assert.ok(!view(1, 2).wrong);
 assert.match(view(-1, -1, -1).text, /неизвестный: не понял, свой или чужой/);
 
 // «Продолжает» только о деле, которое ещё шло.
+// Поза врага в памяти и поза цели, когда боец их знает.
+assert.match(battle.contactView(flint, {subject: foe, side: 1, x: 0, y: 0, error: 1, confidence: 90, noticed: 0, condition: -1, stance: 2}, 0).text, /запомнил: лежит/);
+assert.doesNotMatch(view(1, 2).text, /запомнил/);
+assert.match(battle.optionText(flint, 0, {kind: 4, x: 0, y: 0, stance: 0, targetStance: 1}), /, поза цели: пригнулся$/);
+
+// Срыв виден в важном, возвращение в себя нет. Свой, принятый за врага, назван своим.
+const broken = changed(f => {
+  const s = f.fighters[flint].state;
+  f.fighters[flint].state = [...s.slice(0, 10), 20, 0, 0, 2, 0, 0, 0, 0, 0, 0, 20, 0, 0, -2, 0, 0, 0, 0, 0, 0];
+  f.fighters.forEach((x, i) => { if (x.side === 0) x.known = []; });
+  f.fighters[flint].known = [[7, [[number('А'), 1, 0, 0, 0, 90, 7, -1, -1]], []]];
+}).highlights();
+assert.deepEqual(broken.filter(h => h.who === flint && h.text.startsWith('Срыв')).map(h => [h.tick, h.who]), [[20, flint]]);
+assert.ok(broken.some(h => h.tick === 7 && h.text === 'Первый контакт: А, но это свой'));
+
 const walker = number('Г');
 const kept = battle.fighters[walker].choices.map((c, i) => i).filter(i => battle.choice(walker, i).chosen.keep);
 const running = i => battle.activity(walker, battle.choice(walker, i).tick - 1).phase === 0;

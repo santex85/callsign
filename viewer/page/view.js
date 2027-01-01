@@ -11,6 +11,8 @@
   let playing = false;
   let chosen = null;     // номер бойца
   let drawn = true;      // пора перерисовать
+  const crowd = fighters.length > 30;
+  let only = null;       // сторона, которую оставил отбор, или null
   const view = {x: mapSize.x / 2, y: mapSize.y / 2, scale: 1};  // центр в метрах, точек экрана на метр
 
   // --- Мелочи для разметки. Текст из записи попадает на страницу только как текст ---
@@ -255,9 +257,10 @@
     const pose = battle.pose(i, time);
     const x = sx(pose.x), y = sy(pose.y);
     const side = fighters[i].side;
-    const size = Math.max(8, Math.min(14, view.scale * 0.8));
+    const size = Math.max(crowd ? 5 : 8, Math.min(14, view.scale * 0.8));  // толпа на общем виде мельче, чтобы не слипалась
     g.save();
     g.translate(x, y);
+    if (only !== null && side !== only && i !== chosen) g.globalAlpha = 0.25;
     if (i === chosen) {
       g.beginPath();
       g.arc(0, 0, size + 7, 0, 7);
@@ -314,9 +317,10 @@
     if (battle.wounds(i, Math.floor(time)).length) {
       g.beginPath();
       const a = size * 0.9, b = -size * 1.1;
-      g.rect(a - 2, b - 6, 4, 12);
-      g.rect(a - 6, b - 2, 12, 4);
-      g.lineWidth = 3;
+      const arm = Math.min(6, size * 0.75), thick = arm / 3;
+      g.rect(a - thick, b - arm, 2 * thick, 2 * arm);
+      g.rect(a - arm, b - thick, 2 * arm, 2 * thick);
+      g.lineWidth = arm / 2;
       g.stroke();
       g.fillStyle = '#d4001a';
       g.fill();
@@ -357,14 +361,20 @@
       taken.push(box);
       tag('приказ', box.x + 2, box.y + h / 2, '#1d6039');
     }
-    const shown = s => mode === 'all' || (mode === 'ours' && fighters[s.i].side === 0) || s.i === chosen;
-    const order = [...spots].sort((a, b) => (b.i === chosen) - (a.i === chosen) || a.i - b.i);
+    // «С кем что-то случилось»: пока на виду толпа, подписаны только они. Приблизил, и подписаны все.
+    const few = spots.filter(s => s.x >= 0 && s.y >= 0 && s.x <= wide && s.y <= tall).length <= 25;
+    const span = 4 * perSecond * Math.max(1, playing ? Number($('speed').value) : 1);
+    const lately = s => (mode === 'hot' ? battle.recent(s.i, tick, span) : undefined);
+    const shown = s => mode === 'all' || (mode === 'hot' && (few || lately(s))) || (mode === 'ours' && fighters[s.i].side === 0) || s.i === chosen;
+    const order = spots.filter(s => mode !== 'hot' || shown(s)).filter(s => only === null || fighters[s.i].side === only || s.i === chosen)
+      .sort((a, b) => (b.i === chosen) - (a.i === chosen) || !!lately(b) - !!lately(a) || a.i - b.i);
     for (const s of order) {
       if (s.x < 0 || s.y < 0 || s.x > wide || s.y > tall) continue;
       const f = fighters[s.i];
       const index = battle.choiceIndex(s.i, tick);
-      const text = s.condition !== OUT.active ? words.condition[s.condition]
-        : index < 0 ? 'ещё ничего не решал' : battle.choice(s.i, index).chosen.text || 'причина не записана';
+      const fresh = lately(s);
+      const text = s.condition !== OUT.active ? words.condition[s.condition] : (fresh ? fresh.start + '. ' : '') + (
+        index < 0 ? 'ещё ничего не решал' : battle.choice(s.i, index).chosen.text || 'причина не записана');
       const variants = mode !== 'none' && shown(s) ? [wrap(text, 24), []] : [[]];
       for (const lines of variants) {
         g.font = '12px system-ui, sans-serif';
@@ -483,27 +493,23 @@
       ...battle.turns(i).map(t => ({tick: t.tick, text: t.text || 'причина не записана'})),
       ...battle.events(i).map(e => ({...e, event: true})),
     ];
-    const items = who !== null ? own(who)
-      : fighters.flatMap((f, i) => battle.events(i).filter(e => /^(Ранение|Теперь|Перевязался|Страх)/.test(e.text))
-        .map(e => ({tick: e.tick, text: f.name + '. ' + e.text, event: true})));
+    const items = own(who);
     items.sort((a, b) => a.tick - b.tick);
     story = {who, items};
     return items;
   }
 
   function showPanel(tick) {
-    const items = storyOf(chosen);
-    const now = lastAt(items.length, k => items[k].tick, tick);
     if (chosen === null) {
       piece('hello', '', () => [
         make('h2', {style: {borderColor: 'transparent', paddingLeft: 0}}, 'Нажми на бойца'),
         make('p', {}, 'Здесь появится, что он делает и почему, от чего отказался, что знает о враге и как себя чувствует.'),
         make('p', {class: 'soft'}, 'Пробел: пуск и пауза. Стрелки: к прошлому и следующему решению. Колесо приближает карту.'),
-        make('h3', {}, 'Главное в бою'),
       ]);
-      piece('story', now, () => [items.length ? jumpList(items, tick, 30) : make('p', {}, 'Раненых в этом бою нет.')]);
       return;
     }
+    const items = storyOf(chosen);
+    const now = lastAt(items.length, k => items[k].tick, tick);
     const i = chosen, f = fighters[i];
     const pose = battle.pose(i, tick);
     const a = battle.activity(i, tick);
@@ -561,11 +567,74 @@
 
   // --- Список бойцов ---
   const buttons = fighters.map((f, i) => {
-    const b = make('button', {class: f.side ? 'theirs' : 'ours', onclick: () => choose(i)}, make('b', {}, f.name), make('small', {}));
+    const b = make('button', {class: f.side ? 'theirs' : 'ours', onclick: () => {
+      choose(i);
+      if (chosen === i) reveal(i);
+    }}, make('b', {}, f.name), make('small', {}));
     return b;
   });
-  for (const [side, title] of [[0, 'Свои'], [1, 'Противник']]) {
-    $('roster').append(make('h2', {}, title), ...buttons.filter((_, i) => fighters[i].side === side));
+  const titles = ['Свои', 'Противник'].map((title, side) => {
+    const head = make('h2', {}, title);
+    $('roster').append(head, ...buttons.filter((_, i) => fighters[i].side === side));
+    return head;
+  });
+  const nobody = make('p', {class: 'soft', hidden: true}, 'Такого бойца нет.');
+  $('roster').append(nobody);
+  // Боец за краем карты: сдвинуть карту к нему.
+  function reveal(i, scale = view.scale) {
+    const p = battle.pose(i, time);
+    const x = sx(p.x), y = sy(p.y);
+    if (scale === view.scale && x > 30 && y > 30 && x < wide - 30 && y < tall - 30) return;
+    view.x = p.x;
+    view.y = p.y;
+    view.scale = scale;
+    drawn = true;
+  }
+  const fits = i => (only === null || fighters[i].side === only) &&
+    fighters[i].name.toLowerCase().includes($('find').value.trim().toLowerCase());
+  function filter() {
+    only = $('only').value === '' ? null : Number($('only').value);
+    buttons.forEach((b, i) => { b.hidden = !fits(i); });
+    titles.forEach((t, side) => { t.hidden = !fighters.some((f, i) => f.side === side && fits(i)); });
+    nobody.hidden = fighters.some((_, i) => fits(i));
+    news.forEach((n, k) => { n.hidden = only !== null && important[k].side !== only; });
+    drawn = true;
+  }
+
+  // --- Важное по времени и счёт ---
+  const important = battle.highlights();
+  const news = important.map(h => make('li', {class: fighters[h.who].side ? 'theirs' : 'ours'},
+    make('button', {onclick: () => {
+      play(false);
+      jump(h.tick);
+      if (chosen !== h.who) choose(h.who);
+      reveal(h.who, Math.max(view.scale, wholeScale() * 2.5));
+    }}, make('span', {class: 'soft'}, battle.clock(h.tick)), make('span', {}, fighters[h.who].name + '. ' + h.text))));
+  $('important').append(...news);
+  if (!news.length) $('important').append(make('li', {class: 'soft'}, 'Ни контактов, ни выстрелов, ни потерь.'));
+  let newsAt = null;
+  function showImportant(tick) {
+    const now = lastAt(important.length, k => important[k].tick, tick);
+    if (now === newsAt) return;
+    newsAt = now;
+    news.forEach((n, k) => {
+      n.classList.toggle('now', k === now);
+      n.classList.toggle('later', k > now);
+    });
+    // Не уводить список из-под мыши.
+    const list = $('important');
+    if (!list.matches(':hover')) list.scrollTop = now < 0 ? 0 : news[now].offsetTop - list.clientHeight / 2;
+  }
+  let counted = '';
+  function showTally(tick) {
+    const lines = [0, 1].map(side => {
+      const t = battle.tally(side, tick);
+      return (side ? 'Противник' : 'Свои') + ': в строю ' + t.active + ' из ' + t.all + (t.hurt ? ', из них ранено ' + t.hurt : '') +
+        '. Тяжело ранено ' + t.down + ', убито ' + t.dead;
+    });
+    if (lines.join() === counted) return;
+    counted = lines.join();
+    $('tally').replaceChildren(...lines.map((l, side) => make('p', {class: side ? 'theirs' : 'ours'}, l)));
   }
   function showRoster(tick) {
     buttons.forEach((b, i) => {
@@ -592,14 +661,21 @@
       c.fillStyle = m.kind === MARK.hit ? '#d4001a' : '#a79f90';
       c.fillRect(at(m.tick) - 1, m.kind === MARK.hit ? 0 : 4, m.kind === MARK.hit ? 3 : 2, m.kind === MARK.hit ? 13 : 9);
     }
+    // Решения двухсот бойцов слились бы в сплошную полосу, вместо них видно, когда чья сторона теряла людей.
+    const losses = crowd && chosen === null;
+    for (const h of losses ? important : []) {
+      if (!h.text.startsWith('Теперь')) continue;
+      c.fillStyle = COLOR.side[h.side];
+      c.fillRect(at(h.tick) - 1, h.side ? 21 : 15, 2, 5);
+    }
     fighters.forEach((f, i) => {
-      if (chosen !== null && chosen !== i) return;
+      if (losses || (chosen !== null && chosen !== i)) return;
       c.fillStyle = COLOR.side[f.side];
       c.globalAlpha = chosen === null ? 0.35 : 1;
       for (const t of battle.turns(i)) c.fillRect(at(t.tick) - 1, 16, 2, 10);
     });
     c.globalAlpha = 1;
-    $('whose').textContent = 'Полоса: красное ранения, серое взрывы, снизу решения' + (chosen === null ? ' всех' : ': ' + fighters[chosen].name);
+    $('whose').textContent = 'Полоса: красное ранения, серое взрывы, снизу ' + (losses ? 'выбывшие: синее свои, красное противник' : 'решения' + (chosen === null ? ' всех' : ': ' + fighters[chosen].name));
   }
 
   // --- Управление ---
@@ -635,11 +711,24 @@
     drawn = true;
   };
   $('speed').onchange = e => e.target.blur();
+  $('only').onchange = e => {
+    e.target.blur();
+    filter();
+  };
+  $('find').oninput = filter;
   $('seek').max = battle.lastTick;
   $('seek').oninput = e => jump(Number(e.target.value));
   strip.onclick = e => jump(Math.round((e.offsetX - 8) / (strip.clientWidth - 16) * battle.lastTick));
   addEventListener('keydown', e => {
     if (e.ctrlKey || e.metaKey || e.altKey || e.target.tagName === 'SELECT') return;
+    if (e.target === $('find')) {  // здесь пишут имя, пробел и стрелки нужны тексту
+      const first = fighters.findIndex((_, i) => fits(i));
+      if (e.code !== 'Enter' || first < 0) return;
+      e.target.blur();
+      if (chosen !== first) choose(first);
+      reveal(first);
+      return;
+    }
     if (e.code === 'Space') {
       // Иначе пробел ещё раз нажал бы кнопку, на которую только что нажали мышью. Кнопки нажимает Enter.
       if (e.target !== document.body) e.target.blur();
@@ -721,6 +810,8 @@
         rested = now;
         showPanel(tick);
         showRoster(tick);
+        showImportant(tick);
+        showTally(tick);
       }
     }
     requestAnimationFrame(frame);
@@ -737,6 +828,8 @@
   if (film.file) document.title = film.file + ', бой сверху';
   $('setting').textContent = (film.file ? 'Запись: ' + film.file + '. ' : '') + 'Бойцов ' + fighters.length + ', свет ' + film.light + '%' + (film.haze_m ? ', в дымке видно на ' + film.haze_m + ' м' : '');
   new ResizeObserver(() => { fit(); drawStrip(); }).observe($('field'));
+
+  if (crowd) $('labels').value = 'hot';
 
   // Ссылка вида #t=75&f=Б открывает нужный миг и бойца.
   const wanted = new URLSearchParams(location.hash.slice(1));
