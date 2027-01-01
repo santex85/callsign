@@ -835,7 +835,13 @@
     fit();
     drawStrip();
   };
-  new ResizeObserver(resize).observe($('field'));
+  // Новый размер стирает холст, а приходит он уже после кадра. Рисуем сразу: следующего кадра может не быть.
+  new ResizeObserver(() => {
+    const box = $('field').getBoundingClientRect();
+    if (box.width === wide && box.height === tall) return;
+    resize();
+    paint(performance.now());
+  }).observe($('field'));
 
   if (crowd) $('labels').value = 'hot';
 
@@ -845,10 +851,8 @@
   const who = fighters.findIndex(f => f.name === wanted.get('f'));
   if (who >= 0) choose(who);
 
-  // Закрытому окну браузер кадров не даёт (Safari, например), и страница осталась бы пустой.
-  // Поэтому первый раз рисуем сразу, без кадра, потом при возвращении к окну, а без кадров раз в полсекунды.
-  resize();
-  paint(performance.now());
+  // Закрытому окну браузер даёт один кадр или ни одного (Safari, например), и страница осталась бы пустой.
+  // Поэтому первый же кадр рисует всё целиком, а без кадров страница обновляется раз в полсекунды и при возвращении к окну.
   const back = () => {
     if (document.hidden) return;
     resize();
@@ -857,6 +861,12 @@
   document.addEventListener('visibilitychange', back);
   addEventListener('pageshow', back);
   addEventListener('focus', back);
-  setInterval(() => { if (performance.now() - before > 400) paint(performance.now()); }, 500);
-  requestAnimationFrame(frame);
+  setInterval(() => {
+    if (before === null) resize();
+    if (performance.now() - before > 400) paint(performance.now());
+  }, 500);
+  requestAnimationFrame(now => {
+    resize();
+    frame(now);
+  });
 })();
