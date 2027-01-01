@@ -271,7 +271,11 @@ void Battle::share_path_searches() {
     for (std::size_t i = 0; i < moves_.size(); ++i) {
         if (!moves_[i].acts) continue;
         const PathNeed need = parts_.actions->path_need(action_input(i));
-        if (need != PathNeed::None) waiting.push_back({need, minds_[i].activity.elapsed_s, i});
+        if (need == PathNeed::None) continue;
+        // Ждал путь и заново решил идти: в конец очереди не отправляем.
+        const auto& before = moves_[i].interrupted;
+        const bool kept_waiting = before && before->action.kind == ActionKind::MoveTo && before->route.empty();
+        waiting.push_back({need, kept_waiting ? before->elapsed_s : minds_[i].activity.elapsed_s, i});
     }
     if (waiting.size() <= settings_.path_searches_per_tick) return;
     std::sort(waiting.begin(), waiting.end(), [](const Waiting& a, const Waiting& b) {

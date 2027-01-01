@@ -20,7 +20,7 @@ struct Stretches final : Navigation {
 
 struct Runner {
     Stretches guide;
-    std::unique_ptr<Terrain> terrain = make_terrain(make_flat_map(200, 200));
+    std::unique_ptr<Terrain> terrain;
     std::unique_ptr<Actions> actions = make_actions(*terrain, guide, catalog(), numbers());
     Clock clock;
     Body body;
@@ -28,7 +28,8 @@ struct Runner {
     FighterState state;
     ActionProgress progress;
 
-    explicit Runner(Vec3 to, float facing_rad = kNorth, Stance stance = Stance::Standing) {
+    explicit Runner(Vec3 to, float facing_rad = kNorth, Stance stance = Stance::Standing, const MapDesc& map = make_flat_map(200, 200))
+        : terrain(make_terrain(map)) {
         body.id = {0};
         body.loadout = {weapon("АК-74"), 30, 120, weapon("РГД-5"), 2, 2};
         body.pose = {{50, 20, 0}, facing_rad, stance, false};
@@ -99,4 +100,38 @@ TEST_CASE("путь не нужен тому, кто не идёт, и тому,
     CHECK(r.actions->path_need(r.input()) == PathNeed::None);
     r.progress = {{ActionKind::Wait, {}, Stance::Standing}, ActionPhase::Running, 0.0f, {}, 0};
     CHECK(r.actions->path_need(r.input()) == PathNeed::None);
+}
+
+TEST_CASE("передумал на то же самое: путь у бойца уже есть, место в очереди он не занимает") {
+    Runner r({50, 180, 0});
+    r.step();
+    const ActionProgress before = r.progress;
+    r.progress = {before.action, ActionPhase::Running, 0.0f, {}, 0};
+    ActionInput again = r.input();
+    CHECK(r.actions->path_need(again) == PathNeed::Now);
+    again.interrupted = &before;
+    CHECK(r.actions->path_need(again) == PathNeed::None);
+    r.progress.action.target = {120, 20, 0};  // а в другое место уже нужен новый
+    CHECK(r.actions->path_need(again) == PathNeed::Now);
+}
+
+TEST_CASE("со стенки следующий кусок не ищут: сначала боец вылезает") {
+    MapDesc map = make_flat_map(200, 200);
+    set_height(map, 0, 42, 200, 45, -1.1f);  // до конца куска, до y = 50, останется меньше 10 м
+    Runner r({50, 180, 0}, kNorth, Stance::Standing, map);
+    r.step();
+    REQUIRE(r.guide.asked == 1);
+    const auto on_wall = [&] {
+        const Vec3 at = r.body.pose.position;
+        return at.y > 44.0f && at.z > r.terrain->height_at(ground(at)) + 0.01f;
+    };
+    while (!on_wall() && r.clock.tick < 400) r.step(false);
+    REQUIRE(on_wall());
+    CHECK(r.actions->path_need(r.input()) == PathNeed::Soon);
+    while (on_wall()) {
+        CHECK(r.guide.asked == 1);
+        r.step();
+    }
+    r.step();
+    CHECK(r.guide.asked == 2);
 }
