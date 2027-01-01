@@ -1,3 +1,5 @@
+#include <limits>
+
 #include "callsign/contracts/random.hpp"
 #include "field.hpp"
 
@@ -132,4 +134,31 @@ TEST_CASE("карта прототипа: неполное место и пра�
         }
     }
     CHECK(some > 50);
+}
+
+TEST_CASE("карта прототипа: далёкие полные места не вытесняют ближнее неполное") {
+    const Field& f = prototype();
+    Random random(13, 1);
+    int choices = 0;
+    for (int i = 0; i < 250; ++i) {
+        Ask ask{f, random_place(f, random, 2, 98), {}};
+        const int threats = 2 + i % 3;
+        for (int k = 0; k < threats; ++k) ask.threats.push_back(shooter(random_place(f, random, 2, 98)));
+        CAPTURE(i);
+        ask.max_count = 30;
+        const auto is_full = [&](const CoverSpot& spot) { return spot.saves_from.size() == ask.threats.size(); };
+        float partial_m = std::numeric_limits<float>::infinity(), full_m = partial_m;
+        for (const CoverSpot& spot : partial(ask).covers()) (is_full(spot) ? full_m : partial_m) = std::min(is_full(spot) ? full_m : partial_m, spot.path_length_m);
+        if (!(partial_m < full_m) || !std::isfinite(full_m)) continue;
+        ++choices;
+        for (const std::uint32_t count : {2u, 3u, 4u}) {
+            CAPTURE(count);
+            ask.max_count = count;
+            const auto covers = partial(ask).covers();
+            CHECK(covers.size() <= count);
+            CHECK(std::any_of(covers.begin(), covers.end(), is_full));
+            CHECK_FALSE(std::all_of(covers.begin(), covers.end(), is_full));
+        }
+    }
+    CHECK(choices > 20);
 }

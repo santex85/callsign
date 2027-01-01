@@ -698,6 +698,24 @@ std::vector<CoverSpot> CoverFinder::find(const CoverQuery& query) const {
     search(dangers.all.size(), dangers.apart() ? (query.max_count + 1) / 2 : query.max_count);
     if (dangers.all.size() > 1 && (dangers.apart() || found.size() < query.max_count)) search(1, query.max_count);
 
+    // Полных мест проход находит и больше, чем просили. Оставляем место под бойцом, половину ответа ближним полным,
+    // остальное ближайшим любого вида.
+    if (dangers.apart() && found.size() > query.max_count) {
+        std::stable_sort(found.begin(), found.end(), [](const Found& a, const Found& b) {
+            return std::tuple(!a.spot.is_current, a.spot.path_length_m) < std::tuple(!b.spot.is_current, b.spot.path_length_m);
+        });
+        std::size_t full_left = (query.max_count + 1) / 2;
+        std::vector<Found> kept, rest;
+        for (Found& f : found) {
+            const bool full = f.saves == dangers.all.size() && full_left > 0;
+            if (full) --full_left;
+            (full || f.spot.is_current ? kept : rest).push_back(std::move(f));
+        }
+        for (Found& f : rest) {
+            if (kept.size() < query.max_count) kept.push_back(std::move(f));
+        }
+        found = std::move(kept);
+    }
     std::stable_sort(found.begin(), found.end(), [&](const Found& a, const Found& b) {
         const bool a_full = a.saves == dangers.all.size(), b_full = b.saves == dangers.all.size();
         return a_full != b_full ? a_full : a.spot.path_length_m < b.spot.path_length_m;
