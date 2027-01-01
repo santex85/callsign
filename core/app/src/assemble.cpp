@@ -7,6 +7,7 @@
 #include "callsign/data/loader.hpp"
 #include "callsign/decision/stub.hpp"
 #include "callsign/journal/journal.hpp"
+#include "callsign/knowledge/knowledge.hpp"
 #include "callsign/knowledge/stub.hpp"
 #include "callsign/navigation/stub.hpp"
 #include "callsign/perception/perception.hpp"
@@ -50,7 +51,8 @@ Parts assemble_parts(const AssemblyInput& input) {
     parts.perception = input.data_dir.empty()
                            ? make_stub_perception()
                            : make_perception(*parts.terrain, input.catalog.body, part_numbers(input, "perception"));
-    parts.knowledge = make_stub_knowledge();
+    // И помнить тогда нечем: боец знает только то, что задано до боя.
+    parts.knowledge = input.data_dir.empty() ? make_stub_knowledge() : make_knowledge(input.catalog, part_numbers(input, "knowledge"));
     // Без папки данных у состояния нет чисел, тогда оно не меняется.
     parts.state = input.data_dir.empty() ? make_stub_state() : make_state(input.catalog, part_numbers(input, "state"));
     parts.decision = make_stub_decision();
