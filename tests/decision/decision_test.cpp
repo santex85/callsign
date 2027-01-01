@@ -682,6 +682,22 @@ TEST_CASE("враг далеко: не «слишком близко»") {
     CHECK(share(far, named) == 0.0);
 }
 
+// Бугор прячет того, кто за ним лёг, а не дорогу от него: двадцать метров ползком он считал почти безопасными.
+TEST_CASE("залёг за бугром, окоп в двух шагах: к дальнему через поле не ползёт") {
+    for (const std::string name : {"Мастер", "Спичка", "Лис"}) {
+        CAPTURE(name);
+        Situation s;
+        s.as(name).enemy(79.0f).enemy(31.0f, false, 0.9f, 1.0f).way_back();
+        s.state.suppression = 1.0f;
+        s.covers.push_back({s.self.pose.position, Stance::Prone, {Protection::Parapet}, 0.0f, true, false});
+        s.covers.push_back({{50.0f, 21.6f, 0.0f}, Stance::Crouching, {Protection::Parapet, Protection::Trench}, 1.6f, false, false});
+        CHECK(share(s, goes_back) == 0.0);
+        // Окоп дорогу прячет: по нему отходит, как и раньше.
+        s.covers.front() = {s.self.pose.position, Stance::Crouching, {Protection::Parapet, Protection::Trench}, 0.0f, true, false};
+        CHECK(share(s, goes_back) > 0.0);
+    }
+}
+
 TEST_CASE("о доверии говорит верно, и когда уходит") {
     // При обычном весе доверие слабее самого приказа и первым не называется. Здесь оно весит, сколько может.
     ParameterTable loud = numbers();

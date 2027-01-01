@@ -1074,7 +1074,8 @@ const Tick since = in_.clock.tick - running_ticks();
         // Бегом или ползком, смотря в какой позе его здесь не видно. В панике не выбирает.
         for (const Stance gait : {Stance::Standing, Stance::Prone}) {
             if (gait == Stance::Prone && panic) continue;
-            const bool hidden = covered_from(*worst_, std::max(gait, Stance::Crouching), here_);
+            // Бугор, за которым укрыт только лёжа, прячет место, а не дорогу от него.
+            const bool hidden = covered_from(*worst_, std::max(gait, Stance::Crouching), here_) && here_->stance != Stance::Prone;
             if (gait == Stance::Prone && !hidden && metres > n_.crawl_max_m) continue;
             const Stance stance = gait == Stance::Standing && hidden && !panic ? Stance::Crouching : gait;
             weigh_retreat(make(Intent::Retreat, {ActionKind::MoveTo, *best, stance}), metres, hidden);
