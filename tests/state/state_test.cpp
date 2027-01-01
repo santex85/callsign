@@ -434,6 +434,27 @@ TEST_CASE("опыт, доверие и товарищ рядом уменьша�
     CHECK(with_contact(Side::Theirs) == usual);
 }
 
+TEST_CASE("убитый и раненый товарищ не успокаивают, как будто рядом никого") {
+    const auto fear_near = [](std::vector<Contact> contacts) {
+        Life life;
+        life.knowledge.threats = {threat(CanRespond::No)};
+        life.knowledge.contacts = std::move(contacts);
+        life.run(300.0);
+        return life.state.fear;
+    };
+    Contact mate;
+    mate.side = Side::Ours;
+    mate.confidence = 1.0f;
+    const float alone = fear_near({});
+    CHECK(fear_near({mate}) < alone);  // не знает, что с ним: считает, что в строю
+    mate.condition = Condition::Active;
+    CHECK(fear_near({mate}) < alone);
+    for (const Condition down : {Condition::Incapacitated, Condition::Dead}) {
+        mate.condition = down;
+        CHECK(fear_near({mate}) == alone);
+    }
+}
+
 TEST_CASE("свои это сторона самого бойца, а не всегда наши") {
     const auto fear_near = [](Side side, std::optional<Side> other) {
         Life life;
