@@ -157,7 +157,7 @@ Battle::Thought Battle::think(std::size_t index) const {
             {clock_, random.stream(RandomUse::Perception, body.id), world(), body, mind.character, mind.state,
              inbox.own_events, inbox.sounds, &mind.knowledge});
         KnowledgeResult known = parts_.knowledge->update({clock_, random.stream(RandomUse::Knowledge, body.id), body.pose,
-                                                          mind.character, mind.state, mind.knowledge, percepts});
+                                                          mind.character, mind.state, mind.knowledge, percepts, body.side});
         thought.knowledge = std::move(known.knowledge);
         sharp = sharp || known.sharp_danger;
     }
