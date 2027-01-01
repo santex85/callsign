@@ -143,6 +143,7 @@ private:
     std::vector<Place> middles_;
     std::vector<Obstacle> obstacles_;
     std::vector<const Obstacle*> solids_;  // они же без листвы, порядок как у GroundMap
+    ObstacleIndex index_;
     std::vector<std::uint8_t> near_walls_;
     std::vector<float> tops_;  // верх земли и всего, что останавливает пулю, в каждой клетке
 };

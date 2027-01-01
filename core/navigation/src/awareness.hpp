@@ -6,6 +6,7 @@
 
 #include "callsign/contracts/parts.hpp"
 #include "ground_map.hpp"
+#include "obstacle_index.hpp"
 
 namespace callsign::navigation {
 
@@ -17,7 +18,7 @@ class Awareness final : public Belief {
 public:
     // solids: препятствия без листвы в том же порядке, что у GroundMap.
     Awareness(const Terrain& terrain, const GroundMap& ground, const std::vector<Obstacle>& obstacles,
-              const std::vector<const Obstacle*>& solids, const CoverQuery& query, float reach_m);
+              const std::vector<const Obstacle*>& solids, const ObstacleIndex& index, const CoverQuery& query, float reach_m);
 
     bool familiar(Vec2 p) const;
     bool sees_point(Vec3 p) const;
@@ -41,6 +42,7 @@ private:
     const GroundMap& ground_;
     const std::vector<Obstacle>& obstacles_;
     const std::vector<const Obstacle*>& solids_;
+    const ObstacleIndex& index_;
     const CoverQuery& query_;
     float reach_m_;
     std::unordered_map<std::uint64_t, bool> known_;
