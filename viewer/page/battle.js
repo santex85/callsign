@@ -198,7 +198,7 @@ function openBattle(film) {
       return f.events;
     },
 
-    // Важное за весь бой по времени: первый контакт и первый выстрел каждой стороны, раны, потери, срывы.
+    // Важное за весь бой по времени: кто первым узнал врага, первый выстрел каждой стороны, раны, потери, срывы.
     highlights() {
       if (battle.important) return battle.important;
       const list = [];
@@ -213,7 +213,7 @@ function openBattle(film) {
         });
         if (first) {
           const seen = fighters[first.subject];
-          add(first.tick, first.who, 'Первый контакт: ' + (!seen ? 'враг, кто именно, не знает' : seen.name + (seen.side === side ? ', но это свой' : '')));
+          add(first.tick, first.who, 'Впервые узнал врага: ' + (!seen ? 'враг, кто именно, не знает' : seen.name + (seen.side === side ? ', но это свой' : '')));
         }
         const shot = marks.find(m => m.kind === MARK.shot && m.cause >= 0 && fighters[m.cause].side === side);
         if (shot) add(shot.tick, shot.cause, 'Первый выстрел стороны: ' + (shot.item < 0 ? 'неизвестно что' : words.weapon[shot.item]));
