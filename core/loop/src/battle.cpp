@@ -176,7 +176,8 @@ Battle::Thought Battle::think(std::size_t index) const {
              settings_.cover_search_m, settings_.cover_count});
     }
     thought.decision = parts_.decision->decide({clock_, random.stream(RandomUse::Decision, body.id), body, mind.character,
-                                                thought.state, thought.knowledge, mind.order, mind.activity, covers});
+                                                thought.state, thought.knowledge, mind.order, mind.activity, covers,
+                                                RandomSource(setup_.seed, 0).stream(RandomUse::Decision, body.id)});
     thought.sharp = sharp && !on_schedule;
     // Сдвиг на номер бойца: иначе все думали бы в один и тот же шаг, и он был бы самым долгим.
     const Tick period = think_period(thought.schedule, thought.knowledge);
