@@ -320,6 +320,19 @@ TEST_CASE("стенка на самом краю карты: точка попа
     CHECK(sees(*terrain, box, {55, 2, 1}));
 }
 
+TEST_CASE("луч входит на карту ровно через угол крайней клетки: точка попадания отступает по обеим осям") {
+    MapDesc map = flat();
+    cell(map, 5, 0) = 2.0f;  // [1.25, 1.5)
+    cell(map, 6, 0) = 2.0f;  // [1.5, 1.75)
+    const auto terrain = make_terrain(map);
+    // y = 0 луч пересекает на 1/8 пути: x = 1,875 - 3 / 8 = 1,5, это угол между двумя клетками.
+    const Vec3 hit = terrain->visibility({{1.875f, -0.75f, 1}, {-1.125f, 5.25f, 1}}).blocked_at;
+    CHECK(hit.x > 1.5f);
+    CHECK(hit.y < 0.0f);
+    check_point(hit, {1.5f, 0, 1});
+    CHECK(sees(*terrain, hit, hit));
+}
+
 TEST_CASE("луч в плоскости боковой стенки: граница принадлежит клетке и коробке, у которых она нижняя") {
     MapDesc map = flat();
     strip(map, 10.0f, 11.0f, 0.55f);
