@@ -1072,43 +1072,54 @@ TEST_CASE("лёжа гранату не бросают: опасность бр�
     CHECK(danger_of_throwing(s) == doctest::Approx(lying));
 }
 
-TEST_CASE("в тишине начатую перевязку доводит до конца, случайный порыв не сбивает") {
-    const auto keeps = [](Situation each) {
-        int dropped = 0;
-        for (each.seed = 1; each.seed <= 2000; ++each.seed) dropped += each.decide().keep_current ? 0 : 1;
-        return 2000 - dropped;
+TEST_CASE("в тишине начатую перевязку случайный порыв не сбивает, а важное дело сбивает") {
+    const auto dropped = [](Situation each) {
+        int times = 0;
+        for (each.seed = 1; each.seed <= 2000; ++each.seed) times += each.decide().keep_current ? 0 : 1;
+        return times;
     };
     Situation s;
-    s.in_trench().enemy(60.0f, false, 0.5f);
-    s.state.wounds.push_back({BodyRegion::Arm, 0.05f, 0.05f});
+    s.in_trench();
     s.doing(ActionKind::BandageSelf, 20.0f);
-    CHECK(keeps(s) == 2000);
-    SUBCASE("и сменить укрытие случайный порыв не заставит") {
-        s.trench_at(s.self.pose.position + Vec3{4.0f, 0.0f, 0.0f});
-        const auto against_moving = [&](float suppression) {
-            s.state.suppression = suppression;
-            const Decision d = s.decide();
-            const RejectedOption* other = rejected(d, ActionKind::MoveTo);
-            REQUIRE(other);
-            return weight(other->reason, Argument::State);
-        };
-        const auto edge = static_cast<float>(numbers().at("bandage_quiet").value);
-        CHECK(against_moving(edge + 0.01f) - against_moving(edge - 0.01f) > 0.4f);
+    SUBCASE("тихо: случайно стрелять наугад не встаёт") {
+        s.as("Лис").enemy(60.0f, false, 0.5f).state.wounds.push_back({BodyRegion::Arm, 0.05f, 0.05f});
+        CHECK(dropped(s) == 0);
     }
-    SUBCASE("летит мина, а он на открытом месте: бросает и бежит в окоп") {
+    SUBCASE("за бугром, миномёт бьёт в стороне: без бинта не лежит") {
         s.covers.clear();
-        s.trench_at(s.self.pose.position + Vec3{4.0f, 0.0f, 0.0f}).shelling(true);
-        CHECK(share(s, ActionKind::MoveTo) > 0.9);
-    }
-    SUBCASE("вышел враг: стреляет") {
-        s.knowledge = {};
-        s.enemy(30.0f);
-        CHECK(share(s, ActionKind::Shoot) > 0.9);
+        s.covers.push_back({s.self.pose.position, Stance::Prone, {Protection::Parapet}, 0.0f, true, true});
+        s.self.pose.stance = Stance::Prone;
+        s.enemy(60.0f, false, 1.0f, 0.3f).shelling();
+        s.state.suppression = 0.4f;
+        s.state.wounds.push_back({BodyRegion::Arm, 0.05f, 0.05f});
+        CHECK(dropped(s) == 0);
     }
     SUBCASE("прижали огнём: может и бросить") {
+        s.state.wounds.push_back({BodyRegion::Arm, 0.05f, 0.05f});
+        s.enemy(60.0f, false);
         s.state.suppression = 1.0f;
-        s.knowledge.threats.front().confidence = s.knowledge.contacts.front().confidence = 1.0f;
-        CHECK(keeps(s) < 1990);
+        CHECK(dropped(s) > 10);
+    }
+    SUBCASE("важное дело") {
+        s.as("Мастер").state.wounds.push_back({BodyRegion::Arm, 0.05f, 0.5f});
+        SUBCASE("вышел враг: стреляет") {
+            s.enemy(30.0f);
+            CHECK(share(s, ActionKind::Shoot) > 0.9);
+        }
+        SUBCASE("враг рядом, а магазин пуст: заряжает") {
+            s.enemy(20.0f).self.loadout.rounds_loaded = 0;
+            CHECK(share(s, ActionKind::Reload) > 0.9);
+        }
+        SUBCASE("приказ идти: идёт") {
+            s.order = {OrderKind::Take, {50.0f, 0.0f, 0.0f}, 5.0f, RiskLimit::Normal};
+            s.way_back();
+            CHECK(share(s, ActionKind::MoveTo) > 0.9);
+        }
+        SUBCASE("летит мина, а он на открытом месте: бежит в окоп") {
+            s.covers.clear();
+            s.trench_at(s.self.pose.position + Vec3{4.0f, 0.0f, 0.0f}).shelling(true);
+            CHECK(share(s, ActionKind::MoveTo) > 0.9);
+        }
     }
 }
 

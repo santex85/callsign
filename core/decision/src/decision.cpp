@@ -1114,6 +1114,9 @@ const Tick since = in_.clock.tick - running_ticks();
         weigh_leaving(option);
     }
 
+    // Начал перевязываться, а вокруг тихо: лежать тут же без бинта или оглядываться незачем.
+    bool is_treating_in_quiet() const { return doing(ActionKind::BandageSelf) && state_.suppression < n_.bandage_quiet; }
+
     void commit() {
         for (Option& option : options_) option.current = matches(option);
         // Туда вышел неопознанный: решает заново, как будто ещё не начинал. Почти наверняка чужой решимости почти не сбивает.
@@ -1144,13 +1147,11 @@ const Tick since = in_.clock.tick - running_ticks();
         // Побежал: первые шаги не раздумывает, даже если стреляют. На полпути опаснее, чем там или тут.
         const bool set_off = doing(ActionKind::MoveTo) && in_.activity.elapsed_s < n_.commit_first_s && !incoming_;
         const bool throwing = is_throwing();
-        // Начал перевязываться, а вокруг тихо: лежать тут же без бинта или оглядываться незачем, и случайный порыв с дела
-        // обычно не сбивает. Важное перевешивает и так: вышел враг, место не закрывает, приказ.
-        const bool treating = doing(ActionKind::BandageSelf) && state_.suppression < n_.bandage_quiet;
-        const auto is_idle = [](const Option& option) { return option.action.kind == ActionKind::Wait || option.action.kind == ActionKind::Peek; };
+        const bool treating = is_treating_in_quiet();
         for (Option& option : options_) {
             if (throwing && !option.current) option.add(Argument::State, -n_.forbid_weight, "граната уже в руке", true);
-            if (treating && !option.current) option.add(Argument::State, -(is_idle(option) ? n_.commit_first : n_.impulse_strong), "начатое доводит до конца", true);
+            const bool idle = option.action.kind == ActionKind::Wait || option.action.kind == ActionKind::Peek;
+            if (treating && idle) option.add(Argument::State, -n_.commit_first, "начатое доводит до конца", true);
             if (set_off && !option.current) option.add(Argument::State, -n_.commit_first, "начатое доводит до конца", true);
             if (going_down && is_raised(option.action.kind)) option.add(Argument::State, -n_.commit_first, "начатое доводит до конца", true);
             if (just_up && !option.current && can_wait(option)) option.add(Argument::State, -n_.commit_first * sure, in_.activity.elapsed_s < n_.commit_first_s ? "только что поднялся" : "уже целится", true);
@@ -1188,9 +1189,10 @@ const Tick since = in_.clock.tick - running_ticks();
     void act_on_impulse() {
         Random random = in_.random;
         const float size = n_.impulse * (1.0f + n_.impulse_fatigue * state_.fatigue);
+        const bool treating = is_treating_in_quiet();
         for (Option& option : options_) {
-            // Изредка порыв сильный.
-            const bool strong = random.chance(n_.impulse_rare);
+            // Изредка порыв сильный, но с перевязки в тишине он не сбивает.
+            const bool strong = random.chance(n_.impulse_rare) && !treating;
             const float swing = random.between(-1.0f, 1.0f);
             option.add(Argument::State, swing * (strong ? n_.impulse_strong : size), impulse_note);
         }
