@@ -53,7 +53,8 @@ Vec2 GroundMap::center(CellId cell) const {
 bool GroundMap::can_stand(CellId cell) const { return stands_[static_cast<std::size_t>(cell)] != no_stand; }
 
 Vec2 GroundMap::stand(CellId cell) const {
-    const int place = stands_[static_cast<std::size_t>(cell)];
+    // Где стоять нельзя, берём середину: кто не знает о преграде, идёт туда.
+    const int place = can_stand(cell) ? stands_[static_cast<std::size_t>(cell)] : stand_side * stand_side / 2;
     const auto shifted = [&](CellId index, int step) {
         return static_cast<float>((index + (step + 0.5) / stand_side) * cell_m_);
     };
@@ -150,33 +151,34 @@ void GroundMap::find_components() {
     }
 }
 
-std::optional<double> GroundMap::climb_between(CellId from, CellId to) const {
+std::optional<double> GroundMap::climb_between(CellId from, CellId to, Belief* belief) const {
     const double rise = double{height(to)} - height(from);
+    if (rise != 0.0 && belief && !belief->knows_ground(rise > 0.0 ? to : from)) return 0.0;
     if (std::abs(rise) > max_wall_m_ + touch_m) return std::nullopt;
     return std::max(rise, 0.0);
 }
 
 // Ровно через угол. Тело задевает обе боковые клетки, поэтому обе должны быть по силам, как и весь перепад сразу:
 // на самом углу ступить некуда. Подъём считаем по той, где легче.
-std::optional<double> GroundMap::climb_over_corner(CellId from, int dx, int dy) const {
+std::optional<double> GroundMap::climb_over_corner(CellId from, int dx, int dy, Belief* belief) const {
     const CellId to = from + dy * columns_ + dx;
-    if (!climb_between(from, to)) return std::nullopt;
+    if (!climb_between(from, to, belief)) return std::nullopt;
     std::optional<double> best;
     for (const CellId side : {from + dx, from + dy * columns_}) {
-        const auto first = climb_between(from, side), second = climb_between(side, to);
+        const auto first = climb_between(from, side, belief), second = climb_between(side, to, belief);
         if (!first || !second) return std::nullopt;
         if (!best || *first + *second < *best) best = *first + *second;
     }
     return best;
 }
 
-double GroundMap::step_climb(CellId cell, int direction) const {
+double GroundMap::step_climb(CellId cell, int direction, Belief* belief) const {
     const Step step = steps[direction];
-    if (step.dx != 0 && step.dy != 0) return climb_over_corner(cell, step.dx, step.dy).value_or(infinity);
-    return climb_between(cell, cell + step.dy * columns_ + step.dx).value_or(infinity);
+    if (step.dx != 0 && step.dy != 0) return climb_over_corner(cell, step.dx, step.dy, belief).value_or(infinity);
+    return climb_between(cell, cell + step.dy * columns_ + step.dx, belief).value_or(infinity);
 }
 
-std::optional<double> GroundMap::climb_along(Vec2 a, Vec2 b, Start start) const {
+std::optional<double> GroundMap::climb_along(Vec2 a, Vec2 b, Start start, Belief* belief) const {
     const double from[2] = {a.x, a.y};
     const double delta[2] = {double{b.x} - a.x, double{b.y} - a.y};
     const double touch = touch_m / std::max(std::hypot(delta[0], delta[1]), touch_m);
@@ -197,7 +199,7 @@ std::optional<double> GroundMap::climb_along(Vec2 a, Vec2 b, Start start) const 
                 const double gap = std::max({box.x0 - from[0], from[0] - box.x1, box.y0 - from[1], from[1] - box.y1});
                 margin = start == Start::Away ? gap - touch_m : -touch_m;
             }
-            if (hits(margin, t0, t1)) return true;
+            if (hits(margin, t0, t1) && (!belief || belief->knows_box(i, cell))) return true;
         }
         return false;
     };
@@ -222,14 +224,14 @@ std::optional<double> GroundMap::climb_along(Vec2 a, Vec2 b, Start start) const 
         const bool corner = left_x > 0 && left_y > 0 && std::abs(next_x - next_y) <= touch;
         const bool along_x = corner || next_x < next_y;
         const bool along_y = corner || !along_x;
-        const auto rise = corner ? climb_over_corner(cell, step_x, step_y)
-                                 : climb_between(cell, along_x ? cell + step_x : cell + step_y * columns_);
+        const auto rise = corner ? climb_over_corner(cell, step_x, step_y, belief)
+                                 : climb_between(cell, along_x ? cell + step_x : cell + step_y * columns_, belief);
         if (!rise) return std::nullopt;
         climb += *rise;
         const bool narrow = before != no_cell && next - t < ledge;
         if (along_x) x += step_x, --left_x;
         if (along_y) y += step_y, --left_y;
-        if (narrow && !climb_between(before, id(x, y))) return std::nullopt;
+        if (narrow && !climb_between(before, id(x, y), belief)) return std::nullopt;
         before = cell;
         t = next;
     }

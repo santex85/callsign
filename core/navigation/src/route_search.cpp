@@ -45,8 +45,8 @@ RouteSearch::Node& RouteSearch::Nodes::at(CellId cell) {
     return nodes_[static_cast<std::size_t>(page + y % side * side + x % side)];
 }
 
-RouteSearch::RouteSearch(const GroundMap& map, Vec2 from, double climb_cost, double max_length_m)
-    : map_(map), from_(from), climb_cost_(climb_cost), max_length_m_(max_length_m), starts_(starts()), nodes_(map) {}
+RouteSearch::RouteSearch(const GroundMap& map, Vec2 from, double climb_cost, double max_length_m, Belief* belief)
+    : map_(map), from_(from), climb_cost_(climb_cost), max_length_m_(max_length_m), belief_(belief), starts_(starts()), nodes_(map) {}
 
 // Клетки рядом с точкой, до которых можно дойти по прямой.
 std::vector<RouteSearch::Link> RouteSearch::links(Vec2 point, std::optional<GroundMap::Start> leaving) const {
@@ -55,9 +55,10 @@ std::vector<RouteSearch::Link> RouteSearch::links(Vec2 point, std::optional<Grou
     const CellId x = home % map_.columns(), y = home / map_.columns();
     for (CellId ny = y - 1; ny <= y + 1; ++ny) {
         for (CellId nx = x - 1; nx <= x + 1; ++nx) {
-            if (!map_.has(nx, ny) || map_.component(map_.id(nx, ny)) < 0) continue;
+            if (!map_.has(nx, ny) || (!belief_ && map_.component(map_.id(nx, ny)) < 0)) continue;
             const Vec2 center = map_.stand(map_.id(nx, ny));
-            const auto climb = leaving ? map_.climb_along(point, center, *leaving) : map_.climb_along(center, point);
+            const auto climb = leaving ? map_.climb_along(point, center, *leaving, belief_)
+                                       : map_.climb_along(center, point, GroundMap::Start::Clear, belief_);
             if (!climb) continue;
             const double length = distance(point, center);
             result.push_back({map_.id(nx, ny), length + climb_cost_ * *climb, length});
@@ -72,6 +73,7 @@ std::vector<RouteSearch::Link> RouteSearch::starts() const {
 }
 
 bool RouteSearch::connected(CellId cell) const {
+    if (belief_) return true;
     return std::any_of(starts_.begin(), starts_.end(),
                        [&](const Link& start) { return map_.component(start.cell) == map_.component(cell); });
 }
@@ -97,7 +99,7 @@ std::vector<CellId> RouteSearch::end_cells(Vec2 goal) const {
 // Дешевле прямой без лишних подъёмов пути не бывает, искать нечего.
 std::optional<Route> RouteSearch::straight_to(Vec2 goal) const {
     const double rise = std::max(double{map_.height(goal)} - map_.height(from_), 0.0);
-    const auto climb = map_.climb_along(from_, goal, GroundMap::Start::Away);
+    const auto climb = map_.climb_along(from_, goal, GroundMap::Start::Away, belief_);
     if (!climb || *climb > rise + rounding_m) return std::nullopt;
     return Route{{goal}, distance(from_, goal)};
 }
@@ -127,7 +129,7 @@ std::optional<Route> RouteSearch::to(Vec2 goal) {
 std::optional<double> RouteSearch::length_to(Vec2 goal) {
     const double straight = distance(from_, goal);
     if (straight > max_length_m_) return std::nullopt;
-    if (map_.climb_along(from_, goal, GroundMap::Start::Away)) return straight;
+    if (map_.climb_along(from_, goal, GroundMap::Start::Away, belief_)) return straight;
     const auto route = to(goal);
     if (!route) return std::nullopt;
     return route->length_m;
@@ -152,7 +154,7 @@ std::optional<RouteSearch::Link> RouteSearch::explore(const Vec2* goal, const st
             const Vec2 here = map_.center(cell);
             if (length * straight_share + distance(here, *goal) > max_length_m_ + slack) return;
             ahead = std::max(grid_distance(here, *goal) - slack, 0.0) +
-                    climb_cost_ * std::max(double{goal_height} - map_.height(cell), 0.0);
+                    (belief_ ? 0.0 : climb_cost_ * std::max(double{goal_height} - map_.height(cell), 0.0));
         } else if (length * straight_share > max_length_m_ + slack) {
             return;
         }
@@ -190,15 +192,23 @@ std::optional<RouteSearch::Link> RouteSearch::explore(const Vec2* goal, const st
         const double length = node.length;
         arrive(top.cell, top.cost);
         for (int d = 0; d < 8; ++d) {
-            if (!map_.can_step(top.cell, d)) continue;
             const GroundMap::Step step = GroundMap::steps[d];
             const CellId next = top.cell + step.dy * map_.columns() + step.dx;
+            std::optional<double> climb = 0.0;
+            if (!map_.can_step(top.cell, d)) {
+                // Пройти нельзя, но боец об этом может не знать.
+                if (!belief_ || !map_.has(top.cell % map_.columns() + step.dx, top.cell / map_.columns() + step.dy)) continue;
+                climb = map_.climb_along(map_.stand(top.cell), map_.stand(next), GroundMap::Start::Clear, belief_);
+                if (!climb) continue;
+            } else if (!map_.easy_step(top.cell, d)) {
+                climb = map_.step_climb(top.cell, d, belief_);
+            }
             if (map_.easy_step(top.cell, d)) {
                 const double flat = step.dx != 0 && step.dy != 0 ? diagonal : side;
                 reach(next, top.cost + flat, length + flat, top.cell);
             } else {
                 const double flat = distance(map_.stand(top.cell), map_.stand(next));
-                reach(next, top.cost + flat + climb_cost_ * map_.step_climb(top.cell, d), length + flat, top.cell);
+                reach(next, top.cost + flat + climb_cost_ * *climb, length + flat, top.cell);
             }
         }
     }
@@ -214,12 +224,12 @@ Route RouteSearch::pull_straight(const Link& end, Vec2 goal) {
 
     std::vector<double> climbed{0.0};
     for (std::size_t i = 1; i < line.size(); ++i) {
-        climbed.push_back(climbed.back() + map_.climb_along(line[i - 1], line[i], i == 1 ? GroundMap::Start::Squeeze : GroundMap::Start::Clear).value_or(0.0));
+        climbed.push_back(climbed.back() + map_.climb_along(line[i - 1], line[i], i == 1 ? GroundMap::Start::Squeeze : GroundMap::Start::Clear, belief_).value_or(0.0));
     }
     Route route;
     for (std::size_t anchor = 0; anchor + 1 < line.size();) {
         const auto straight = [&](std::size_t next) {
-            const auto climb = map_.climb_along(line[anchor], line[next], anchor == 0 ? GroundMap::Start::Away : GroundMap::Start::Clear);
+            const auto climb = map_.climb_along(line[anchor], line[next], anchor == 0 ? GroundMap::Start::Away : GroundMap::Start::Clear, belief_);
             return climb && *climb <= climbed[next] - climbed[anchor] + rounding_m;
         };
         // Сначала шаг удваивается, потом половинится: каждый клочок пути проверяем несколько раз, а не сотни.

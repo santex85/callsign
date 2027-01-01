@@ -13,6 +13,14 @@ namespace callsign::navigation {
 using CellId = std::int32_t;
 inline constexpr CellId no_cell = -1;
 
+// Что из преград известно тому, кто идёт. Неизвестное для него не существует.
+class Belief {
+public:
+    virtual ~Belief() = default;
+    virtual bool knows_box(std::uint32_t box, CellId cell) = 0;  // box: номер препятствия без листвы
+    virtual bool knows_ground(CellId cell) = 0;
+};
+
 // Где может пройти человек. Клетки те же, что у земли, ходят от клетки к клетке.
 class GroundMap {
 public:
@@ -42,16 +50,16 @@ public:
     bool can_step(CellId cell, int direction) const { return (exits_[static_cast<std::size_t>(cell)] >> direction & 1) != 0; }
     // Ровный шаг: ни подъёма, ни тесноты, длина ровно клетка или её диагональ. Таких почти все.
     bool easy_step(CellId cell, int direction) const { return (easy_[static_cast<std::size_t>(cell)] >> direction & 1) != 0; }
-    double step_climb(CellId cell, int direction) const;
+    double step_climb(CellId cell, int direction, Belief* belief = nullptr) const;
 
-    // Сколько метров подъёма на прямой a-b. Пусто: по прямой не пройти.
+    // Сколько метров подъёма на прямой a-b. Пусто: по прямой не пройти. С belief мешает только то, что известно.
     // Start говорит, как быть с препятствием, которого тело касается уже в точке a.
     enum class Start {
         Clear,    // нельзя
         Away,     // можно отойти или пройти вдоль, но не ближе, чем стоит
         Squeeze,  // можно и протиснуться боком
     };
-    std::optional<double> climb_along(Vec2 a, Vec2 b, Start start = Start::Clear) const;
+    std::optional<double> climb_along(Vec2 a, Vec2 b, Start start = Start::Clear, Belief* belief = nullptr) const;
 
 private:
     struct Box {
@@ -63,8 +71,8 @@ private:
     CellId column(double x) const { return static_cast<CellId>(std::clamp(x / cell_m_, 0.0, columns_ - 1.0)); }
     CellId row(double y) const { return static_cast<CellId>(std::clamp(y / cell_m_, 0.0, rows_ - 1.0)); }
     std::span<const std::uint32_t> boxes_near(CellId cell) const;
-    std::optional<double> climb_between(CellId from, CellId to) const;
-    std::optional<double> climb_over_corner(CellId from, int dx, int dy) const;
+    std::optional<double> climb_between(CellId from, CellId to, Belief* belief = nullptr) const;
+    std::optional<double> climb_over_corner(CellId from, int dx, int dy, Belief* belief = nullptr) const;
     void find_boxes(const MapDesc& map);
     void find_stands();
     void find_exits();

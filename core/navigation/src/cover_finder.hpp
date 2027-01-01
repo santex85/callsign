@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "callsign/contracts/parts.hpp"
+#include "awareness.hpp"
 #include "ground_map.hpp"
 #include "route_search.hpp"
 
@@ -105,31 +106,18 @@ private:
     enum class Width { Guess, Check };  // проверять ли, что преграда шире тела
     Promise promise(const Place& place, const Dangers& dangers, Width width) const;
     float shield_from(const Place& place, std::span<const Danger> dangers) const;
-    // Какие преграды боец видит, а какие нет. Помним до конца одного запроса, чтобы не смотреть дважды.
-    struct Awareness {
-        struct Shield {
-            CellId cell = no_cell;
-            const Obstacle* obstacle = nullptr;  // пусто: земля
-            bool seen = false;
-        };
-        const CoverQuery& query;
-        std::vector<Shield> shields;
-    };
     std::optional<Shelter> shelter_at(Vec3 p, float pit_m, bool roof, const Dangers& dangers, Shields shields, const Promise& promise,
                                       Awareness& aware) const;
     bool knows_shield(Vec3 p, const BodyShape& shape, std::span<const Danger> dangers, RayKind ray, Shields shields, Awareness& aware) const;
-    bool sees_shield(Vec3 at, const Obstacle* obstacle, Vec3 eye) const;
-    bool knows_roof(Vec3 p, const CoverQuery& query) const;
-    static bool familiar(Vec2 p, const CoverQuery& query);
     bool hidden(Vec3 p, const BodyShape& shape, std::span<const Danger> dangers, RayKind ray, Shields shields) const;
     bool hits_near_ground(Vec3 point, Vec3 step, int steps, int& guess) const;
     float near_reach(float range_m) const { return std::min(numbers_.shield_reach_m, range_m - numbers_.shield_reach_m); }
     bool shielded_by_ground(Vec3 point, Vec3 source, int& guess) const;
     bool shielded(Vec3 point, Vec3 source, RayKind ray, Shields shields, int& guess) const;
-    bool knows(Vec3 p, const CoverQuery& query) const;
-    bool can_return_fire(Vec3 p, Stance stance, std::span<const Danger> dangers) const;
+    bool knows(Vec3 p, const CoverQuery& query, const Awareness& aware) const;
+    bool can_return_fire(Vec3 p, Stance stance, std::span<const Danger> dangers, Awareness& aware) const;
     Stance highest_stance(const Place& place, const Promise& promise) const;
-    bool may_return_fire(const Place& place, Stance highest, std::span<const Danger> dangers) const;
+    bool may_return_fire(const Place& place, Stance highest, std::span<const Danger> dangers, Awareness& aware) const;
     static Merit merit(const Shelter& shelter);
     static CoverSpot describe(Vec3 p, const Shelter& shelter);
 
@@ -145,6 +133,7 @@ private:
     std::vector<std::int32_t> place_at_;  // номер места или -1
     std::vector<Place> places_;
     std::vector<Obstacle> obstacles_;
+    std::vector<const Obstacle*> solids_;  // они же без листвы, порядок как у GroundMap
     std::vector<float> tops_;  // верх земли и всего, что останавливает пулю, в каждой клетке
 };
 

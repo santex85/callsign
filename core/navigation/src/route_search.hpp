@@ -21,13 +21,14 @@ public:
     static constexpr double anywhere = std::numeric_limits<double>::infinity();
 
     // Дальше max_length_m пути не ищет.
-    RouteSearch(const GroundMap& map, Vec2 from, double climb_cost, double max_length_m = anywhere);
+    // belief: путь ищем таким, каким его представляет боец. О незнакомой преграде он не знает и идёт сквозь неё.
+    RouteSearch(const GroundMap& map, Vec2 from, double climb_cost, double max_length_m = anywhere, Belief* belief = nullptr);
 
     // Самый дешёвый путь: подъёмы обходит, если обход недалёкий.
     std::optional<Route> to(Vec2 goal);
     // Сколько метров идти. Если по прямой вообще можно пройти, пусть и с подъёмом, это прямая: так намного быстрее.
     std::optional<double> length_to(Vec2 goal);
-    // Связана ли клетка с началом хоть каким-то путём.
+    // Связана ли клетка с началом хоть каким-то путём. С belief заранее не узнать, тогда всегда да.
     bool connected(CellId cell) const;
 
     // Прямая, если лучше неё пути быть не может.
@@ -81,6 +82,7 @@ private:
     Vec2 from_;
     double climb_cost_;
     double max_length_m_;
+    Belief* belief_;
     std::vector<Link> starts_;
     Nodes nodes_;
     std::vector<Entry> open_;
