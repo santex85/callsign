@@ -23,7 +23,7 @@ float factor(float trait, float spread) { return std::pow(spread, 2.0f * unit(tr
 
 struct Numbers {
     float suppression_step, suppression_jitter, suppression_fall_s, suppression_composure, suppression_experience;
-    float fear_answerable, fear_unanswered, fear_crowd, fear_step, fear_step_jitter, fear_step_wound;
+    float fear_answerable, fear_unanswered, answer_rarely, answer_sometimes, fear_crowd, fear_step, fear_step_jitter, fear_step_wound;
     float fear_rise_s, fear_fall_s, fear_noise;
     float fear_composure, fear_experience, fear_initiative, fear_speed_composure, doubt_observation;
     float fear_stress, fear_fatigue, trust_relief, busy_relief, company_relief, company_care;
@@ -51,6 +51,8 @@ struct Numbers {
 
         part("fear_answerable", fear_answerable);
         part("fear_unanswered", fear_unanswered);
+        part("answer_rarely", answer_rarely);
+        part("answer_sometimes", answer_sometimes);
         part("fear_crowd", fear_crowd);
         part("fear_step", fear_step);
         part("fear_step_jitter", fear_step_jitter);
@@ -126,16 +128,6 @@ WeaponEffect weapon_effect(const WeaponType& weapon) {
     return effect;
 }
 
-float unanswered(CanRespond can_respond) {
-    switch (can_respond) {
-        case CanRespond::No: return 1.0f;
-        case CanRespond::Rarely: return 2.0f / 3.0f;
-        case CanRespond::Sometimes: return 1.0f / 3.0f;
-        case CanRespond::Yes: return 0.0f;
-    }
-    return 0.0f;
-}
-
 bool is_busy(const ActionProgress& activity) {
     return activity.phase == ActionPhase::Running && activity.action.kind != ActionKind::Wait &&
            activity.action.kind != ActionKind::ChangeStance;
@@ -169,6 +161,17 @@ public:
     }
 
 private:
+    // 0: ответить можно, 1: нельзя.
+    float unanswered(CanRespond can_respond) const {
+        switch (can_respond) {
+            case CanRespond::No: return 1.0f;
+            case CanRespond::Rarely: return n_.answer_rarely;
+            case CanRespond::Sometimes: return n_.answer_sometimes;
+            case CanRespond::Yes: return 0.0f;
+        }
+        return 0.0f;
+    }
+
     // Насколько сильно пугает именно этого бойца и именно сейчас. Множитель к опасности.
     float fearfulness(const StateInput& in) const {
         const Character& c = in.character;

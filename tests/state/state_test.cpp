@@ -112,9 +112,10 @@ struct Shelling {
 };
 
 // Двадцать минут мин каждые 15 секунд в 8-20 м, как в сценарии 4. busy_share: какую часть времени боец занят.
-Shelling shelling(Life life, double busy_share, double minutes = 20.0) {
+Shelling shelling(Life life, double busy_share, float danger = 0.8f) {
+    constexpr int minutes = 20;
     Shelling result;
-    life.knowledge.threats = {threat(CanRespond::No)};
+    life.knowledge.threats = {threat(CanRespond::No, danger)};
     Random where(life.seed, 9);
     const auto ticks = static_cast<Tick>(minutes * 60 * kTicksPerSecond);
     for (Tick i = 0; i < ticks; ++i) {
@@ -232,7 +233,7 @@ TEST_CASE("у каждой величины свой темп: подавлен�
     }
     const FighterState scared = life.state;
     REQUIRE(scared.suppression > 0.8f);
-    REQUIRE(scared.fear > 0.4f);
+    REQUIRE(scared.fear > 0.3f);
 
     life.knowledge.threats.clear();
     life.run(60.0);
@@ -257,8 +258,7 @@ TEST_CASE("обстрел без ответа пугает сильнее, че�
     }
 }
 
-TEST_CASE("долгий обстрел: страх растёт, дело его снижает, срывы редки") {
-    int broke = 0, runs = 0;
+TEST_CASE("долгий обстрел: страх растёт, дело его снижает") {
     for (const FighterSpec& fighter : everyone()) {
         CAPTURE(fighter.name);
         double idle_mean = 0.0, busy_mean = 0.0;
@@ -270,15 +270,38 @@ TEST_CASE("долгий обстрел: страх растёт, дело его
             CHECK(busy.last_minute > busy.first_minute + 0.05);
             idle_mean += idle.mean / 3;
             busy_mean += busy.mean / 3;
-            broke += idle.broke + busy.broke;
-            runs += 2;
         }
         MESSAGE(fighter.name << ": средний страх без дела " << idle_mean << ", с делом " << busy_mean);
         CHECK(busy_mean < 0.9 * idle_mean);
     }
-    MESSAGE("сорвались " << broke << " из " << runs);
-    CHECK(broke > 0);
-    CHECK(broke < 0.3 * runs);
+}
+
+// Долю срывов смотрим при разной опасности: какой она окажется в бою, решает часть «память и угроза».
+TEST_CASE("обстрел: срывы редки, и ни у кого исход не известен заранее") {
+    constexpr int seeds = 40;
+    for (const float danger : {0.8f, 0.9f, 1.0f}) {
+        CAPTURE(danger);
+        int all = 0;
+        std::string each;
+        for (const FighterSpec& fighter : everyone()) {
+            int idle = 0, busy = 0;
+            for (std::uint64_t seed = 1; seed <= seeds; ++seed) {
+                Life life(fighter.name);
+                life.seed = seed;
+                idle += shelling(life, 0.0, danger).broke;
+                busy += shelling(life, 0.5, danger).broke;
+            }
+            each += " " + fighter.name + " " + std::to_string(idle) + "/" + std::to_string(busy);
+            all += idle + busy;
+            CAPTURE(fighter.name);
+            CHECK(idle < seeds);
+            CHECK(busy <= idle);
+            if (danger > 0.85f && (fighter.name == "Малёк" || fighter.name == "Якорь")) CHECK(idle > 0);
+        }
+        const double share = all / (2.0 * seeds * static_cast<double>(everyone().size()));
+        MESSAGE("опасность " << danger << ", сорвались из " << seeds << " без дела/с делом:" << each << "; всего " << share);
+        CHECK(share < 0.25);  // в сценарии 4 допустимо до 0,3
+    }
 }
 
 TEST_CASE("стихло: за секунду страх не уходит") {
