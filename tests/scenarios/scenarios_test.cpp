@@ -200,6 +200,39 @@ TEST_CASE("манекены ходят и стреляют по расписан
     CHECK(walk.at(110.0).puppets[0].pose.position == Vec3{3.0f, 71.0f, 0.0f});
 }
 
+TEST_CASE("пуля манекена не ранит бойца, даже если попала, а мина ранит") {
+    // Каждый выстрел манекена попадает бойцу в голову, и в тот же шаг его ранит мина.
+    struct Deadly final : Ballistics {
+        BallisticsResult advance(const BallisticsInput& input) const override {
+            BallisticsResult result;
+            for (const Launch& launch : input.launches) {
+                const Wound wound{BodyRegion::Head, 1.0f, 1.0f};
+                result.events.push_back({launch.shooter, Hit{kSubject, launch.weapon, {0.0f, -1.0f, 0.0f}, wound}});
+                result.events.push_back({std::nullopt, Hit{kSubject, launch.weapon, {}, wound}});
+            }
+            return result;
+        }
+    };
+    const Run run = play(first_scene(bullet_from_nowhere()), game_catalog(), [](const BattleSetup& setup, const Catalog& all) {
+        Parts parts = stub_parts(setup, all);
+        parts.ballistics = std::make_unique<Deadly>();
+        return parts;
+    });
+    int near = 0, by_puppet = 0, by_mine = 0;
+    for (const Moment& m : run.moments) {
+        near += m.near_miss(1.0f) ? 1 : 0;
+        for (const Event& e : m.events) {
+            const auto* hit = std::get_if<Hit>(&e.body);
+            if (!hit || hit->target != kSubject) continue;
+            CHECK(hit->wound.severity == 1.0f);
+            ++(e.cause ? by_puppet : by_mine);
+        }
+    }
+    CHECK(near == 1);
+    CHECK(by_puppet == 0);
+    CHECK(by_mine == 1);
+}
+
 TEST_CASE("без оружия в каталоге сценарий не проходит и называет, чего нет") {
     CHECK(find_arsenal({}).missing == "АК-74, РГД-5, Ф-1, 82-мм миномёт");
     Catalog unarmed;

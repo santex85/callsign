@@ -179,6 +179,7 @@ struct CoverQuery {
     std::span<const Threat> threats;
     float max_distance_m = 0.0f;
     std::uint32_t max_count = 0;
+    bool include_partial = false;  // отдать и места, где заслон закрывает лишь от части угроз. Они идут после полных
 };
 
 struct CoverSpot {
@@ -188,6 +189,7 @@ struct CoverSpot {
     float path_length_m = 0.0f;
     bool is_current = false;  // боец уже здесь, путь нулевой
     bool can_return_fire = false;
+    std::vector<std::uint32_t> saves_from;  // от каких угроз спасает: номера в CoverQuery::threats по возрастанию
 };
 
 class Navigation {
@@ -195,6 +197,9 @@ public:
     virtual ~Navigation() = default;
     // Точки пути без начальной. Пусто (nullopt): пройти нельзя.
     virtual std::optional<std::vector<Vec3>> find_path(const PathQuery& query) const = 0;
+    // Начало того же пути, быстро и на любое расстояние. Кончается либо самой целью, либо промежуточной точкой,
+    // и до неё не меньше 5 м от цели: тогда, подходя к ней, спрашивают снова. Пусто, как и у find_path: пройти нельзя.
+    virtual std::optional<std::vector<Vec3>> find_path_start(const PathQuery& query) const { return find_path(query); }
     // Ближние места, где можно спрятаться. Пустой список: боец не знает укрытия.
     // Отдаёт только то, что боец мог знать: место под ним, место внутри familiar
     // или место, которое само либо его край видно из eye. Про остальную местность молчит.
@@ -239,7 +244,12 @@ struct ActionInput {
     // Не пусто на первом шаге нового действия, если оно прервало начатое. Убрать последствия
     // прерванного, например Pose::exposed после выглядывания, должна эта часть.
     const ActionProgress* interrupted = nullptr;
+    // Можно ли на этом шаге искать путь. Нет: цикл отложил поиск, чтобы шаг не вышел долгим, и скоро разрешит.
+    bool may_find_path = true;
 };
+
+// Нужен ли бойцу поиск пути на этом шаге. Soon: ещё идёт по прежнему куску. Now: без него встанет.
+enum class PathNeed : std::uint8_t { None, Soon, Now };
 
 struct ActionResult {
     Pose pose;
@@ -249,10 +259,17 @@ struct ActionResult {
     std::vector<EventBody> events;  // шаги, перезарядка, перевязка. Выстрел и его звук создаёт баллистика
 };
 
+// Цикл зовёт действия всех бойцов сразу из нескольких потоков, поэтому advance и path_need:
+// - меняют только то, что возвращают, и ничего не хранят в части, даже счётчика или кэша;
+// - видят только своего бойца из Input: что на этом шаге сделали другие, ещё неизвестно;
+// - случайность берут только из Input, она своя у каждого бойца.
+// Что касается других (выстрел, звук), отдают в ActionResult: цикл соберёт это по порядку номеров.
 class Actions {
 public:
     virtual ~Actions() = default;
     virtual ActionResult advance(const ActionInput& input) const = 0;
+    // Отвечает быстро, сам путь не ищет.
+    virtual PathNeed path_need(const ActionInput&) const { return PathNeed::None; }
 };
 
 // --- Пули, мины и гранаты ---

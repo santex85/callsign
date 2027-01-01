@@ -170,10 +170,11 @@ struct Ask {
     float max_distance_m = 30.0f;
     std::uint32_t max_count = 8;
     Stance stance = Stance::Standing;
+    bool include_partial = false;
 
     Vec3 eye() const { return from + Vec3{0, 0, body().at(stance, false).eye_m}; }
     std::vector<CoverSpot> covers() const {
-        return field.navigation->find_cover({from, eye(), familiar, threats, max_distance_m, max_count});
+        return field.navigation->find_cover({from, eye(), familiar, threats, max_distance_m, max_count, include_partial});
     }
 };
 
