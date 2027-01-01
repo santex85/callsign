@@ -145,7 +145,7 @@ Pose pose_at(Vec3 position, Stance stance, bool exposed, float facing_rad) {
 }
 
 Vec3 Scene::aim_over(const Pose& pose) const {
-    Vec3 aim = top_position(pose) + Vec3{0.0f, 0.0f, 0.3f};
+    Vec3 aim = top_position(pose) + Vec3{0.0f, 0.0f, kOverhead};
     if (const Trench* trench = trench_at(pose.position)) aim.z = std::max(aim.z, trench->lip + 0.15f);
     return aim;
 }
