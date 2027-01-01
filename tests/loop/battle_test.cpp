@@ -22,7 +22,7 @@ LoopSettings with_threads(unsigned threads) {
 
 // Отпечаток после каждого шага: расхождение видно там, где началось.
 std::vector<std::uint64_t> history(unsigned threads, std::uint64_t seed, int ticks) {
-    Battle battle(lively::make_setup(60, seed), lively::make_parts(), {}, with_threads(threads));
+    Battle battle(lively::make_setup(60, seed), lively::make_parts(), lively::make_catalog(), with_threads(threads));
     std::vector<std::uint64_t> result;
     for (int i = 0; i < ticks; ++i) {
         battle.step();
@@ -89,7 +89,7 @@ TEST_CASE("насыщенный бой и правда насыщенный") {
         shells = shells || !frame.projectiles.empty();
     };
     parts.journal = std::move(journal);
-    Battle battle(lively::make_setup(60, 11), std::move(parts), {}, with_threads(1));
+    Battle battle(lively::make_setup(60, 11), std::move(parts), lively::make_catalog(), with_threads(1));
     battle.run_seconds(20.0);
     CHECK(kinds.count(EventBody(ShotFired{}).index()) == 1);
     CHECK(kinds.count(EventBody(NearMiss{}).index()) == 1);
@@ -149,7 +149,7 @@ TEST_CASE("изменения применяются по порядку ном�
         }
     };
     parts.journal = std::move(journal);
-    Battle battle(lively::make_setup(60, 3), std::move(parts), {}, with_threads(4));
+    Battle battle(lively::make_setup(60, 3), std::move(parts), lively::make_catalog(), with_threads(4));
     battle.run_seconds(5.0);
     CHECK(ordered);
 }
@@ -211,7 +211,7 @@ TEST_CASE("ошибка в части выходит наружу из любо�
     for (const unsigned threads : {1u, 4u}) {
         Parts parts = lively::make_parts();
         parts.perception = std::make_unique<Broken>();
-        Battle battle(lively::make_setup(60, 1), std::move(parts), {}, with_threads(threads));
+        Battle battle(lively::make_setup(60, 1), std::move(parts), lively::make_catalog(), with_threads(threads));
         CHECK_THROWS_WITH_AS(battle.step(), "сломалось", std::runtime_error);
     }
 }

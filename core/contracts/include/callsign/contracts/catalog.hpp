@@ -7,6 +7,7 @@
 #include <string_view>
 #include <vector>
 
+#include "callsign/contracts/body_shape.hpp"
 #include "callsign/contracts/threat.hpp"
 
 namespace callsign {
@@ -60,6 +61,7 @@ struct ThreatType {
 struct Catalog {
     std::vector<WeaponType> weapons;
     std::vector<ThreatType> threats;
+    BodyShapes body;
 };
 
 }  // namespace callsign

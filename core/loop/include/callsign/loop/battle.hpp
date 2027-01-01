@@ -89,6 +89,7 @@ private:
 
     BattleSetup setup_;
     Parts parts_;
+    BodyShapes body_shapes_;
     LoopSettings settings_;
     Workers workers_;
     Clock clock_;

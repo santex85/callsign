@@ -105,6 +105,13 @@ public:
 
     std::string text(const toml::table& table, std::string_view field) const { return text(require(table, field), field); }
 
+    bool flag(const toml::table& table, std::string_view field) const {
+        const toml::node& node = require(table, field);
+        const auto value = node.value_exact<bool>();
+        if (!value) fail(node, std::string(field) + ": нужно true или false");
+        return *value;
+    }
+
     // Слово из заданного набора.
     template <class Value, std::size_t Count>
     Value choice(const toml::node& node, std::string_view what,

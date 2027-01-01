@@ -50,6 +50,12 @@ constexpr Words<Material, 6> materials{{
     {"foliage", Material::Foliage},
 }};
 
+constexpr Words<Stance, 3> stances{{
+    {"standing", Stance::Standing},
+    {"crouching", Stance::Crouching},
+    {"prone", Stance::Prone},
+}};
+
 constexpr Limits unit{0.0, 1.0};
 
 template <class Item>
@@ -114,6 +120,34 @@ WeaponId find_weapon(const TomlFile& file, const toml::table& record, std::strin
         return {static_cast<std::uint32_t>(i)};
     }
     file.fail(node, std::string(field) + ": в каталоге нет оружия " + name);
+}
+
+BodyShapes read_body(const fs::path& path) {
+    const TomlFile file(path, {"sources", "marks", "shape"});
+    file.check_marks({"eye_m", "muzzle_m", "top_m", "half_width_m", "half_length_m"});
+    BodyShapes shapes;
+    file.for_each_required("shape", [&](const toml::table& record) {
+        file.allow_only(record, {"stance", "exposed", "eye_m", "muzzle_m", "top_m", "half_width_m", "half_length_m"});
+        const Stance stance = file.choice(file.require(record, "stance"), "stance", stances);
+        const bool exposed = file.flag(record, "exposed");
+        if (shapes.contains(stance, exposed)) file.fail(record, "размеры для этой позы уже заданы");
+        const auto size = [&](std::string_view field) {
+            return static_cast<float>(file.marked_number(record, field, {0.01, 3.0}));
+        };
+        const BodyShape shape{size("eye_m"), size("muzzle_m"), size("top_m"), size("half_width_m"), size("half_length_m")};
+        if (!(shape.muzzle_m < shape.eye_m && shape.eye_m < shape.top_m)) {
+            file.fail(record, "должно быть muzzle_m < eye_m < top_m");
+        }
+        shapes.set(stance, exposed, shape);
+    });
+    for (const auto& [name, stance] : stances) {
+        for (const bool exposed : {false, true}) {
+            if (!shapes.contains(stance, exposed)) {
+                file.fail(file.root(), "нет размеров для позы " + std::string(name) + ", exposed = " + (exposed ? "true" : "false"));
+            }
+        }
+    }
+    return shapes;
 }
 
 // В файле черты от 1 до 5, где 3 это «как у большинства». В коде от 0 до 1.
@@ -228,7 +262,8 @@ public:
         if (error) throw DataError(data_dir, 0, "папка не читается");
         std::sort(part_dirs.begin(), part_dirs.end());  // порядок в папке у каждой системы свой
         return {read_list<WeaponType>(data_dir, part_dirs, "weapon", "weapons.toml"),
-                read_list<ThreatType>(data_dir, part_dirs, "threat", "threats.toml")};
+                read_list<ThreatType>(data_dir, part_dirs, "threat", "threats.toml"),
+                read_body(data_dir / "common" / "body.toml")};
     }
 
     std::vector<FighterSpec> load_fighters(const fs::path& path, const Catalog& catalog) const override {

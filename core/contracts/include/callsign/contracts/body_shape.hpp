@@ -1,5 +1,8 @@
 #pragma once
 
+#include <array>
+#include <cstddef>
+#include <optional>
 #include <stdexcept>
 
 #include "callsign/contracts/fighter.hpp"
@@ -16,30 +19,39 @@ struct BodyShape {
     float half_length_m = 0.0f;  // вдоль взгляда, у лежащего это почти весь рост
 };
 
-// Числа временные: это прикидка, источника нет.
-// Стоящий в окопе глубиной 1,1 м с бруствером 0,55 м скрыт целиком, а поднявшись, видит и стреляет поверх.
-constexpr BodyShape body_shape(Stance stance, bool exposed) {
-    switch (stance) {
-        case Stance::Standing:
-            return exposed ? BodyShape{1.72f, 1.68f, 1.85f, 0.25f, 0.25f} : BodyShape{1.50f, 1.40f, 1.63f, 0.25f, 0.25f};
-        case Stance::Crouching:
-            return exposed ? BodyShape{1.15f, 1.10f, 1.28f, 0.25f, 0.35f} : BodyShape{0.85f, 0.75f, 0.98f, 0.25f, 0.35f};
-        case Stance::Prone:
-            return exposed ? BodyShape{0.35f, 0.30f, 0.48f, 0.25f, 0.85f} : BodyShape{0.15f, 0.12f, 0.28f, 0.25f, 0.85f};
+// Размеры для каждой позы. Числа лежат в data/common/body.toml, загрузчик кладёт их в Catalog::body.
+class BodyShapes {
+public:
+    void set(Stance stance, bool exposed, BodyShape shape) { slot(stance, exposed) = shape; }
+
+    bool contains(Stance stance, bool exposed) const { return slot(stance, exposed).has_value(); }
+
+    // Незаданный размер это ошибка, а не ноль.
+    const BodyShape& at(Stance stance, bool exposed) const {
+        const std::optional<BodyShape>& shape = slot(stance, exposed);
+        if (!shape) throw std::out_of_range("не заданы размеры тела");
+        return *shape;
     }
-    throw std::invalid_argument("неизвестная поза");
+    const BodyShape& at(const Pose& pose) const { return at(pose.stance, pose.exposed); }
+
+private:
+    static std::size_t index(Stance stance, bool exposed) { return static_cast<std::size_t>(stance) * 2 + (exposed ? 1 : 0); }
+    std::optional<BodyShape>& slot(Stance stance, bool exposed) { return slots_.at(index(stance, exposed)); }
+    const std::optional<BodyShape>& slot(Stance stance, bool exposed) const { return slots_.at(index(stance, exposed)); }
+
+    std::array<std::optional<BodyShape>, 6> slots_;
+};
+
+inline Vec3 eye_position(const BodyShapes& shapes, const Pose& pose) {
+    return pose.position + Vec3{0.0f, 0.0f, shapes.at(pose).eye_m};
 }
 
-inline Vec3 eye_position(const Pose& pose) {
-    return pose.position + Vec3{0.0f, 0.0f, body_shape(pose.stance, pose.exposed).eye_m};
+inline Vec3 muzzle_position(const BodyShapes& shapes, const Pose& pose) {
+    return pose.position + Vec3{0.0f, 0.0f, shapes.at(pose).muzzle_m};
 }
 
-inline Vec3 muzzle_position(const Pose& pose) {
-    return pose.position + Vec3{0.0f, 0.0f, body_shape(pose.stance, pose.exposed).muzzle_m};
-}
-
-inline Vec3 top_position(const Pose& pose) {
-    return pose.position + Vec3{0.0f, 0.0f, body_shape(pose.stance, pose.exposed).top_m};
+inline Vec3 top_position(const BodyShapes& shapes, const Pose& pose) {
+    return pose.position + Vec3{0.0f, 0.0f, shapes.at(pose).top_m};
 }
 
 }  // namespace callsign

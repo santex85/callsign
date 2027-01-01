@@ -63,7 +63,7 @@ struct Bench {
     Battle battle(std::vector<FighterSpec> fighters) {
         BattleSetup setup;
         setup.fighters = std::move(fighters);
-        return Battle(std::move(setup), std::move(parts), {}, {});
+        return Battle(std::move(setup), std::move(parts), lively::make_catalog(), {});
     }
 };
 
@@ -145,7 +145,7 @@ TEST_CASE("поиску укрытий передают, откуда боец �
     fighter.knowledge.threats.emplace_back();
     fighter.knowledge.familiar.push_back({{3, 4, 0}, 7.0f});
     bench.battle({fighter}).step();
-    CHECK(last.eye == eye_position(fighter.pose));
+    CHECK(last.eye == eye_position(lively::make_catalog().body, fighter.pose));
     CHECK(radius == 7.0f);
 }
 

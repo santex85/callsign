@@ -175,6 +175,15 @@ inline Parts make_parts() {
     return parts;
 }
 
+// Размеры тела для проверок цикла. Это не числа игры: те лежат в data/common/body.toml.
+inline Catalog make_catalog() {
+    Catalog catalog;
+    for (const Stance stance : {Stance::Standing, Stance::Crouching, Stance::Prone}) {
+        for (const bool exposed : {false, true}) catalog.body.set(stance, exposed, {1.5f, 1.25f, 1.75f, 0.25f, 0.25f});
+    }
+    return catalog;
+}
+
 inline BattleSetup make_setup(std::uint32_t count, std::uint64_t seed) {
     BattleSetup setup;
     setup.seed = seed;
