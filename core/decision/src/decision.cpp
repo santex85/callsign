@@ -1145,7 +1145,7 @@ const Tick since = in_.clock.tick - running_ticks();
             if (throwing && !option.current) option.add(Argument::State, -n_.forbid_weight, "граната уже в руке", true);
             if (set_off && !option.current) option.add(Argument::State, -n_.commit_first, "начатое доводит до конца", true);
             if (going_down && is_raised(option.action.kind)) option.add(Argument::State, -n_.commit_first, "начатое доводит до конца", true);
-            if (just_up && !option.current && can_wait(option)) option.add(Argument::State, -n_.commit_first * sure, "только что поднялся", true);
+            if (just_up && !option.current && can_wait(option)) option.add(Argument::State, -n_.commit_first * sure, in_.activity.elapsed_s < n_.commit_first_s ? "только что поднялся" : "уже целится", true);
             if (!option.current || option.action.kind == ActionKind::Wait) continue;
             option.add(Argument::Character, n_.commit_weight * sure * factor(traits_.discipline, n_.commit_discipline), "начатое доводит до конца", true);
         }

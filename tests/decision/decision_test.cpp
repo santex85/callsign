@@ -572,6 +572,14 @@ TEST_CASE("начал целиться: не бросает перед самы�
         s.since_shot_s = elapsed + 5.0f;  // стрелял, но до этого
         CHECK(share(s, ActionKind::Shoot) > 0.9);
     }
+    s.doing(ActionKind::Shoot, 10.0f, {50.0f, 90.0f, 0.0f}, Stance::Standing);
+    s.since_shot_s.reset();
+    const Decision late = s.decide();  // поднялся он давно, и причину называет другую
+    const auto named = [&](const char* text) {
+        return std::any_of(late.rejected.begin(), late.rejected.end(), [&](const RejectedOption& r) { return r.reason.text.find(text) != std::string::npos; });
+    };
+    CHECK(named("уже целится"));
+    CHECK_FALSE(named("только что поднялся"));
 }
 
 TEST_CASE("смотрит в одну сторону, а враг объявился в другой: сразу поворачивается к нему") {

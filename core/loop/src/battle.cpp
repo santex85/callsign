@@ -344,11 +344,9 @@ void Battle::decide(std::size_t index) {
 
     std::vector<CoverSpot> remembered;
     if (thought.search) {
-        // Ото всех угроз рядом спрятаться бывает негде: пусть взвесит и места, которые спасают не от всех.
-        const bool include_partial = thought.knowledge.threats.size() > 1;
         thought.found = parts_.navigation->find_cover(
             {body.pose.position, eye_position(body_shapes_, body.pose), thought.knowledge.familiar, thought.knowledge.threats,
-             settings_.cover_search_m, settings_.cover_count, include_partial});
+             settings_.cover_search_m, settings_.cover_count});
     } else if (!thought.knowledge.threats.empty() && memory.searched_at >= 0) {
         remembered = remembered_covers(memory, body.pose.position, thought.knowledge.threats);
     }
