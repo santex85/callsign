@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <functional>
 #include <numeric>
+#include <optional>
 #include <set>
 #include <string>
 
@@ -407,6 +408,18 @@ TEST_CASE("не стреляет, когда свой на линии огня, 
     CHECK(with_friend({54.0f, 45.0f, 0.0f}) > 0.9);         // в стороне
     CHECK(with_friend({50.0f, 10.0f, 0.0f}) > 0.9);         // за спиной
     CHECK(with_friend({53.0f, 20.0f, 0.0f}) > 0.9);         // рядом в окопе
+}
+
+TEST_CASE("стреляя, представляет врага в той позе, в какой запомнил") {
+    Situation s;
+    s.in_trench().enemy(50.0f);
+    s.doing(ActionKind::Peek, 1.0f, {50.0f, 70.0f, 0.0f});
+    for (const std::optional<Stance> stance : {std::optional<Stance>{}, std::optional{Stance::Prone}, std::optional{Stance::Standing}}) {
+        s.knowledge.contacts.front().stance = stance;
+        const Decision d = s.decide();
+        REQUIRE(d.action.kind == ActionKind::Shoot);
+        CHECK(d.action.target_stance == stance);
+    }
 }
 
 TEST_CASE("у противника граната тоже не летит к своим") {

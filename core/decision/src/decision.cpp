@@ -608,6 +608,7 @@ private:
 
         const bool seen = target && is_seen(*target);
         Option& option = make(Intent::Shoot, {ActionKind::Shoot, target ? target->last_position : *guess->source, rising_stance()});
+        if (target) option.action.target_stance = target->stance;  // каким запомнил, таким и представляет
         weigh_rising(option);
         if (friend_in_line(option.action.target)) option.add(Argument::Knowledge, -n_.forbid_weight, "там свои");
         option.add(Argument::State, -n_.fear_weight * state_.fear, "страшно");
