@@ -24,6 +24,9 @@ struct ActionNumbers {
     float throw_s = 0, throw_error_mrad = 0, throw_stress_error = 0, release_m = 0;
     float bandage_s = 0, bandage_power = 0;
     float resume_m = 0;
+    float patience_s = 0;
+    float squeeze_share = 0;
+    float taken_near_m = 0;
     float footstep_s = 0, run_audible_m = 0, crouch_audible_m = 0, crawl_audible_m = 0, reload_audible_m = 0;
 };
 
