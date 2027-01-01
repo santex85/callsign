@@ -83,8 +83,22 @@ private:
         float shield_m = 0.0f;  // выше этого роста рядом ничего не заслонит
     };
     Promise promise(const Place& place, const std::vector<Danger>& dangers) const;
-    std::optional<Shelter> shelter_at(Vec3 p, float pit_m, bool roof, const std::vector<Danger>& dangers, Shields shields,
-                                      float shield_m) const;
+    // Какие преграды боец видит, а какие нет. Помним до конца одного запроса, чтобы не смотреть дважды.
+    struct Awareness {
+        struct Shield {
+            CellId cell = no_cell;
+            const Obstacle* obstacle = nullptr;  // пусто: земля
+            bool seen = false;
+        };
+        const CoverQuery& query;
+        std::vector<Shield> shields;
+    };
+    std::optional<Shelter> shelter_at(Vec3 p, float pit_m, bool roof, const std::vector<Danger>& dangers, Shields shields, float shield_m,
+                                      Awareness& aware) const;
+    bool knows_shield(Vec3 p, const BodyShape& shape, const std::vector<Danger>& dangers, RayKind ray, Shields shields, Awareness& aware) const;
+    bool sees_shield(Vec3 at, const Obstacle* obstacle, Vec3 eye) const;
+    bool knows_roof(Vec3 p, const CoverQuery& query) const;
+    static bool familiar(Vec2 p, const CoverQuery& query);
     bool hidden(Vec3 p, const BodyShape& shape, const std::vector<Danger>& dangers, RayKind ray, Shields shields) const;
     bool hits_near_ground(Vec3 point, Vec3 step, int steps, int& guess) const;
     float near_reach(float range_m) const { return std::min(numbers_.shield_reach_m, range_m - numbers_.shield_reach_m); }
@@ -108,6 +122,7 @@ private:
     CellId lattice_columns_ = 0;
     std::vector<std::int32_t> place_at_;  // номер места или -1
     std::vector<Place> places_;
+    std::vector<Obstacle> obstacles_;
     std::vector<float> tops_;  // верх земли и всего, что останавливает пулю, в каждой клетке
 };
 

@@ -46,6 +46,13 @@ int nearest_side(float x, float y) {
     return y < 0.0f ? (16 - side) % 16 : side;
 }
 
+// Лежит ли точка на препятствии. Запас на округление луча.
+bool touches(const Obstacle& o, Vec3 p) {
+    constexpr float slack_m = 2e-3f;
+    return p.x >= o.min.x - slack_m && p.x <= o.max.x + slack_m && p.y >= o.min.y - slack_m && p.y <= o.max.y + slack_m &&
+           p.z >= o.min.z - slack_m && p.z <= o.max.z + slack_m;
+}
+
 // Верх земли и всего, что останавливает пулю, в каждой клетке.
 std::vector<float> solid_tops(const MapDesc& map, const GroundMap& cells) {
     std::vector<float> tops;
@@ -83,7 +90,7 @@ std::vector<std::uint8_t> CoverFinder::cells_near_walls(const MapDesc& map) cons
 
 CoverFinder::CoverFinder(const MapDesc& map, const Terrain& terrain, const GroundMap& ground, const BodyShapes& body,
                          const CoverNumbers& numbers)
-    : terrain_(terrain), ground_(ground), body_(body), numbers_(numbers) {
+    : terrain_(terrain), ground_(ground), body_(body), numbers_(numbers), obstacles_(map.obstacles) {
     stride_ = std::max(1, static_cast<CellId>(std::lround(place_step_m / ground.cell_m())));
     lattice_columns_ = (ground.columns() + stride_ - 1) / stride_;
     const CellId lattice_rows = (ground.rows() + stride_ - 1) / stride_;
@@ -331,7 +338,7 @@ bool CoverFinder::hidden(Vec3 p, const BodyShape& shape, const std::vector<Dange
 
 // Лучшая поза в этом месте. Пусто: место ни от чего не спасает.
 std::optional<CoverFinder::Shelter> CoverFinder::shelter_at(Vec3 p, float pit_m, bool roof, const std::vector<Danger>& dangers, Shields shields,
-                                                            float shield_m) const {
+                                                            float shield_m, Awareness& aware) const {
     const bool directed = std::any_of(dangers.begin(), dangers.end(), [](const Danger& d) { return d.directed(); });
     const bool conceals = std::any_of(dangers.begin(), dangers.end(), [](const Danger& d) { return d.by_concealment; });
     const bool sky = std::any_of(dangers.begin(), dangers.end(), [](const Danger& d) { return d.above && d.by_concealment; });
@@ -343,10 +350,14 @@ std::optional<CoverFinder::Shelter> CoverFinder::shelter_at(Vec3 p, float pit_m,
         shelter.overhead = roof;
         shelter.trench = pit_m >= shape.top_m - touch_m;
         const bool low_enough = shape.top_m <= shield_m + touch_m;
-        shelter.parapet = directed && low_enough && hidden(p, shape, dangers, RayKind::Bullet, shields);
+        // Сначала быстрая проверка, закрыт ли он на самом деле, потом знает ли он, чем закрыт.
+        const auto covered = [&](RayKind ray, Shields by) {
+            return hidden(p, shape, dangers, ray, by) && knows_shield(p, shape, dangers, ray, by, aware);
+        };
+        shelter.parapet = directed && low_enough && covered(RayKind::Bullet, shields);
         // Листва в walls_near не входит, поэтому взгляд проверяем настоящим лучом.
         const Shields seen_through = shields == Shields::Ground ? Shields::Near : shields;
-        const bool unseen = shelter.parapet || (conceals && (!directed || hidden(p, shape, dangers, RayKind::Sight, seen_through)));
+        const bool unseen = shelter.parapet || (conceals && (!directed || covered(RayKind::Sight, seen_through)));
         shelter.concealment = unseen && (!sky || roof);
         for (const Danger& danger : dangers) {
             const bool saved = (danger.by_parapet && !danger.above && shelter.parapet) || (danger.by_trench && shelter.trench) ||
@@ -386,11 +397,100 @@ bool CoverFinder::may_return_fire(const Place& place, Stance highest, const std:
                        [&](Stance stance) { return stance >= highest && can_return_fire(p, stance, dangers); });
 }
 
+bool CoverFinder::familiar(Vec2 p, const CoverQuery& query) {
+    return std::any_of(query.familiar.begin(), query.familiar.end(),
+                       [&](const FamiliarArea& area) { return distance(ground(area.center), p) <= area.radius_m; });
+}
+
+// Видит ли боец преграду в точке at: саму эту точку, верх над ней или ту же преграду по дороге взгляда к ним.
+// obstacle пуст: преграда это земля. Насыпь и окоп боец узнаёт по ближнему к нему боку: дальний бруствер за ближним не виден.
+bool CoverFinder::sees_shield(Vec3 at, const Obstacle* obstacle, Vec3 eye) const {
+    const float top = obstacle ? obstacle->max.z : ground_.height(ground(at));
+    for (const float z : {at.z, top + above_ground_m}) {
+        const VisibilityAnswer look = terrain_.visibility({eye, {at.x, at.y, z}, RayKind::Sight});
+        if (look.visible) return true;
+        if (obstacle ? touches(*obstacle, look.blocked_at)
+                     : look.blocker == Blocker::Ground && distance(ground(look.blocked_at), ground(at)) <= numbers_.shield_reach_m) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Закрывает ли тело то, о чём боец знает. Преграду, которой он не видит, пропускаем, будто её нет, и ищем за ней дальше:
+// иначе он узнал бы о ней из ответа.
+bool CoverFinder::knows_shield(Vec3 p, const BodyShape& shape, const std::vector<Danger>& dangers, RayKind ray, Shields shields,
+                               Awareness& aware) const {
+    const bool place_is_familiar = familiar(ground(p), aware.query);
+    // В знакомом месте знакомо и то, что рядом с ним.
+    if (place_is_familiar && shields != Shields::Any) return true;
+    const auto known = [&](Vec3 at, const Obstacle* obstacle) {
+        if ((place_is_familiar && distance(ground(at), ground(p)) <= numbers_.shield_reach_m) || familiar(ground(at), aware.query)) return true;
+        const CellId cell = ground_.cell_at(ground(at));
+        for (const Awareness::Shield& shield : aware.shields) {
+            if (shield.cell == cell && shield.obstacle == obstacle) return shield.seen;
+        }
+        aware.shields.push_back({cell, obstacle, sees_shield(at, obstacle, aware.query.eye)});
+        return aware.shields.back().seen;
+    };
+    int guess = 0;
+    const auto closed = [&](Vec3 point, Vec3 source) {
+        const Vec3 way = source - point;
+        const float range = length(way);
+        const float reach = shields == Shields::Any ? range - numbers_.shield_reach_m : near_reach(range);
+        if (reach <= 0.0f) return false;
+        // Чаще всего тело закрывает земля рядом, и луч не нужен.
+        const float step_m = 0.5f * static_cast<float>(ground_.cell_m());
+        if (shielded_by_ground(point, source, guess) && known(point + way * (static_cast<float>(guess) * step_m / range), nullptr)) return true;
+        const Vec3 end = point + way * (reach / range);
+        const Vec3 inside = way * (0.02f / range), onward = way * (static_cast<float>(ground_.cell_m()) / range);
+        for (float gone = 0.0f; gone < reach;) {
+            const VisibilityAnswer hit = terrain_.visibility({point + way * (gone / range), end, ray});
+            if (hit.visible) return false;
+            if (hit.blocker == Blocker::Ground) {
+                if (known(hit.blocked_at + inside, nullptr)) return true;
+            } else {
+                for (const Obstacle& o : obstacles_) {
+                    if (touches(o, hit.blocked_at) && known(hit.blocked_at, &o)) return true;
+                }
+            }
+            gone = length(hit.blocked_at + onward - point);
+        }
+        return false;
+    };
+    const auto long_body = shape.half_length_m > 2.0f * shape.half_width_m;
+    for (const Danger& danger : dangers) {
+        if (!danger.directed()) continue;
+        for (const Vec3& source : danger.from) {
+            const float x = source.x - p.x, y = source.y - p.y, range = std::sqrt(x * x + y * y);
+            const Vec2 ahead = range > touch_m ? Vec2{x / range, y / range} : Vec2{1.0f, 0.0f};
+            for (const float height : {1.0f, 0.5f, 0.05f}) {
+                for (const float along : {0.0f, -1.0f, 1.0f}) {
+                    if (!long_body && along != 0.0f) continue;
+                    for (const float across : {0.0f, -1.0f, 1.0f}) {
+                        const float u = along * shape.half_length_m, v = across * shape.half_width_m;
+                        if (!closed({p.x + ahead.x * u - ahead.y * v, p.y + ahead.y * u + ahead.x * v, p.z + shape.top_m * height}, source)) return false;
+                    }
+                }
+                if (shields == Shields::Ground) break;  // ниже на той же прямой та же земля
+            }
+        }
+    }
+    return true;
+}
+
+// Знает ли боец, что над местом есть перекрытие.
+bool CoverFinder::knows_roof(Vec3 p, const CoverQuery& query) const {
+    if (familiar(ground(p), query)) return true;
+    return std::any_of(obstacles_.begin(), obstacles_.end(), [&](const Obstacle& o) {
+        return o.material != Material::Foliage && p.x >= o.min.x && p.x < o.max.x && p.y >= o.min.y && p.y < o.max.y && o.min.z >= p.z - touch_m &&
+               sees_shield({p.x, p.y, o.min.z}, &o, query.eye);
+    });
+}
+
 // Знает ли боец про это место. Иначе о нём нельзя даже упоминать.
 bool CoverFinder::knows(Vec3 p, const CoverQuery& query) const {
-    for (const FamiliarArea& area : query.familiar) {
-        if (distance(ground(area.center), ground(p)) <= area.radius_m) return true;
-    }
+    if (familiar(ground(p), query)) return true;
     const auto seen = [&](Vec3 point) {
         return terrain_.visibility({query.eye, point + Vec3{0.0f, 0.0f, above_ground_m}, RayKind::Sight}).visible;
     };
@@ -448,9 +548,10 @@ std::vector<CoverSpot> CoverFinder::find(const CoverQuery& query) const {
     const std::vector<Danger> dangers = read_threats(query);
     if (dangers.empty()) return {};
 
+    Awareness aware{query, {}};
     std::vector<Found> found;
     if (const auto here = shelter_at(on_ground(from), pit_at(from), terrain_.has_overhead_cover(on_ground(from)), dangers, Shields::Any,
-                                     std::numeric_limits<float>::infinity())) {
+                                     std::numeric_limits<float>::infinity(), aware)) {
         CoverSpot spot = describe(on_ground(from), *here);
         spot.is_current = true;
         found.push_back({std::move(spot), here->saves, merit(*here)});
@@ -500,8 +601,9 @@ std::vector<CoverSpot> CoverFinder::find(const CoverQuery& query) const {
                 if (candidate.promise.saves == 0) return candidate.shelter;
             }
             if (!knows(p, query)) return candidate.shelter;
-            candidate.shelter = shelter_at(p, candidate.place->pit_m, candidate.place->roof, dangers,
-                                           candidate.place->walls_near ? Shields::Near : Shields::Ground, candidate.promise.shield_m);
+            const bool roof = candidate.place->roof && knows_roof(p, query);
+            candidate.shelter = shelter_at(p, candidate.place->pit_m, roof, dangers,
+                                           candidate.place->walls_near ? Shields::Near : Shields::Ground, candidate.promise.shield_m, aware);
         }
         return candidate.shelter;
     };

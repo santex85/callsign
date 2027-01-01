@@ -116,6 +116,74 @@ TEST_CASE("укрытие, которого боец не видел и не з�
     }
 }
 
+TEST_CASE("преграда, которой боец не видит, в счёт не идёт, даже если само место видно") {
+    Field f = flat();
+    const Vec3 enemy{50, 90, 0};
+    const auto ask = [&](std::vector<FamiliarArea> familiar) { return Ask{f, f.at(50, 40), {shooter(enemy)}, std::move(familiar)}.covers(); };
+    f.put({40, 50, 0}, {60, 50.5f, 2}, Material::Foliage);
+    SUBCASE("стенка вплотную за листвой: ответ такой же, как без неё") {
+        f.put({40, 50.6f, 0}, {60, 50.9f, 1.2f});
+        f.build();
+        CHECK(ask({}).empty());
+        const auto known = ask({{{50, 50, 0}, 3}});
+        REQUIRE_FALSE(known.empty());
+        for (const CoverSpot& spot : known) CHECK(f.safe(spot, enemy + Vec3{0, 0, muzzle}));
+        CHECK_FALSE(ask({{{50, 51, 0}, 1}}).empty());  // знакома сама стенка, места перед ней видны
+    }
+    SUBCASE("стенка выше листвы: верх виден") {
+        f.put({40, 50.6f, 0}, {60, 50.9f, 3});
+        f.build();
+        CHECK_FALSE(ask({}).empty());
+    }
+    SUBCASE("стоит у самой листвы: про стенку за ней не знает и тут") {
+        f.put({40, 50.6f, 0}, {60, 50.9f, 2});
+        f.build();
+        CHECK(Ask{f, f.at(50, 49.6f), {shooter(enemy)}}.covers().empty());
+        const auto known = Ask{f, f.at(50, 49.6f), {shooter(enemy)}, {{{50, 50, 0}, 3}}}.covers();
+        REQUIRE_FALSE(known.empty());
+        CHECK(known.front().is_current);
+    }
+    SUBCASE("насыпь за листвой") {
+        f.dig({40, 50.5f}, {60, 51.5f}, 1);
+        f.build();
+        CHECK(ask({}).empty());
+        CHECK_FALSE(ask({{{50, 50, 0}, 3}}).empty());
+    }
+    SUBCASE("невидимая стенка не прячет от него видимую") {
+        f.put({40, 50.6f, 0}, {60, 50.9f, 1.2f});
+        f.put({40, 51, 0}, {60, 51.3f, 3});
+        f.build();
+        CHECK_FALSE(ask({}).empty());
+    }
+}
+
+TEST_CASE("перекрытие за листвой: от мин не обещает, пока боец о нём не знает") {
+    Field f = flat();
+    f.put({48, 50, 1.9f}, {52, 52, 2.1f}, Material::Wood);
+    f.put({40, 49, 0.6f}, {60, 49.5f, 3}, Material::Foliage);  // землю под ней видно
+    f.build();
+    const auto ask = [&](std::vector<FamiliarArea> familiar) { return Ask{f, f.at(50, 40), {mortar()}, std::move(familiar)}.covers(); };
+    CHECK(f.could_know(f.at(50, 51), f.at(50, 40) + Vec3{0, 0, 1.6f}, {}));
+    CHECK(ask({}).empty());
+    CHECK_FALSE(ask({{{50, 51, 0}, 2}}).empty());
+}
+
+TEST_CASE("от взгляда прячет и листва: стоя за кустом, хотя преграда по пояс") {
+    Field f = flat();
+    f.put({40, 50, 0}, {60, 50.3f, 1});
+    f.put({40, 50.4f, 0}, {60, 51, 2.5f}, Material::Foliage);
+    f.build();
+    Threat watcher = shooter({50, 90, 0});
+    watcher.saved_by = {Protection::Concealment};
+    const auto covers = Ask{f, f.at(50, 46), {watcher}}.covers();
+    REQUIRE_FALSE(covers.empty());
+    for (const CoverSpot& spot : covers) {
+        CHECK(spot.stance == Stance::Standing);
+        CHECK(gives(spot, Protection::Concealment));
+        CHECK_FALSE(gives(spot, Protection::Parapet));
+    }
+}
+
 TEST_CASE("за глухой стеной укрытие не угадывает, даже если оно там есть") {
     Field f = flat();
     f.put({40, 55, 0}, {60, 55.3f, 2.5f});
