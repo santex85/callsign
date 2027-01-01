@@ -85,9 +85,12 @@ void AProbeBattle::BeginPlay()
 	if (!OpenBattle()) return;
 	SetQuality();
 	AddLight();
-	AddGround();
-	AddObstacles();
-	AddFighters();
+	if (!IsSceneEmpty())
+	{
+		AddGround();
+		AddObstacles();
+		AddFighters();
+	}
 	Camera = GetWorld()->SpawnActor<ACameraActor>();
 	Camera->GetCameraComponent()->SetFieldOfView(CameraFov);
 	Camera->GetCameraComponent()->SetConstraintAspectRatio(false);
@@ -120,6 +123,7 @@ void AProbeBattle::ReadOptions()
 	FParse::Value(Line, TEXT("Out="), OutPath);
 	FParse::Value(Line, TEXT("Battle="), BattleKind);
 	FParse::Value(Line, TEXT("Quality="), Quality);
+	FParse::Value(Line, TEXT("Scene="), Scene);
 	FParse::Value(Line, TEXT("Side="), Side);
 	FParse::Value(Line, TEXT("Threads="), Threads);
 	FParse::Value(Line, TEXT("Fps="), FpsLimit);
@@ -131,9 +135,9 @@ void AProbeBattle::ReadOptions()
 bool AProbeBattle::OpenBattle()
 {
 	const bool bKnown = BattleKind == TEXT("battle") || BattleKind == TEXT("heavy") || BattleKind == TEXT("still");
-	if (!bKnown || (Quality != TEXT("full") && Quality != TEXT("light")) || Side < 1 || Threads < 0)
+	if (!bKnown || (Quality != TEXT("full") && Quality != TEXT("light")) || (Scene != TEXT("map") && !IsSceneEmpty()) || Side < 1 || Threads < 0)
 	{
-		Fail(TEXT("плохое значение -Battle, -Quality, -Side или -Threads"));
+		Fail(TEXT("плохое значение -Battle, -Scene, -Quality, -Side или -Threads"));
 		return false;
 	}
 	void* Library = FPlatformProcess::GetDllHandle(*LibPath);
@@ -360,6 +364,7 @@ void AProbeBattle::AddFighters()
 // Между двумя последними шагами место и поворот идут плавно, показ отстаёт от боя на один шаг.
 void AProbeBattle::ShowBattle()
 {
+	if (IsSceneEmpty()) return;
 	callsign_view View{};
 	Bridge->look(Battle, &View);
 	const float Alpha = BattleBegan < 0.0 ? 1.0f : FMath::Clamp(static_cast<float>(View.age_s / 0.05), 0.0f, 1.0f);
@@ -526,7 +531,7 @@ void AProbeBattle::Finish()
 	Lines.Add(FString(TEXT("build=")) + LexToString(FApp::GetBuildConfiguration()) + (WITH_EDITOR ? TEXT(" editor -game") : TEXT(" packaged")));
 	Lines.Add(TEXT("gpu=") + GRHIAdapterName);
 	Lines.Add(FString::Printf(TEXT("resolution=%.0fx%.0f"), Size.X, Size.Y));
-	Lines.Add(FString::Printf(TEXT("side=%d\nbattle=%s\nquality=%s\nfps_limit=%.0f"), Side, *BattleKind, *Quality, GEngine->GetMaxFPS()));
+	Lines.Add(FString::Printf(TEXT("side=%d\nbattle=%s\nscene=%s\nquality=%s\nfps_limit=%.0f"), Side, *BattleKind, *Scene, *Quality, GEngine->GetMaxFPS()));
 	Lines.Add(FString::Printf(TEXT("core_threads=%u\ncore_state=%d"), Info.threads, Bridge->finished(Battle)));
 	Lines.Add(FString::Printf(TEXT("planned_s=%.3f"), CameraCount * (SettleSeconds + MeasureSeconds)));
 	Lines.Add(FString::Printf(TEXT("smooth_frame_rate=%d\nfixed_frame_rate=%d"), GEngine->bSmoothFrameRate ? 1 : 0, GEngine->bUseFixedFrameRate ? 1 : 0));

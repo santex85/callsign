@@ -37,6 +37,14 @@ def row(*cells):
     return "| " + " | ".join(str(cell) for cell in cells) + " |"
 
 
+def side_of(run):
+    return "нет" if run["battle"] == "still" and run["scene"] == "empty" else run["side"]
+
+
+def picture_of(run):
+    return run["quality"] + (", пустая сцена" if run["scene"] == "empty" else "")
+
+
 def limit_of(run):
     return "нет" if float(run["fps_limit"]) == 0 else run["fps_limit"]
 
@@ -45,7 +53,7 @@ def camera_rows(run, frames):
     """Одна строка на камеру: кадры, части кадра, процессор."""
     rows = []
     for camera, title in CAMERAS.items():
-        head = [run["side"], run["quality"], BATTLES[run["battle"]], limit_of(run), title]
+        head = [side_of(run), picture_of(run), BATTLES[run["battle"]], limit_of(run), title]
         part = [f for f in frames if f["camera"] == camera and f["measured"] == "1"]
         if len(part) < 2:
             rows.append(row(*head, "нет кадров", *[""] * 6))
@@ -185,7 +193,7 @@ def main(folder):
     steps_rows = [(int(side), battle, 0, step_row(side, battle, "без графики", steps)) for (side, battle), steps in alone.items()]
 
     runs = [(read_run(folder / f"{name}-run.txt"), name) for name in done if not name.startswith("alone-")]
-    runs.sort(key=lambda r: (int(r[0]["side"]), r[0]["battle"], r[0]["quality"], float(r[0]["fps_limit"]), r[1]))
+    runs.sort(key=lambda r: (int(r[0]["side"]), r[0]["battle"], r[0]["scene"], r[0]["quality"], float(r[0]["fps_limit"]), r[1]))
     for order, (run, name) in enumerate(runs, 1):
         frames = read_csv(folder / f"{name}-frames.csv")
         steps = read_csv(folder / f"{name}-steps.csv")
@@ -193,7 +201,7 @@ def main(folder):
         frame_rows += camera_rows(run, frames)
         clean = without_shots(steps, frames)
         if len(clean) > 1:
-            label = f"{run['quality']}, предел кадров {limit_of(run)}"
+            label = f"{picture_of(run)}, предел кадров {limit_of(run)}"
             steps_rows.append((int(run["side"]), run["battle"], order, step_row(run["side"], run["battle"], label, clean, pair)))
         notes += warnings(name, run, frames, steps, pair)
         gpu = folder / f"{name}-gpu-percent.txt"

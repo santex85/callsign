@@ -30,7 +30,7 @@ build_all() {
     fi
 }
 
-# имя, бойцов на сторону, бой, качество, предел кадров, секунд замера, ожидание
+# имя, бойцов на сторону, бой, качество, предел кадров, секунд замера, ожидание, сцена (map, если не сказано)
 play() {
     name="$1"
     echo "== $name"
@@ -46,7 +46,7 @@ play() {
     "$UE/Engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor" "$project" -game -windowed -ResX=1920 -ResY=1080 -ForceRes \
         -nosplash -nosound -unattended -abslog="$OUT/$name-log.txt" \
         -CallsignLib="$lib" -CallsignData="$root/data" -Out="$OUT/$name" \
-        -Side="$2" -Battle="$3" -Quality="$4" -Fps="$5" -Threads="$THREADS" -Measure="$6" -Settle="$7" \
+        -Side="$2" -Battle="$3" -Quality="$4" -Fps="$5" -Threads="$THREADS" -Measure="$6" -Settle="$7" -Scene="${8:-map}" \
         > /dev/null 2>&1 || echo "игра закончилась с ошибкой, смотри $OUT/$name-log.txt" >&2
     kill "$sampler" 2>/dev/null || true
     trap - EXIT INT TERM
@@ -92,12 +92,19 @@ plan() {
 quick_runs() {
     plan play 100-full-battle-max 100 battle full 0 5 3
     plan alone 100 battle 25
+    plan play bare-full-max 1 still full 0 5 3 empty
 }
 
 measure_runs() {
+    # Голый Unreal: пустая сцена, бой не считается. Бойцов ставим по одному, они не видны и не думают.
+    for quality in full light; do
+        plan play "bare-$quality-max" 1 still "$quality" 0 10 3 empty
+        plan play "bare-$quality-60" 1 still "$quality" 60 10 3 empty
+    done
     for side in "$@"; do
         plan alone "$side" battle 76
         plan alone "$side" heavy 76
+        plan play "$side-full-battle-60-empty" "$side" battle full 60 20 5 empty    # бой считается, на экране пусто
         for quality in full light; do
             plan play "$side-$quality-still-max" "$side" still "$quality" 0 20 5    # одна графика
             plan play "$side-$quality-battle-max" "$side" battle "$quality" 0 20 5  # кадров сколько выйдет
