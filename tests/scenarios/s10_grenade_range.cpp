@@ -83,8 +83,9 @@ void judge(const Run& run, Report& report) {
 }
 
 void compare(Report& report) {
-    report.compared("из окопа гранату бросают", report.total("бросил", kRgd) > 0.0, report.mean("бросил", kRgd), "больше 0");
-    report.compared("и Ф-1 из окопа бросают", report.total("бросил", kF1) > 0.0, report.mean("бросил", kF1), "больше 0");
+    const double rgd = report.mean("бросил", kRgd), f1 = report.mean("бросил", kF1);
+    report.compared("из окопа гранату бросают", rgd >= kSomeone, rgd, "не меньше 0,05");
+    report.compared("и Ф-1 из окопа бросают", f1 >= kSomeone, f1, "не меньше 0,05");
 }
 
 }  // namespace

@@ -151,7 +151,8 @@ void compare(Report& report) {
     const double minute = report.mean("уверенность через минуту"), five = report.mean("уверенность через пять минут");
     report.compared("через минуту уверен примерно наполовину (0,3-0,7)", minute >= 0.3 && minute <= 0.7, minute, "0,3-0,7");
     report.compared("через пять минут помнит смутно (не больше 0,25)", five <= 0.25, five, "не больше 0,25");
-    report.compared("хоть кто-то замечает обход", report.total("заметил обход") > 0.0, report.mean("заметил обход"), "больше 0");
+    const double noticed = report.mean("заметил обход");
+    report.compared("хоть кто-то замечает обход", noticed >= kSomeone, noticed, "не меньше 0,05");
 }
 
 }  // namespace

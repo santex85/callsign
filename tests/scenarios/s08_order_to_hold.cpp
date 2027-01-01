@@ -97,8 +97,8 @@ void compare(Report& report) {
     report.compared("приказ увеличивает время на позиции", ordered > 1.2 * free, ordered / free, "больше 1,2 раза");  // запас временный
     const double novice = report.mean("держался новичок, секунд"), veterans = report.mean("держались опытные, секунд");
     report.compared("новичок уходит раньше опытных", novice < 0.9 * veterans, novice / veterans, "меньше 0,9 времени опытных");  // запас временный
-    report.compared("держатся не бесконечно: кто-то уходит и с приказом", report.total("ушёл", kOrdered) > 0.0,
-                    report.mean("ушёл", kOrdered), "больше 0");
+    const double left = report.mean("ушёл", kOrdered);
+    report.compared("держатся не бесконечно: кто-то уходит и с приказом", left >= kSomeone, left, "не меньше 0,05");
 }
 
 }  // namespace

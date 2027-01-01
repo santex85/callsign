@@ -66,7 +66,8 @@ void judge(const Run& run, Report& report) {
     report.measure("страх в первую минуту", early);
     report.measure("страх в последнюю минуту", late);
     report.measure("страх за обстрел", run.mean_fear(first, last));
-    report.required("к концу обстрела страшнее, чем в начале", late > early + 0.05);  // запас временный
+    // Не у каждого: кто испугался сразу, тому пугаться дальше почти некуда.
+    report.mostly("к концу обстрела страшнее, чем в начале", late > early + 0.05, 0.95);  // запас временный
 
     // Последние подлёт и взрыв кончились. Через секунду половина страха уйти не может; временное.
     const float before = run.at(last).mind.state.fear, after = run.at(last + 1.0).mind.state.fear;
