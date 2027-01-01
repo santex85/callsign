@@ -16,6 +16,7 @@ namespace callsign {
 namespace {
 
 constexpr float pi = std::numbers::pi_v<float>;
+constexpr float same_danger = 0.02f;    // меньшую разницу в опасности боец не замечает
 constexpr float newcomer_share = 0.8f;  // новый вытесняет старого только с запасом, иначе они менялись бы местами каждый шаг
 
 // Признаки опасности. Имя признака это конец имени числа в threats.toml: danger_shot, half_shot_m.
@@ -45,7 +46,7 @@ struct Kind {
 
 struct Numbers {
     float half_confidence_s, forget_below, review_s, spread_mps, spread_max_m, spread_observation_factor;
-    float match_sigma, heard_range_error, turn, flare_error;
+    float match_sigma, heard_range_error, turn, flare_error, same_direction;
     float sure_seen, sure_flash, sure_heard, sure_felt;
     float unknown_share, nerves_factor, sharp_rise, warning_experience, close_m, familiar_radius_m;
     std::size_t enemies, friends, threats;
@@ -62,6 +63,7 @@ struct Numbers {
         heard_range_error = get("heard_range_error");
         turn = get("direction_spread_deg_s") * pi / 180.0f;
         flare_error = get("flare_error_deg") * pi / 180.0f;
+        same_direction = get("same_direction_deg") * pi / 180.0f;
         sure_seen = get("sure_seen");
         sure_flash = get("sure_flash");
         sure_heard = get("sure_heard");
@@ -89,7 +91,7 @@ struct Numbers {
 struct Remembered {
     Contact contact;
     std::vector<float> danger;  // по одному на каждую угрозу от человека
-    std::vector<float> before;  // сколько она весила на прошлом шаге
+    std::vector<const Threat*> before;  // какой она была на прошлом шаге, если была
     bool is_new = false;
     bool noticed = false;  // на этом шаге о нём что-то узнали
 };
@@ -200,7 +202,7 @@ private:
                     for (std::size_t k = 0; k < m_.persons_.size(); ++k) {
                         if (m_.kinds_[m_.persons_[k]].type != threat.type) continue;
                         person.danger[k] = threat.danger;
-                        person.before[k] = weight(threat);
+                        person.before[k] = &threat;
                         taken[i] = true;
                     }
                 }
@@ -211,7 +213,7 @@ private:
         }
 
         Remembered blank(const Contact& contact) const {
-            return {contact, std::vector<float>(m_.persons_.size(), 0.0f), std::vector<float>(m_.persons_.size(), 0.0f)};
+            return {contact, std::vector<float>(m_.persons_.size(), 0.0f), std::vector<const Threat*>(m_.persons_.size(), nullptr)};
         }
 
         // --- Время идёт ---
@@ -368,7 +370,7 @@ private:
             }
             if (sound.kind != SoundKind::Voice) contact.condition = Condition::Active;
             notice_again(person, n_.sure_heard, false);
-            if (sound.kind == SoundKind::Shot) alarm(person, Shot, sound.distance_m);
+            if (sound.kind == SoundKind::Shot) alarm(person, Shot, length(contact.last_position - here_));
         }
 
         void feel(const FeltDanger& felt) {
@@ -483,7 +485,6 @@ private:
                     }, true);
                     if (who == nobody) return false;
                     people_[who].danger[k] = std::max(people_[who].danger[k], threat.danger * threat.confidence);
-                    people_[who].before[k] = std::max(people_[who].before[k], loose.before);
                     return true;
                 }
                 return false;
@@ -509,6 +510,12 @@ private:
             threat.danger = extra > 0.0f ? calm + extra * (review_time() && !person.noticed ? fading(kind) : 1.0f) : calm;
             threat.saved_by = kind.saved_by;
             threat.can_respond = kind.can_respond;
+            // Сделал шаг, а в остальном всё по-старому: картина в голове от этого не меняется.
+            const Threat* old = person.before[k];
+            if (old && !person.noticed && old->confidence == threat.confidence && angle_between(old->direction, threat.direction) < n_.same_direction &&
+                std::abs(old->direction_error_rad - threat.direction_error_rad) < n_.same_direction && std::abs(old->danger - threat.danger) < same_danger) {
+                return *old;
+            }
             return threat;
         }
 
@@ -517,12 +524,18 @@ private:
             Knowledge& known = result.knowledge;
             known.next_contact_id = in_.previous.next_contact_id;
             known.familiar = in_.previous.familiar;
+            // Кто не попал в полный список угроз, весил не больше последней из них. Его возвращение в список не новость.
+            float unlisted = 0.0f;
+            if (!in_.previous.threats.empty() && in_.previous.threats.size() >= n_.threats) {
+                unlisted = weight(*std::min_element(in_.previous.threats.begin(), in_.previous.threats.end(),
+                                                    [](const Threat& a, const Threat& b) { return weight(a) < weight(b); }));
+            }
             std::vector<Loose> all;
             for (Remembered& person : people_) {
                 if (person.is_new) person.contact.id = known.next_contact_id++;
                 known.contacts.push_back(person.contact);
                 if (person.contact.side == in_.side || !in_action(person.contact)) continue;
-                for (std::size_t k = 0; k < m_.persons_.size(); ++k) all.push_back({threat_from(person, k), person.before[k]});
+                for (std::size_t k = 0; k < m_.persons_.size(); ++k) all.push_back({threat_from(person, k), person.before[k] ? weight(*person.before[k]) : person.is_new ? 0.0f : unlisted});
             }
             for (Loose& loose : loose_) all.push_back(std::move(loose));
             keep_best(all, n_.threats, [](const Loose&) { return true; }, [](const Loose& l) { return weight(l.threat); });
