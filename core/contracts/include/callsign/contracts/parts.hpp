@@ -156,6 +156,7 @@ struct StateInput {
     const Knowledge& knowledge;
     const ActionProgress& activity;  // дело снижает страх
     std::span<const EventBody> own_events;
+    std::optional<Side> side = {};  // за кого сам боец, правило то же, что в KnowledgeInput
 };
 
 class StatePart {

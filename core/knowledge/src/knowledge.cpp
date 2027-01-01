@@ -8,6 +8,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -16,8 +17,6 @@ namespace callsign {
 namespace {
 
 constexpr float pi = std::numbers::pi_v<float>;
-constexpr float same_danger = 0.02f;    // меньшую разницу в опасности боец не замечает
-constexpr float newcomer_share = 0.8f;  // новый вытесняет старого только с запасом, иначе они менялись бы местами каждый шаг
 
 // Признаки опасности. Имя признака это конец имени числа в threats.toml: danger_shot, half_shot_m.
 enum Cue : std::size_t { Person, Shot, Bullet, Crack, Incoming, Blast, Fragment, Flash, cue_count };
@@ -46,9 +45,9 @@ struct Kind {
 
 struct Numbers {
     float half_confidence_s, forget_below, review_s, spread_mps, spread_max_m, spread_observation_factor;
-    float match_sigma, heard_range_error, turn, flare_error, same_direction;
+    float match_sigma, heard_range_error, turn, flare_error, same_direction, same_danger;
     float sure_seen, sure_flash, sure_heard, sure_felt;
-    float unknown_share, nerves_factor, sharp_rise, warning_experience, close_m, familiar_radius_m;
+    float unknown_share, nerves_factor, sharp_rise, warning_experience, close_m, newcomer_share, familiar_radius_m;
     std::size_t enemies, friends, threats;
 
     explicit Numbers(const ParameterTable& table) {
@@ -64,6 +63,7 @@ struct Numbers {
         turn = get("direction_spread_deg_s") * pi / 180.0f;
         flare_error = get("flare_error_deg") * pi / 180.0f;
         same_direction = get("same_direction_deg") * pi / 180.0f;
+        same_danger = get("same_danger");
         sure_seen = get("sure_seen");
         sure_flash = get("sure_flash");
         sure_heard = get("sure_heard");
@@ -73,6 +73,7 @@ struct Numbers {
         sharp_rise = get("sharp_rise");
         warning_experience = get("warning_experience");
         close_m = get("close_m");
+        newcomer_share = get("newcomer_share");
         familiar_radius_m = get("familiar_radius_m");
         const auto count = [&](const char* name) { return static_cast<std::size_t>(std::max(get(name), 0.0f)); };
         enemies = count("remembered_enemies");
@@ -94,6 +95,7 @@ struct Remembered {
     std::vector<const Threat*> before;  // какой она была на прошлом шаге, если была
     bool is_new = false;
     bool noticed = false;  // на этом шаге о нём что-то узнали
+    bool fired = false;    // на этом шаге он, похоже, стрелял
 };
 
 // Угроза, за которой боец никого не помнит.
@@ -229,8 +231,8 @@ private:
                 const Tick age = in_.clock.tick - contact.last_noticed;
                 if (age <= 0 || age % period_ != 0) continue;
                 // Сразу забывается быстро, потом всё медленнее: половина через half_confidence_s, четверть через три таких срока.
-                const float now = static_cast<float>(age) * in_.clock.dt(), then = now - period_s();
-                contact.confidence *= (n_.half_confidence_s + then) / (n_.half_confidence_s + now);
+                // Спад зависит только от самой уверенности, поэтому после звука всё идёт так же, как после взгляда.
+                contact.confidence /= 1.0f + contact.confidence * period_s() / n_.half_confidence_s;
                 // Он мог уйти. Упавший никуда не уйдёт.
                 if (in_action(contact)) contact.position_error_m = std::max(contact.position_error_m, std::min(contact.position_error_m + spread, n_.spread_max_m));
             }
@@ -258,7 +260,9 @@ private:
             float smallest = n_.match_sigma;
             for (std::size_t i = 0; i < people_.size(); ++i) {
                 if (only_noticed && !people_[i].noticed) continue;
-                const std::optional<float> value = fit(people_[i].contact);
+                std::optional<float> value;
+                if constexpr (std::is_invocable_v<Fit, const Contact&>) value = fit(people_[i].contact);
+                else value = fit(people_[i].contact, people_[i]);
                 if (value && (*value < smallest || (found == nobody && *value <= smallest))) {
                     smallest = *value;
                     found = i;
@@ -338,6 +342,7 @@ private:
             if (seen.condition) contact.condition = seen.condition;
             else if (in_action(contact)) contact.condition.reset();  // залёг или ранен, не понял. Убитого убитым и помнит
             notice_again(person, sure, subject && !stranger);
+            person.fired = person.fired || seen.firing;
             if (seen.firing) alarm(person, Shot, length(contact.last_position - here_));
         }
 
@@ -361,7 +366,12 @@ private:
             // Высоту по звуку не понять, поэтому место на своём уровне.
             const Vec3 place = here_ + flat(sound.direction) * *sound.distance_m;
             const float error = *sound.distance_m * std::hypot(sound.direction_error_rad, n_.heard_range_error);
-            const std::size_t who = anyone_at(place, error);
+            // Ошибку слуха берём от ближнего из двух: выстрел издалека не спутать с выстрелом товарища под боком.
+            const std::size_t who = best([&](const Contact& c) -> std::optional<float> {
+                if (!in_action(c)) return std::nullopt;
+                const float nearer = std::min(length(c.last_position - here_) / *sound.distance_m, 1.0f);
+                return place_misfit(c, place, error * nearer);
+            });
             Remembered& person = who == nobody ? meet({0, std::nullopt, std::nullopt, place, error, n_.sure_heard, in_.clock.tick, std::nullopt}) : people_[who];
             Contact& contact = person.contact;
             if (error < contact.position_error_m) {
@@ -370,6 +380,7 @@ private:
             }
             if (sound.kind != SoundKind::Voice) contact.condition = Condition::Active;
             notice_again(person, n_.sure_heard, false);
+            person.fired = person.fired || sound.kind == SoundKind::Shot;
             if (sound.kind == SoundKind::Shot) alarm(person, Shot, length(contact.last_position - here_));
         }
 
@@ -395,6 +406,7 @@ private:
                     if (!shooter) shooter = culprit(direction, error);
                     if (*shooter != nobody) {
                         Remembered& person = people_[*shooter];
+                        if (person.contact.side == in_.side) continue;  // это стрелял свой
                         const auto k = static_cast<std::size_t>(std::find_if(m_.persons_.begin(), m_.persons_.end(), [&](std::size_t i) { return &m_.kinds_[i] == &kind; }) - m_.persons_.begin());
                         person.danger[k] = std::max(person.danger[k], kind.danger_at(cue, distance));
                         notice_again(person, sure, false);
@@ -411,21 +423,23 @@ private:
                 threat.can_respond = kind.can_respond;
                 // Сколько осталось до взрыва, знает только тот, кто уже слышал подлёт.
                 if (cue == Incoming && in_.state.experience >= n_.warning_experience) threat.time_to_react_s = kind.warning_s;
-                add(threat);
+                // Щелчок одной пули слышен на соседних шагах с разных сторон, и чья она, по нему не понять. Поэтому он только
+                // подтверждает стрелка, о котором боец уже думает, а нового не заводит.
+                add(threat, cue != Crack || !kind.from_person());
             }
         }
 
-        // На кого боец подумает, если опасность пришла с этой стороны.
+        // На кого боец подумает, если опасность пришла с этой стороны. На своего, только если тот сейчас стрелял.
         std::size_t culprit(Vec3 direction, float error) const {
-            return best([&](const Contact& c) -> std::optional<float> {
-                if (c.side == in_.side || !in_action(c)) return std::nullopt;
+            return best([&](const Contact& c, const Remembered& person) -> std::optional<float> {
+                if ((c.side == in_.side && !person.fired) || !in_action(c)) return std::nullopt;
                 const Vec3 way = c.last_position - here_;
                 return misfit(angle_between(flat(way), direction), std::atan2(c.position_error_m, length(way)), error);
             });
         }
 
         // Та же угроза с той же стороны это одна угроза.
-        void add(const Threat& threat) {
+        void add(const Threat& threat, bool may_be_new) {
             for (Loose& loose : loose_) {
                 Threat& old = loose.threat;
                 if (old.type != threat.type || misfit(angle_between(old.direction, threat.direction), old.direction_error_rad, threat.direction_error_rad) > n_.match_sigma) continue;
@@ -434,13 +448,13 @@ private:
                     old.direction_error_rad = threat.direction_error_rad;
                     old.source = threat.source;
                 }
-                // Прежняя опасность весит столько, насколько в неё ещё верят.
+                // Прежняя опасность со временем проходит. Вера в неё падает вдвое за fade_s, по ней и видно, сколько прошло.
                 old.danger = std::max(threat.danger, old.danger * std::min(old.confidence / threat.confidence, 1.0f));
                 old.confidence = std::max(old.confidence, threat.confidence);
                 if (threat.time_to_react_s) old.time_to_react_s = std::min(old.time_to_react_s.value_or(*threat.time_to_react_s), *threat.time_to_react_s);
                 return;
             }
-            loose_.push_back({threat, 0.0f});
+            if (may_be_new) loose_.push_back({threat, 0.0f});
         }
 
         // --- Итог ---
@@ -450,7 +464,7 @@ private:
             std::erase_if(loose_, [&](const Loose& l) { return l.threat.confidence < n_.forget_below; });
             // Всех не запомнить. Остаются ближние и те, в ком уверен.
             const auto value = [&](const Remembered& p) {
-                return p.contact.confidence / (n_.close_m + length(p.contact.last_position - here_)) * (p.is_new ? newcomer_share : 1.0f);
+                return p.contact.confidence / (n_.close_m + length(p.contact.last_position - here_)) * (p.is_new ? n_.newcomer_share : 1.0f);
             };
             keep_best(people_, n_.enemies, [&](const Remembered& p) { return p.contact.side != in_.side; }, value);
             keep_best(people_, n_.friends, [&](const Remembered& p) { return p.contact.side == in_.side; }, value);
@@ -484,7 +498,7 @@ private:
                         return misfit(angle_between(flat(way), threat.direction), std::atan2(c.position_error_m, length(way)), threat.direction_error_rad);
                     }, true);
                     if (who == nobody) return false;
-                    people_[who].danger[k] = std::max(people_[who].danger[k], threat.danger * threat.confidence);
+                    people_[who].danger[k] = std::max(people_[who].danger[k], threat.danger);
                     return true;
                 }
                 return false;
@@ -514,7 +528,7 @@ private:
             // иначе медленный спад опасности застрял бы на месте.
             const Threat* old = person.before[k];
             if (old && !review_time() && !person.noticed && old->confidence == threat.confidence && angle_between(old->direction, threat.direction) < n_.same_direction &&
-                std::abs(old->direction_error_rad - threat.direction_error_rad) < n_.same_direction && std::abs(old->danger - threat.danger) < same_danger) {
+                std::abs(old->direction_error_rad - threat.direction_error_rad) < n_.same_direction && std::abs(old->danger - threat.danger) < n_.same_danger) {
                 return *old;
             }
             return threat;
