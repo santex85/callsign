@@ -42,7 +42,7 @@ struct Searchers final : Actions {
         result.progress.phase = ActionPhase::Running;
         result.progress.elapsed_s += in.clock.dt();
         if (path_need(in) != PathNeed::None && in.may_find_path) {
-            result.progress.route = {in.progress.action.target};
+            result.progress.route.assign(1, in.progress.action.target);
             const std::lock_guard guard(lock);
             searched[in.clock.tick].insert(in.self.id.value);
         }
