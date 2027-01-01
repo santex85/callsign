@@ -146,8 +146,10 @@ TEST_CASE("таблица отличает перемену от случая") 
     CHECK_FALSE(has(unchanged, "| да |"));
     CHECK_FALSE(has(compare(before, same, 60), "| да |"));
     const std::string changed = compare(before, worse, 60);
-    // Разброс счёта 0..4 поровну: 1,426. Граница 1,96 * 1,426 * sqrt(2/60) = 0,51.
-    CHECK(has(changed, "| Наших выбыло: убиты или тяжело ранены | 2,00 | 4,00 | +2,00 | 0,51 | да |"));
+    // В каждом бою ровно на двоих больше: в разнице случайности нет, хотя сами бои разные.
+    CHECK(has(changed, "| Наших выбыло: убиты или тяжело ранены | 2,00 | 4,00 | +2,00 | 0,00 | да |"));
+    // Разницы +2 и -3, по 36 и 24 боя: разброс 2,470, граница 1,96 * 2,470 / sqrt(60) = 0,63.
+    CHECK(has(compare(before, same, 60), "| Наших выбыло: убиты или тяжело ранены | 2,00 | 2,00 | +0,00 | 0,63 | нет |"));
     CHECK(has(changed, "| Чужих убито | 0,00 | 0,00 | +0,00 | 0,00 | нет |"));
     CHECK(has(changed, "| Наши попали в своего | 0 | 30 | да |"));
     CHECK_FALSE(has(changed, "это проба"));
@@ -157,8 +159,10 @@ TEST_CASE("таблица отличает перемену от случая") 
     CHECK_THROWS(compare(before, {}, 60));
 }
 
-TEST_CASE("критерий Фишера на известных числах") {
-    CHECK(chance(3, 1, 4) == doctest::Approx(0.485714));  // чай с молоком: 34 / 70
-    CHECK(chance(0, 5, 5) == doctest::Approx(2.0 / 252.0));
-    CHECK(chance(7, 7, 20) == doctest::Approx(1.0));
+TEST_CASE("критерий Мак-Немара на известных числах") {
+    CHECK(chance(0, 0) == doctest::Approx(1.0));
+    CHECK(chance(0, 5) == doctest::Approx(2.0 / 32.0));
+    CHECK(chance(6, 0) == doctest::Approx(2.0 / 64.0));
+    CHECK(chance(1, 9) == doctest::Approx(22.0 / 1024.0));
+    CHECK(chance(4, 4) == doctest::Approx(1.0));
 }
