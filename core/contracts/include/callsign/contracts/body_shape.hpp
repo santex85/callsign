@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <optional>
@@ -25,6 +26,10 @@ public:
     void set(Stance stance, bool exposed, BodyShape shape) { slot(stance, exposed) = shape; }
 
     bool contains(Stance stance, bool exposed) const { return slot(stance, exposed).has_value(); }
+
+    bool complete() const {
+        return std::all_of(slots_.begin(), slots_.end(), [](const auto& shape) { return shape.has_value(); });
+    }
 
     // Незаданный размер это ошибка, а не ноль.
     const BodyShape& at(Stance stance, bool exposed) const {

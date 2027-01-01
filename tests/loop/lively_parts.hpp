@@ -178,8 +178,13 @@ inline Parts make_parts() {
 // Размеры тела для проверок цикла. Это не числа игры: те лежат в data/common/body.toml.
 inline Catalog make_catalog() {
     Catalog catalog;
-    for (const Stance stance : {Stance::Standing, Stance::Crouching, Stance::Prone}) {
-        for (const bool exposed : {false, true}) catalog.body.set(stance, exposed, {1.5f, 1.25f, 1.75f, 0.25f, 0.25f});
+    // У каждой позы свои числа, чтобы перепутанная поза была заметна.
+    float eye = 0.5f;
+    for (const Stance stance : {Stance::Prone, Stance::Crouching, Stance::Standing}) {
+        for (const bool exposed : {false, true}) {
+            catalog.body.set(stance, exposed, {eye, eye - 0.125f, eye + 0.125f, 0.25f, 0.25f});
+            eye += 0.25f;
+        }
     }
     return catalog;
 }

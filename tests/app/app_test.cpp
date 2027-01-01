@@ -11,10 +11,11 @@ namespace {
 
 std::uint64_t empty_battle(std::uint32_t side, unsigned threads, double seconds) {
     BattleSetup setup = make_empty_battle(side, side, 1);
-    Parts parts = assemble_parts({setup.map, {}, {}, {}});
+    const Catalog catalog = make_data_loader()->load_catalog(CALLSIGN_DATA_DIR);
+    Parts parts = assemble_parts({setup.map, catalog, CALLSIGN_DATA_DIR, {}});
     LoopSettings settings;
     settings.threads = threads;
-    Battle battle(std::move(setup), std::move(parts), {}, settings);
+    Battle battle(std::move(setup), std::move(parts), catalog, settings);
     battle.run_seconds(seconds);
     return battle.digest();
 }

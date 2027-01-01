@@ -44,6 +44,7 @@ Battle::Battle(BattleSetup setup, Parts parts, const Catalog& catalog, LoopSetti
       settings_((check_settings(settings), settings)),
       workers_(settings.threads) {
     check_parts(parts_);
+    require(body_shapes_.complete(), "в каталоге не для всех поз есть размеры тела");
     clock_.ticks_per_second = settings_.ticks_per_second;
 
     const std::size_t count = setup_.fighters.size();
