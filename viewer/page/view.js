@@ -603,7 +603,7 @@
 
   // --- Важное по времени и счёт ---
   const important = battle.highlights();
-  const news = important.map(h => make('li', {class: fighters[h.who].side ? 'theirs' : 'ours'},
+  const news = important.map(h => make('li', {class: (fighters[h.who].side ? 'theirs' : 'ours') + (h.own ? ' own' : '')},
     make('button', {onclick: () => {
       play(false);
       jump(h.tick);
