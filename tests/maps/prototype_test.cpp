@@ -120,7 +120,7 @@ TEST_CASE("остальные места с рисунка") {
 }
 
 TEST_CASE("от мин сверху укрывают щели и блиндаж, окопы нет") {
-    for (const Vec2 p : {Vec2{31, 25}, Vec2{79, 25}, Vec2{74, 14}}) {
+    for (const Vec2 p : {Vec2{31, 25}, Vec2{31, 26}, Vec2{79, 25}, Vec2{79, 26}, Vec2{74, 14}, Vec2{71.9f, 14.7f}}) {
         const Vec3 floor{p.x, p.y, land().height_at(p)};
         INFO(p.x, " ", p.y);
         CHECK(floor.z + body_shape(Stance::Standing, false).top_m <= 0.0f);  // стоящий не упирается в перекрытие
