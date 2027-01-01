@@ -797,6 +797,14 @@ TEST_CASE("только что поднялся: сразу не прячетс�
     s.doing(ActionKind::Peek, 0.5f, {50.0f, 70.0f, 0.0f});
     CHECK(share(s, ActionKind::Wait) + share(s, ActionKind::ChangeStance) < 0.05);
 
+    SUBCASE("рядом укрытие удобнее: сразу туда не бежит, а из негодного бежит") {
+        s.state.suppression = 0.9f;
+        s.covers.front().can_return_fire = false;
+        s.trench_at(s.self.pose.position + Vec3{2.0f, 0.0f, 0.0f});
+        CHECK(share(s, ActionKind::MoveTo) < 0.05);
+        s.covers.front().gives = {};
+        CHECK(share(s, ActionKind::MoveTo) > 0.5);
+    }
     SUBCASE("магазин пуст") {
         s.self.loadout.rounds_loaded = 0;
         CHECK(share(s, ActionKind::Reload) > 0.9);

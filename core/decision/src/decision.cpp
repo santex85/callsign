@@ -948,17 +948,24 @@ const Tick since = in_.clock.tick - running_ticks();
     }
 
     void commit() {
-        // Поднялся только что: сразу обратно не прячется, и начатую очередь или бросок не меняет на другое такое же.
-        // Тому, что важнее, это не мешает: перезарядить пустой магазин, перевязаться, уйти.
-        // На открытом месте не поднимаются, там под огнём падают. Пуля рядом решимость сбивает.
+        // Поднялся только что: сразу не передумывает. На открытом месте не поднимаются, там под огнём падают.
+        // Пуля рядом решимость сбивает.
         const bool just_up = running_ && is_raised(in_.activity.action.kind) && in_.activity.elapsed_s < n_.commit_first_s && !incoming_ &&
                              !just_fired_at_ && (here_ || self_.pose.stance == Stance::Prone);
-        const bool busy = !doing(ActionKind::Peek);  // уже стреляет или замахнулся
+        // Его место и так спасает: бежать в соседнее значит сразу спрятаться. Бугор, за которым можно только лежать, не в счёт.
+        const bool sheltered = here_ && here_->stance != Stance::Prone && (!worst_ || covered_from(*worst_, here_->stance, here_));
+        const auto can_wait = [&](const Option& option) {
+            switch (option.intent) {
+                case Intent::Reload: case Intent::Bandage: case Intent::Retreat: return false;
+                case Intent::TakeCover: return sheltered;
+                // Выглянул, чтобы решить, что делать. А начатую очередь или бросок на другое такое же не меняет.
+                case Intent::Look: case Intent::Shoot: case Intent::Grenade: return !doing(ActionKind::Peek);
+                default: return true;
+            }
+        };
         for (Option& option : options_) {
             option.current = matches(option);
-            if (just_up && (option.intent == Intent::Hide || (busy && is_raised(option.action.kind) && !option.current))) {
-                option.add(Argument::State, -n_.commit_first, "только что поднялся", true);
-            }
+            if (just_up && !option.current && can_wait(option)) option.add(Argument::State, -n_.commit_first, "только что поднялся", true);
             if (!option.current || option.action.kind == ActionKind::Wait) continue;
             option.add(Argument::Character, n_.commit_weight * factor(traits_.discipline, n_.commit_discipline), "начатое доводит до конца", true);
         }
