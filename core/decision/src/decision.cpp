@@ -847,7 +847,6 @@ const Tick since = in_.clock.tick - running_ticks();
 
     void throw_grenade() {
         if (!grenade_ || self_.loadout.grenades <= 0) return;
-        if (doing(ActionKind::ThrowGrenade) && in_.activity.grenade == GrenadeIn::Air) return;  // сначала спрятаться от этой
         if (is_throwing()) {
             Option& option = make(Intent::Grenade, in_.activity.action);
             option.started = true;

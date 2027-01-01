@@ -944,6 +944,25 @@ TEST_CASE("взялся за гранату: бросает, что бы вок�
     }
 }
 
+TEST_CASE("лёжа гранату не бросают: опасность броска считает для позы, до которой подняться") {
+    // Что думает о броске, выбрал он его или отверг.
+    const auto danger_of_throwing = [](const Situation& each) {
+        const Decision d = each.decide();
+        if (d.action.kind == ActionKind::ThrowGrenade) return weight(d.reason, Argument::Threat);
+        const RejectedOption* other = rejected(d, ActionKind::ThrowGrenade);
+        REQUIRE(other);
+        return weight(other->reason, Argument::Threat);
+    };
+    Situation s;
+    s.enemy(27.0f, false);
+    s.self.loadout.grenades = 1;
+    s.self.pose.stance = Stance::Prone;
+    const float lying = danger_of_throwing(s);
+    // Поднялся на колено, и опасность та же: на полпути ничего нового не узнал.
+    s.self.pose.stance = Stance::Crouching;
+    CHECK(danger_of_throwing(s) == doctest::Approx(lying));
+}
+
 TEST_CASE("начатую перевязку не бросает, чтобы лежать тут же без дела") {
     Situation s;
     s.in_trench().enemy(60.0f, false, 0.5f);
