@@ -1,0 +1,114 @@
+#!/bin/sh
+# Проба боя внутри Unreal на Mac. Компьютер в это время ничем не занимать, окно игры не закрывать и не сворачивать.
+#   unreal/probe.sh build                   собрать ядро и проект
+#   unreal/probe.sh quick                   короткий прогон 100 на 100: проверить, что всё работает
+#   unreal/probe.sh measure [100 200 500]   весь замер
+#   unreal/probe.sh look [100]              просто посмотреть бой, окно закрыть самому
+# UE=папка Unreal, OUT=новая папка для результата, THREADS=потоков ядра (0: сколько есть).
+set -eu
+root="$(cd "$(dirname "$0")/.." && pwd)"
+UE="${UE:-/Users/Shared/Epic Games/UE_5.9}"
+THREADS="${THREADS:-0}"
+project="$root/unreal/CallsignProbe/CallsignProbe.uproject"
+build="$root/build-unreal"
+# Каждый запуск пишет в свою папку, прежние результаты не трогает.
+OUT="${OUT:-$build/results-$(date +%Y%m%d-%H%M%S)}"
+lib="$build/unreal/bridge/libcallsign.dylib"
+module="$root/unreal/CallsignProbe/Binaries/Mac/libUnrealEditor-CallsignProbe.dylib"
+
+build_all() {
+    cmake -S "$root" -B "$build"
+    cmake --build "$build" -j "$(getconf _NPROCESSORS_ONLN)" --target callsign_core_library callsign_alone
+    # Build.sh отдаёт 0 и при некоторых ошибках, поэтому смотрим ещё и на слова сборщика.
+    "$UE/Engine/Build/BatchFiles/Mac/Build.sh" CallsignProbeEditor Mac Development -Project="$project" -WaitMutex > "$build/unreal-build.txt" 2>&1 \
+        || { tail -60 "$build/unreal-build.txt" >&2; exit 1; }
+    tail -5 "$build/unreal-build.txt"
+    if [ ! -f "$module" ] || ! grep -q "Result: Succeeded" "$build/unreal-build.txt"; then
+        tail -60 "$build/unreal-build.txt" >&2
+        echo "Проект Unreal не собрался" >&2
+        exit 1
+    fi
+}
+
+# имя, бойцов на сторону, бой, качество, предел кадров, секунд замера, ожидание
+play() {
+    name="$1"
+    echo "== $name"
+    # Загрузка видеокарты раз в секунду, прав администратора не нужно.
+    ( while :; do
+        ioreg -r -d 1 -c IOAccelerator | sed -n 's/.*"Device Utilization %"=\([0-9]*\).*/\1/p' | head -1
+        sleep 1
+      done > "$OUT/$name-gpu-percent.txt" ) &
+    sampler=$!
+    trap 'kill "$sampler" 2>/dev/null || true' EXIT INT TERM
+    "$UE/Engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor" "$project" -game -windowed -ResX=1920 -ResY=1080 -ForceRes \
+        -nosplash -nosound -unattended -abslog="$OUT/$name-log.txt" \
+        -CallsignLib="$lib" -CallsignData="$root/data" -Out="$OUT/$name" \
+        -Side="$2" -Battle="$3" -Quality="$4" -Fps="$5" -Threads="$THREADS" -Measure="$6" -Settle="$7" \
+        > /dev/null 2>&1 || echo "игра закончилась с ошибкой, смотри $OUT/$name-log.txt" >&2
+    kill "$sampler" 2>/dev/null || true
+    trap - EXIT INT TERM
+    [ -f "$OUT/$name-run.txt" ] && return 0
+    [ ! -f "$OUT/$name-error.txt" ] || cat "$OUT/$name-error.txt" >&2
+    echo "нет результата: $name" >&2
+    return 1
+}
+
+alone() {  # бойцов на сторону, бой, секунд
+    echo "== без графики, $1, $2"
+    "$build/unreal/bridge/callsign_alone" "$root/data" "$1" "$3" "$THREADS" "$2" "$OUT/alone-$1-$2-steps.csv" > "$OUT/alone-$1-$2-run.txt"
+    cat "$OUT/alone-$1-$2-run.txt"
+}
+
+describe() {
+    git -C "$root" rev-parse --short HEAD > "$OUT/version.txt"
+    [ -z "$(git -C "$root" status --porcelain)" ] || echo "с несохранёнными правками" >> "$OUT/version.txt"
+    { sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize; sw_vers; pmset -g batt | head -1; } > "$OUT/computer.txt"
+}
+
+summary() {
+    python3 "$root/unreal/summary.py" "$OUT" > "$OUT/summary.md"
+    cat "$OUT/summary.md"
+    echo "Результат: $OUT"
+}
+
+command="${1:-}"
+[ $# -eq 0 ] || shift
+case "$command" in
+build)
+    mkdir -p "$build"
+    build_all ;;
+quick)
+    mkdir -p "$OUT"
+    describe
+    play warmup-full 100 battle full 0 5 3
+    play 100-full-battle-max 100 battle full 0 5 3
+    alone 100 battle 25
+    summary ;;
+look)
+    mkdir -p "$OUT"
+    play look "${1:-100}" battle full 60 600 5 || true ;;
+measure)
+    mkdir -p "$OUT"
+    [ $# -gt 0 ] || set -- 100 200 500
+    describe
+    # Первый запуск собирает шейдеры, в счёт не идёт.
+    play warmup-full 100 battle full 0 5 3
+    play warmup-light 100 battle light 0 5 3
+    failed=0
+    for side in "$@"; do
+        alone "$side" battle 76 || failed=1
+        alone "$side" heavy 76 || failed=1
+        for quality in full light; do
+            play "$side-$quality-still-max" "$side" still "$quality" 0 20 5 || failed=1    # одна графика
+            play "$side-$quality-battle-max" "$side" battle "$quality" 0 20 5 || failed=1  # кадров сколько выйдет
+            play "$side-$quality-battle-60" "$side" battle "$quality" 60 20 5 || failed=1  # не больше 60 кадров
+        done
+        play "$side-full-heavy-60" "$side" heavy full 60 20 5 || failed=1                  # никто не выбывает, все стреляют
+    done
+    summary
+    [ "$failed" -eq 0 ] || { echo "Часть прогонов не удалась, смотри выше" >&2; exit 1; } ;;
+*)
+    sed -n '2,7p' "$0"
+    exit 2 ;;
+esac
