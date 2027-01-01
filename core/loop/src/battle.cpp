@@ -28,6 +28,7 @@ void check_settings(const LoopSettings& s) {
     require(s.cover_keep_ticks >= 0 && s.cover_max_age_ticks >= s.cover_keep_ticks,
             "предельный возраст списка укрытий не может быть меньше обычного");
     require(s.cover_moved_m >= 0.0f && s.cover_same_place_m >= 0.0f, "расстояния для укрытий не могут быть меньше нуля");
+    require(s.cover_moved_m <= s.cover_same_place_m, "cover_moved_m не может быть больше cover_same_place_m");
     require(s.cover_searches_per_tick > 0 && s.cover_wait_ticks > 0, "поисков укрытий за шаг и шагов ожидания должно быть больше нуля");
     require(s.path_searches_per_tick > 0, "path_searches_per_tick должно быть больше нуля");
 }
@@ -78,6 +79,14 @@ std::optional<std::uint32_t> same_threat(std::span<const Threat> earlier, const 
         if (angle <= before.direction_error_rad + rounding_rad && (!best || angle < closest)) best = i, closest = angle;
     }
     return best;
+}
+
+// Ото всех ли нынешних угроз искали укрытие в прошлый раз.
+bool all_known(std::span<const Threat> earlier, std::span<const Threat> now) {
+    return std::ranges::all_of(now, [&](const Threat& threat) {
+        // Мину под ногами обходят, укрытие ни при чём.
+        return std::ranges::find(threat.saved_by, Protection::GoAround) != threat.saved_by.end() || same_threat(earlier, threat);
+    });
 }
 
 }  // namespace
@@ -242,6 +251,8 @@ Battle::CoverNeed Battle::cover_need(const CoverMemory& memory, const Thought& t
     if (thought.sharp || memory.searched_at < 0) return CoverNeed::Urgent;
     const Tick age = clock_.tick - memory.searched_at;
     if (age >= settings_.cover_max_age_ticks) return CoverNeed::Urgent;
+    // Появилась угроза, от которой укрытие не искали.
+    if (!all_known(memory.threats, thought.knowledge.threats)) return CoverNeed::Urgent;
     const bool moved = length(position - memory.from) > settings_.cover_moved_m;
     return moved || age >= settings_.cover_keep_ticks ? CoverNeed::Fresher : CoverNeed::None;
 }
@@ -305,6 +316,13 @@ std::vector<CoverSpot> Battle::remembered_covers(const CoverMemory& memory, Vec3
             if (earlier[i] && std::ranges::find(spot.saves_from, *earlier[i]) != spot.saves_from.end()) saves_from.push_back(i);
         }
         spot.saves_from = std::move(saves_from);
+    }
+    if (!all_known(memory.threats, threats)) {
+        // Поиск от новой угрозы ещё ждёт очереди. Заслон проверяли с других сторон, обещать его от неё нельзя.
+        // Окоп и крыша закрывают почти со всех сторон, они остаются.
+        for (CoverSpot& spot : covers) {
+            std::erase_if(spot.gives, [](Protection p) { return p == Protection::Parapet || p == Protection::Concealment; });
+        }
     }
     const float moved = length(position - memory.from);
     if (moved <= 0.0f) return covers;

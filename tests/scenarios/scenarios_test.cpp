@@ -139,6 +139,58 @@ TEST_CASE("срыв снимает запреты, но только если о
     CHECK_FALSE(perform(sample, panic_of({"Спичка", "Лис"})).passed());
 }
 
+// Образцы играют по прогону на бойца, поэтому редкие случаи проверяются здесь, на готовых числах.
+TEST_CASE("один случай на сто прогонов не делает правило выполненным") {
+    const auto holds = [](const Scenario& scenario, const char* rule, const char* number, const char* scene_case, int yes, double high,
+                          double low) {
+        Report report;
+        for (int i = 0; i < 100; ++i) {
+            report.begin_run(scene_case, "Мастер", static_cast<std::uint64_t>(i));
+            report.measure(number, i < yes ? high : low);
+        }
+        report.end_runs();
+        scenario.compare(report);
+        const Rule* found = find_rule(report, rule);
+        REQUIRE(found);
+        return found->holds();
+    };
+    SUBCASE("хоть кто-то: нужно не меньше пяти") {
+        const auto someone = [&](const Scenario& scenario, const char* rule, const char* number, const char* scene_case) {
+            CAPTURE(rule);
+            CHECK_FALSE(holds(scenario, rule, number, scene_case, 1, 1.0, 0.0));
+            CHECK_FALSE(holds(scenario, rule, number, scene_case, 4, 1.0, 0.0));
+            CHECK(holds(scenario, rule, number, scene_case, 5, 1.0, 0.0));
+        };
+        someone(enemy_lost(), "хоть кто-то замечает обход", "заметил обход", "враг обошёл");
+        someone(order_to_hold(), "держатся не бесконечно: кто-то уходит и с приказом", "ушёл", "приказ держаться");
+        someone(grenade_range(), "из окопа гранату бросают", "бросил", "РГД-5, в окопе");
+        someone(grenade_range(), "и Ф-1 из окопа бросают", "бросил", "Ф-1, в окопе");
+    }
+    SUBCASE("разное время ответа: по десять крайних с каждой стороны не в счёт") {
+        const char* rule = "ответный огонь начинается в разное время";
+        const char* number = "до ответного огня, секунд";
+        for (const double other : {9.0, 0.0}) {
+            CHECK_FALSE(holds(shooter_cover_near(), rule, number, "под огнём", 1, other, 3.0));
+            CHECK_FALSE(holds(shooter_cover_near(), rule, number, "под огнём", 10, other, 3.0));
+            CHECK(holds(shooter_cover_near(), rule, number, "под огнём", 11, other, 3.0));
+        }
+        CHECK_FALSE(holds(shooter_cover_near(), rule, number, "под огнём", 50, 3.5, 3.0));  // порог прежний: больше 0,5 с
+    }
+    SUBCASE("страшнее к концу: больше чем у 95 из 100") {
+        const Sample sample = all_samples().at(3);
+        const char* text = "к концу обстрела страшнее, чем в начале";
+        const Report ideal = perform(sample, {});
+        const Rule* rule = find_rule(ideal, text);
+        REQUIRE(rule);
+        for (const int brave : {4, 5}) {
+            Rule shared = *rule;
+            shared.yes = 100 - brave;
+            shared.no = brave;
+            CHECK(shared.holds() == (brave == 4));
+        }
+    }
+}
+
 TEST_CASE("у каждого бойца своя случайность, а в разных условиях она та же") {
     std::set<std::uint64_t> seeds;
     for (const std::string& fighter : fighter_names()) {

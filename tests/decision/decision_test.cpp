@@ -867,6 +867,119 @@ TEST_CASE("граната: из окопа бросает и ждёт взрыв
     }
 }
 
+TEST_CASE("взялся за гранату: бросает, что бы вокруг ни случилось") {
+    const auto keeps = [](const Situation& each) { return share(each, [](const Decision& d) { return d.keep_current; }); };
+    const Vec3 burst{50.0f, 40.0f, 0.0f};
+    Situation s;
+    s.in_trench().enemy(20.0f, false);
+    s.self.loadout.grenades = 1;
+    s.self.pose.stance = Stance::Crouching;
+    s.doing(ActionKind::ThrowGrenade, 1.5f, burst, Stance::Crouching);
+    s.activity.grenade = GrenadeIn::Hand;
+
+    SUBCASE("врага стало видно") {
+        s.knowledge.contacts.front().subject = FighterId{9};
+        s.knowledge.contacts.front().last_noticed = s.tick;
+        CHECK(keeps(s) == 1.0);
+    }
+    SUBCASE("прошло больше времени, чем первый миг") {
+        s.doing(ActionKind::ThrowGrenade, 4.0f, burst, Stance::Crouching);
+        s.activity.grenade = GrenadeIn::Hand;
+        CHECK(keeps(s) == 1.0);
+    }
+    SUBCASE("рядом бьют") {
+        s.state.suppression = 1.0f;
+        CHECK(keeps(s) == 1.0);
+        s.activity.grenade = GrenadeIn::Pouch;  // ещё достаёт, чека на месте: прячется
+        CHECK(keeps(s) < 0.1);
+    }
+    SUBCASE("летит мина") {
+        s.shelling(true);
+        CHECK(keeps(s) == 1.0);
+        s.activity.grenade = GrenadeIn::Pouch;
+        CHECK(keeps(s) < 0.1);
+    }
+    SUBCASE("враг пропал или перебежал") {
+        s.knowledge.contacts.front().last_position = {70.0f, 60.0f, 0.0f};
+        CHECK(keeps(s) == 1.0);
+        s.knowledge.contacts.clear();
+        CHECK(keeps(s) == 1.0);
+    }
+    SUBCASE("к месту взрыва вышел свой: не бросает") {
+        Contact friendly;
+        friendly.side = Side::Ours;
+        friendly.confidence = 1.0f;
+        friendly.last_position = {53.0f, 38.0f, 0.0f};
+        s.knowledge.contacts.push_back(friendly);
+        CHECK(keeps(s) == 0.0);
+        CHECK(share(s, ActionKind::ThrowGrenade) == 0.0);  // и заново не начинает
+        const Decision d = s.decide();
+        const RejectedOption* dropped = rejected(d, ActionKind::ThrowGrenade);
+        REQUIRE(dropped);
+        CHECK(weight(dropped->reason, Argument::Knowledge) < -4.0f);  // там свои
+    }
+    SUBCASE("к месту взрыва вышел неопознанный: решает заново") {
+        Contact unknown;
+        unknown.confidence = 1.0f;
+        unknown.last_position = {53.0f, 38.0f, 0.0f};
+        s.knowledge.contacts.push_back(unknown);
+        s.state.suppression = 0.5f;
+        CHECK(keeps(s) < 0.1);
+    }
+    SUBCASE("граната уже летит: прячется и ждёт взрыва, даже если на поясе есть ещё") {
+        s.activity.grenade = GrenadeIn::Air;
+        for (const int left : {0, 1}) {
+            for (const bool exposed : {false, true}) {
+                CAPTURE(left);
+                CAPTURE(exposed);
+                s.self.loadout.grenades = left;
+                s.self.pose.exposed = exposed;
+                CHECK(share(s, exposed ? ActionKind::ChangeStance : ActionKind::Wait) == 1.0);
+                const Decision d = s.decide();
+                CHECK(d.action.target == burst);
+                CHECK(weight(d.reason, Argument::Threat) > 0.0f);
+                for (const RejectedOption& other : d.rejected) CHECK(other.reason.text.find("в руке") == std::string::npos);
+            }
+        }
+    }
+}
+
+TEST_CASE("лёжа гранату не бросают: опасность броска считает для позы, до которой подняться") {
+    // Что думает о броске, выбрал он его или отверг.
+    const auto danger_of_throwing = [](const Situation& each) {
+        const Decision d = each.decide();
+        if (d.action.kind == ActionKind::ThrowGrenade) return weight(d.reason, Argument::Threat);
+        const RejectedOption* other = rejected(d, ActionKind::ThrowGrenade);
+        REQUIRE(other);
+        return weight(other->reason, Argument::Threat);
+    };
+    Situation s;
+    s.enemy(27.0f, false);
+    s.self.loadout.grenades = 1;
+    s.self.pose.stance = Stance::Prone;
+    const float lying = danger_of_throwing(s);
+    // Поднялся на колено, и опасность та же: на полпути ничего нового не узнал.
+    s.self.pose.stance = Stance::Crouching;
+    CHECK(danger_of_throwing(s) == doctest::Approx(lying));
+}
+
+TEST_CASE("начатую перевязку не бросает, чтобы лежать тут же без дела") {
+    Situation s;
+    s.in_trench().enemy(60.0f, false, 0.5f);
+    s.covers.front() = {s.self.pose.position, Stance::Prone, {Protection::Parapet}, 0.0f, true, false};
+    s.self.pose.stance = Stance::Prone;
+    s.state.wounds.push_back({BodyRegion::Arm, 0.3f, 0.3f});
+    // Появилась угроза, от которой это место не закрывает.
+    s.shelling();
+    s.doing(ActionKind::Wait, 0.5f);
+    CHECK(share(s, ActionKind::BandageSelf) == 0.0);  // на виду не начинает
+    s.doing(ActionKind::BandageSelf, 20.0f, {}, Stance::Prone);
+    CHECK(share(s, ActionKind::BandageSelf) > 0.9);
+    // Рядом место, которое закрывает и от неё: туда.
+    s.trench_at(s.self.pose.position + Vec3{3.0f, 0.0f, 0.0f});
+    CHECK(share(s, ActionKind::MoveTo) > 0.9);
+}
+
 TEST_CASE("слабую рану лечит, когда стихло, сильную сразу, но только в укрытии") {
     Situation s;
     s.enemy(60.0f, false);

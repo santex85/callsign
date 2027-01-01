@@ -64,6 +64,7 @@ thrifty_burst = { value = 0.5, min = 0.3, max = 1, provisional = "во скол�
 # --- Выглянуть, бросить, перевязать ---
 peek_s = { value = 3, min = 1, max = 10, provisional = "сколько смотрит за раз: прикидка" }
 throw_s = { value = 2.5, min = 1.5, max = 5, provisional = "достать гранату, выдернуть чеку, замахнуться: прикидка" }
+draw_s = { value = 1, min = 0.5, max = 1.5, provisional = "сколько из этого времени граната ещё с чекой и можно передумать: догадка" }
 throw_error_mrad = { value = 50, min = 20, max = 150, provisional = "ошибка самого бойца сверх разброса броска из data/ballistics: догадка, около метра на 20 метрах" }
 throw_stress_error = { value = 1.5, min = 0, max = 4, provisional = "сколько ошибки прибавляет полное подавление или страх: догадка" }
 release_m = { value = 0.3, min = 0.1, max = 0.6, provisional = "насколько выше головы рука в момент броска: прикидка" }
