@@ -145,6 +145,7 @@ public:
     }
 
     FighterState update(const StateInput& in) const override {
+        if (!in.side) throw std::invalid_argument("состояние: не сказано, за кого боец");
         FighterState state = in.previous;
         if (state.condition == Condition::Dead) return state;
         const bool awake = state.condition == Condition::Active;
@@ -178,7 +179,8 @@ private:
         const FighterState& s = in.previous;
         float company = 0.0f;  // помнит ли, что рядом свои. Расстояние до них сюда не приходит
         for (const Contact& contact : in.knowledge.contacts) {
-            if (contact.side == Side::Ours) company = std::max(company, unit(contact.confidence));
+            const bool down = contact.condition && *contact.condition != Condition::Active;  // убитый и раненый не успокаивают
+            if (contact.side == in.side && !down) company = std::max(company, unit(contact.confidence));
         }
         float result = factor(c.composure, 1.0f / n_.fear_composure) * factor(s.experience, 1.0f / n_.fear_experience);
         result *= 1.0f + n_.fear_stress * s.stress;

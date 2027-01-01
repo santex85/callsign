@@ -5,8 +5,10 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <optional>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "callsign/data/loader.hpp"
@@ -27,7 +29,7 @@ const Catalog& catalog() {
     return all;
 }
 
-ParameterTable numbers() { return make_data()->load_parameters(kData / "state" / "state.toml"); }
+ParameterTable numbers() { return make_data()->load_parameters(kData / "state" / "numbers.toml"); }
 
 const StatePart& part() {
     static const auto state = make_state(catalog(), numbers());
@@ -77,6 +79,7 @@ struct Life {
     ActionProgress activity;
     std::uint64_t seed = 1;
     Tick tick = 0;
+    Side side = Side::Ours;
 
     Life() = default;
     explicit Life(const std::string& name) : character(person(name).character), state(person(name).state) {}
@@ -84,7 +87,7 @@ struct Life {
     void step(std::vector<EventBody> events = {}) {
         ++tick;
         const Random random = RandomSource(seed, tick).stream(RandomUse::State, FighterId{0});
-        state = part().update({{tick, kTicksPerSecond}, random, character, state, knowledge, activity, events});
+        state = part().update({{tick, kTicksPerSecond}, random, character, state, knowledge, activity, events, side});
     }
     void run(double seconds) {
         for (auto left = std::llround(seconds * kTicksPerSecond); left > 0; --left) step();
@@ -429,6 +432,47 @@ TEST_CASE("опыт, доверие и товарищ рядом уменьша�
     };
     CHECK(with_contact(Side::Ours) < usual);
     CHECK(with_contact(Side::Theirs) == usual);
+}
+
+TEST_CASE("убитый и раненый товарищ не успокаивают, как будто рядом никого") {
+    const auto fear_near = [](std::vector<Contact> contacts) {
+        Life life;
+        life.knowledge.threats = {threat(CanRespond::No)};
+        life.knowledge.contacts = std::move(contacts);
+        life.run(300.0);
+        return life.state.fear;
+    };
+    Contact mate;
+    mate.side = Side::Ours;
+    mate.confidence = 1.0f;
+    const float alone = fear_near({});
+    CHECK(fear_near({mate}) < alone);  // не знает, что с ним: считает, что в строю
+    mate.condition = Condition::Active;
+    CHECK(fear_near({mate}) < alone);
+    for (const Condition down : {Condition::Incapacitated, Condition::Dead}) {
+        mate.condition = down;
+        CHECK(fear_near({mate}) == alone);
+    }
+}
+
+TEST_CASE("свои это сторона самого бойца, а не всегда наши") {
+    const auto fear_near = [](Side side, std::optional<Side> other) {
+        Life life;
+        life.side = side;
+        life.knowledge.threats = {threat(CanRespond::No)};
+        Contact contact;
+        contact.side = other;
+        contact.confidence = 1.0f;
+        life.knowledge.contacts = {contact};
+        life.run(300.0);
+        return life.state.fear;
+    };
+    for (const auto& [own, enemy] : {std::pair{Side::Ours, Side::Theirs}, std::pair{Side::Theirs, Side::Ours}}) {
+        CHECK(fear_near(own, own) < fear_near(own, enemy));
+        CHECK(fear_near(own, std::nullopt) == fear_near(own, enemy));  // непонятно чей не успокаивает
+    }
+    CHECK(fear_near(Side::Theirs, Side::Theirs) == fear_near(Side::Ours, Side::Ours));
+    CHECK_THROWS_AS(part().update({{1, kTicksPerSecond}, {1, 1}, {}, {}, {}, {}, {}}), std::invalid_argument);
 }
 
 // --- Усталость и стресс ---
