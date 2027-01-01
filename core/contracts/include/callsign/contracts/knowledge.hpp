@@ -15,11 +15,12 @@ namespace callsign {
 // Ощущения: единственный путь, которым сведения о мире попадают в голову бойца.
 
 struct SeenFighter {
-    FighterId subject;  // только чтобы узнать того же человека снова
+    // Только чтобы узнать того же человека снова. Пусто: видел лишь вспышку и не знает, кто стрелял.
+    std::optional<FighterId> subject;
     std::optional<Side> side;  // пусто: не понял, свой или чужой
     Vec3 position;             // как показалось
     float position_error_m = 0.0f;
-    Stance stance = Stance::Standing;
+    std::optional<Stance> stance;  // пусто: позу не разглядел
     bool firing = false;
     std::optional<Condition> condition;  // пусто: не понял, в строю он, ранен или убит
 };

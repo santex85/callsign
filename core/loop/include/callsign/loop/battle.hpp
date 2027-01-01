@@ -104,6 +104,7 @@ private:
     std::size_t next_scripted_ = 0;
     std::size_t next_flare_ = 0;
     std::vector<Flare> flares_;  // в отпечаток не входят: их задают сценарий и время
+    std::vector<FighterId> shooters_;  // стреляли на последнем шаге, в отпечаток не входят: есть Body::fired
 
     SpatialIndex nearby_;
     std::vector<Inbox> inboxes_;

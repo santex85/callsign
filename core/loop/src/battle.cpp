@@ -92,7 +92,7 @@ Battle::Battle(BattleSetup setup, Parts parts, const Catalog& catalog, LoopSetti
     record();
 }
 
-WorldView Battle::world() const { return {bodies_, nearby_, setup_.environment, flares_}; }
+WorldView Battle::world() const { return {bodies_, nearby_, setup_.environment, flares_, shooters_}; }
 
 void Battle::step() {
     if (finished_) throw std::logic_error("бой уже закончен");
@@ -274,6 +274,10 @@ void Battle::apply() {
     for (Event& event : flight.events) events_.push_back(std::move(event));
     for (const Event& event : events_) {
         if (event.cause && std::holds_alternative<ShotFired>(event.body)) bodies_.at(event.cause->value).fired = true;
+    }
+    shooters_.clear();
+    for (const Body& body : bodies_) {
+        if (body.fired) shooters_.push_back(body.id);
     }
 }
 

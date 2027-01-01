@@ -98,6 +98,8 @@ struct WorldView {
     const SpatialIndex& nearby;
     Environment environment;
     std::span<const Flare> flares = {};  // горят сейчас
+    // У кого Body::fired, по порядку номеров: вспышку видно далеко, и искать стрелявших среди всех было бы долго.
+    std::span<const FighterId> shooters = {};
 };
 
 struct PerceptionInput {

@@ -1,2 +1,2 @@
-# Чужие заглушки подключать так: callsign_add_tests(state LINK callsign_terrain_stub)
-callsign_add_tests(state)
+# Числа состояния берутся из data/, поэтому нужен загрузчик.
+callsign_add_tests(state LINK callsign_data)

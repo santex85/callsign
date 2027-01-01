@@ -1,6 +1,7 @@
 #pragma once
 
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -40,6 +41,8 @@ struct InjectedEvent {
 struct Arsenal {
     WeaponId rifle, rgd5, f1, mortar;
     std::string missing;  // каких имён нет в каталоге
+    std::optional<FlareTypeId> flare;  // пусто: мины нет, и обстановка с ней не сложится
+    float flare_height_m = 0.0f;
 };
 const Catalog& game_catalog();  // настоящий каталог из data/
 
