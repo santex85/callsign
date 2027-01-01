@@ -21,6 +21,7 @@ struct SeenFighter {
     float position_error_m = 0.0f;
     Stance stance = Stance::Standing;
     bool firing = false;
+    std::optional<Condition> condition;  // пусто: не понял, залёг он, ранен или убит
 };
 
 struct HeardSound {
