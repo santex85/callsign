@@ -1,10 +1,8 @@
 #include <algorithm>
 #include <filesystem>
-#include <random>
 #include <string>
-#include <system_error>
-#include <utility>
 
+#include "../support/temp_folder.hpp"
 #include "callsign/journal/journal.hpp"
 #include "doctest/doctest.h"
 #include "pair.hpp"
@@ -27,22 +25,6 @@ void check_stands_out(Duo duo) {
 }
 
 double weight(const Habits& habits, Argument argument) { return habits.shoot_arguments[static_cast<std::size_t>(argument)]; }
-
-struct TempFolder {
-    TempFolder() {
-        std::random_device random;
-        do {
-            path = std::filesystem::temp_directory_path() / ("callsign_pair_" + std::to_string(random()));
-        } while (!std::filesystem::create_directory(path));
-    }
-    ~TempFolder() {
-        std::error_code ignored;
-        std::filesystem::remove_all(path, ignored);
-    }
-    TempFolder(const TempFolder&) = delete;
-    TempFolder& operator=(const TempFolder&) = delete;
-    std::filesystem::path path;
-};
 
 }  // namespace
 
@@ -83,7 +65,7 @@ TEST_CASE("по доводам видно, почему они разные") {
 }
 
 TEST_CASE("в записи есть весь бой, и каждое решение объяснено") {
-    const TempFolder folder;
+    const support::TempFolder folder;
     const std::filesystem::path file = folder.path / "pair.battle";
     const Duo duo{{"Мастер", "Малёк"}};
     const Outcome recorded = play(duo, 1, file);

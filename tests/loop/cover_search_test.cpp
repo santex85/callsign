@@ -1,6 +1,5 @@
 // Когда бойцы ищут укрытия: прежний список до секунды, срочный поиск сразу, очередь в больших боях.
 #include <algorithm>
-#include <array>
 #include <functional>
 #include <map>
 #include <memory>

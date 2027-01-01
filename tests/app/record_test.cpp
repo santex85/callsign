@@ -1,40 +1,16 @@
 #include <filesystem>
-#include <random>
-#include <string>
-#include <system_error>
 #include <utility>
 
+#include "../support/temp_folder.hpp"
 #include "callsign/app/assemble.hpp"
 #include "callsign/loop/battle.hpp"
 #include "doctest/doctest.h"
 
 using namespace callsign;
 
-namespace {
-
-// Своя папка у каждого запуска. Убирается, даже если проверка упала.
-struct TempFolder {
-    TempFolder() {
-        std::random_device random;
-        do {
-            path = std::filesystem::temp_directory_path() / ("callsign_app_" + std::to_string(random()));
-        } while (!std::filesystem::create_directory(path));
-    }
-    ~TempFolder() {
-        std::error_code ignored;
-        std::filesystem::remove_all(path, ignored);
-    }
-    TempFolder(const TempFolder&) = delete;
-    TempFolder& operator=(const TempFolder&) = delete;
-
-    std::filesystem::path path;
-};
-
-}  // namespace
-
 // Содержимое записи проверяют в tests/journal, здесь только то, что журнал подключён к бою.
 TEST_CASE("бой собранный из частей пишется в названный файл") {
-    const TempFolder folder;
+    const support::TempFolder folder;
     const std::filesystem::path file = folder.path / "battle";
 
     const auto run = [](const std::filesystem::path& record_file) {
