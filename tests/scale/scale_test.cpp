@@ -135,7 +135,7 @@ TEST_CASE("каждый знает своё отделение, и оно сто
             CHECK(f.knowledge.contacts.size() == squad - 1);
             for (const Contact& mate : f.knowledge.contacts) {
                 CHECK(mate.side == f.side);
-                CHECK(length(mate.last_position - f.pose.position) < 200.0f);  // до 200 м держит отделение, не через всю карту
+                CHECK(length(mate.last_position - f.pose.position) < 200.0f);  // ловит отделение, разорванное по краям карты; само число условное
             }
         }
     }
