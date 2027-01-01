@@ -109,6 +109,9 @@ struct PerceptionInput {
     const FighterState& state;
     std::span<const EventBody> own_events;  // что случилось с самим бойцом
     std::span<const Sound> sounds;          // только те, до которых бойцу достаёт слух
+    // Что этот боец уже знает: за кем он следит взглядом. Это его мнение, а не правда о мире,
+    // поэтому увиденным оно само по себе не становится. nullptr: ничего не знает.
+    const Knowledge* known = nullptr;
 };
 
 class Perception {
