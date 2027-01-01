@@ -49,7 +49,7 @@ name = "РГД-5"
 spread_mrad = { value = 50, min = 20, max = 150, provisional = "разброс броска: в источниках не нашли; это около метра на 20 метрах" }
 elevation_deg = { value = 40, min = 25, max = 60, provisional = "под каким углом бросают: в источниках не нашли" }
 fuze_spread_s = { value = 0.5, min = 0.5, max = 0.5, source = "gr", comment = "запал горит 3,2–4,2 с, то есть 3,7 плюс-минус 0,5" }
-casualty_radius_standing_m = { value = 5, min = 3, max = 10, source = "gr_table", comment = "радиус зоны эффективного поражения; какая вероятность за ним стоит, не сказано. Таблица прочитана в распознанном тексте, столбцы сверить по оригиналу" }
+casualty_radius_standing_m = { value = 5, min = 3, max = 10, source = "gr_table", comment = "радиус зоны эффективного поражения; какая вероятность за ним стоит, не сказано. С. 2, столбец РГД-5 там подписан «РГН-5», похоже на опечатку" }
 near_miss_m = { value = 15, min = 10, max = 50, provisional = "на каком расстоянии взрыв гранаты пугает: в источниках не нашли" }
 explosion_audible_m = { value = 1000, min = 300, max = 3000, provisional = "дальность слышимости: в источниках не нашли" }
 
@@ -59,7 +59,7 @@ name = "Ф-1"
 spread_mrad = { value = 50, min = 20, max = 150, provisional = "разброс броска: в источниках не нашли; это около метра на 20 метрах" }
 elevation_deg = { value = 40, min = 25, max = 60, provisional = "под каким углом бросают: в источниках не нашли" }
 fuze_spread_s = { value = 0.5, min = 0.5, max = 0.5, source = "gr", comment = "запал горит 3,2–4,2 с, то есть 3,7 плюс-минус 0,5" }
-casualty_radius_standing_m = { value = 7, min = 5, max = 15, source = "gr_table", comment = "радиус зоны эффективного поражения; какая вероятность за ним стоит, не сказано. Таблица прочитана в распознанном тексте, столбцы сверить по оригиналу" }
+casualty_radius_standing_m = { value = 7, min = 5, max = 15, source = "gr_table", comment = "радиус зоны эффективного поражения; какая вероятность за ним стоит, не сказано. С. 2" }
 near_miss_m = { value = 15, min = 10, max = 50, provisional = "на каком расстоянии взрыв гранаты пугает: в источниках не нашли" }
 explosion_audible_m = { value = 1000, min = 300, max = 3000, provisional = "дальность слышимости: в источниках не нашли" }
 
