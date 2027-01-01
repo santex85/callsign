@@ -171,7 +171,9 @@ TEST_CASE("манекены ходят и стреляют по расписан
 
 TEST_CASE("без оружия в каталоге сценарий не проходит и называет, чего нет") {
     CHECK(find_arsenal({}).missing == "АК-74, РГД-5, Ф-1, 82-мм миномёт");
-    const Report report = run_scenario(bullet_from_nowhere(), {}, stub_parts, 1);
+    Catalog unarmed;
+    unarmed.body = game_catalog().body;  // без размеров тела бой не начнётся
+    const Report report = run_scenario(bullet_from_nowhere(), unarmed, stub_parts, 1);
     CHECK_FALSE(find_rule(report, "оружие сценария есть в каталоге")->holds());
 }
 

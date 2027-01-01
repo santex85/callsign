@@ -1,9 +1,10 @@
-callsign_add_tests(contracts)
+# Размеры тела проверяются на настоящем файле, поэтому нужен загрузчик.
+callsign_add_tests(contracts LINK callsign_data)
 foreach(part IN LISTS CALLSIGN_PARTS)
   add_subdirectory(${part})
 endforeach()
 callsign_add_tests(loop)
 callsign_add_tests(app)
-foreach(folder scenarios pair scale)
+foreach(folder scenarios pair scale maps)
   add_subdirectory(${folder})
 endforeach()

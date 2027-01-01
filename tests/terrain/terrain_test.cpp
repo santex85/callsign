@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "callsign/data/loader.hpp"
 #include "doctest/doctest.h"
 
 using namespace callsign;
@@ -14,6 +15,11 @@ using namespace callsign;
 // Все ожидаемые числа в первых проверках посчитаны вручную, расчёт написан рядом.
 
 namespace {
+
+const BodyShapes& body() {
+    static const BodyShapes shapes = make_data()->load_catalog(CALLSIGN_DATA_DIR).body;
+    return shapes;
+}
 
 MapDesc flat(int tile_cells = 100, int tiles_x = 2, int tiles_y = 1) {
     MapDesc map;
@@ -120,30 +126,30 @@ TEST_CASE("бруствер закрывает ровно то, что ниже 
 
 TEST_CASE("окоп 110 см с бруствером 55 см: стоящий скрыт издалека, вблизи видна макушка") {
     const auto terrain = make_terrain(trench(1.10f, 0.55f));
-    const auto watcher = [&](float away) { return eye_position(pose(*terrain, 41.625f - away, Stance::Standing, true)); };
+    const auto watcher = [&](float away) { return eye_position(body(), pose(*terrain, 41.625f - away, Stance::Standing, true)); };
     const Pose hidden = pose(*terrain, 41.625f, Stance::Standing, false);
     const Pose up = pose(*terrain, 41.625f, Stance::Standing, true);
     // Макушка: -1,10 + 1,63 = 0,53. Глаз врага 1,72. Дальний край бруствера в 0,625 м от бойца.
     // Высота луча над краем 0,53 + 1,19 * 0,625 / D. Она равна 0,55 при D = 37,2 м.
-    CHECK_FALSE(sees(*terrain, watcher(40.0f), top_position(hidden)));
-    CHECK(sees(*terrain, watcher(35.0f), top_position(hidden)));
+    CHECK_FALSE(sees(*terrain, watcher(40.0f), top_position(body(), hidden)));
+    CHECK(sees(*terrain, watcher(35.0f), top_position(body(), hidden)));
     // Глаза: -1,10 + 1,50 = 0,40. Граница: 0,40 + 1,32 * 0,625 / D = 0,55, D = 5,5 м.
-    CHECK_FALSE(sees(*terrain, watcher(6.0f), eye_position(hidden)));
-    CHECK(sees(*terrain, watcher(5.0f), eye_position(hidden)));
+    CHECK_FALSE(sees(*terrain, watcher(6.0f), eye_position(body(), hidden)));
+    CHECK(sees(*terrain, watcher(5.0f), eye_position(body(), hidden)));
     // Поднялся: глаз на 0,62, ствол на 0,58. Видит и стреляет поверх, и его видно.
-    CHECK(sees(*terrain, eye_position(up), watcher(40.0f)));
-    CHECK(flies(*terrain, muzzle_position(up), watcher(40.0f)));
-    CHECK(sees(*terrain, watcher(40.0f), eye_position(up)));
+    CHECK(sees(*terrain, eye_position(body(), up), watcher(40.0f)));
+    CHECK(flies(*terrain, muzzle_position(body(), up), watcher(40.0f)));
+    CHECK(sees(*terrain, watcher(40.0f), eye_position(body(), up)));
     // Вдоль рва бруствер не помогает.
-    CHECK(sees(*terrain, {41.6f, 24.0f, 0.4f}, eye_position(hidden)));
+    CHECK(sees(*terrain, {41.6f, 24.0f, 0.4f}, eye_position(body(), hidden)));
 }
 
 TEST_CASE("недорытый ход 60 см с бруствером 45 см: стоя видно, пригнувшись нет") {
     const auto terrain = make_terrain(trench(0.60f, 0.45f));
-    const Vec3 enemy = eye_position(pose(*terrain, 1.625f, Stance::Standing, true));
+    const Vec3 enemy = eye_position(body(), pose(*terrain, 1.625f, Stance::Standing, true));
     // Стоя: -0,60 + 1,63 = 1,03, выше бруствера. Пригнувшись: 0,38 + 1,34 * 0,625 / 40 = 0,40, ниже 0,45.
-    CHECK(sees(*terrain, enemy, top_position(pose(*terrain, 41.625f, Stance::Standing, false))));
-    CHECK_FALSE(sees(*terrain, enemy, top_position(pose(*terrain, 41.625f, Stance::Crouching, false))));
+    CHECK(sees(*terrain, enemy, top_position(body(), pose(*terrain, 41.625f, Stance::Standing, false))));
+    CHECK_FALSE(sees(*terrain, enemy, top_position(body(), pose(*terrain, 41.625f, Stance::Crouching, false))));
 }
 
 TEST_CASE("лощина прячет того, кто на дне, пока враг не подошёл к краю") {

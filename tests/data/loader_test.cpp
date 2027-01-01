@@ -82,6 +82,29 @@ saved_by = ["parapet", "smoke"]
 can_respond = "yes"
 )";
 
+std::string replaced(std::string text, const std::string& from, const std::string& to) {
+    const auto at = text.find(from);
+    REQUIRE(at != std::string::npos);
+    return text.replace(at, from.size(), to);
+}
+
+std::string shape(const std::string& stance, const std::string& exposed) {
+    return "[[shape]]\nstance = \"" + stance + "\"\nexposed = " + exposed +
+           "\neye_m = 0.5\nmuzzle_m = 0.4\ntop_m = 0.6\nhalf_width_m = 0.2\nhalf_length_m = 0.3\n";  // 8 строк
+}
+
+const std::string body_marks = R"([marks]
+eye_m = { min = 0, max = 2, provisional = "пример" }
+muzzle_m = { min = 0, max = 2, provisional = "пример" }
+top_m = { min = 0, max = 2, provisional = "пример" }
+half_width_m = { min = 0, max = 2, provisional = "пример" }
+half_length_m = { min = 0, max = 2, provisional = "пример" }
+)";  // 6 строк
+
+const std::string body = body_marks + shape("standing", "false") + shape("standing", "true") +
+                         shape("crouching", "false") + shape("crouching", "true") + shape("prone", "false") +
+                         shape("prone", "true");
+
 Catalog small_catalog() {
     Catalog catalog;
     catalog.weapons = {{"Граната", WeaponKind::Grenade, {}}, {"Автомат", WeaponKind::SmallArm, {}}};
@@ -127,12 +150,6 @@ trust_in_commander = 0.75
 fatigue = 0.1
 hours_awake = 20
 )";
-
-std::string replaced(std::string text, const std::string& from, const std::string& to) {
-    const auto at = text.find(from);
-    REQUIRE(at != std::string::npos);
-    return text.replace(at, from.size(), to);
-}
 
 void check_fighter_error(const std::string& text, int line, const std::string& part_of_message) {
     const TempDir dir;
@@ -238,6 +255,7 @@ TEST_CASE("каталог: номера из common, остальные част
     const TempDir dir;
     dir.write("common/weapons.toml", weapons);
     dir.write("common/threats.toml", threats);
+    dir.write("common/body.toml", body);
     dir.write("ballistics/weapons.toml", R"([[weapon]]
 name = "Граната"
 [weapon.numbers]
@@ -301,6 +319,42 @@ TEST_CASE("каталог: ошибки") {
     fs::remove(common);
     check_error(common, 0, "не читается", load);
     check_error(dir.path() / "нет", 0, "не читается", [&] { make_data()->load_catalog(dir.path() / "нет"); });
+}
+
+TEST_CASE("размеры тела: читаются для каждой позы") {
+    const TempDir dir;
+    dir.write("common/weapons.toml", weapons);
+    dir.write("common/threats.toml", threats);
+    dir.write("common/body.toml", replaced(body, "\"prone\"\nexposed = true\neye_m = 0.5", "\"prone\"\nexposed = true\neye_m = 0.55"));
+    const BodyShapes shapes = make_data()->load_catalog(dir.path()).body;
+    CHECK(shapes.at(Stance::Prone, true).eye_m == 0.55f);
+    const BodyShape& other = shapes.at(Stance::Standing, false);
+    CHECK(other.eye_m == 0.5f);
+    CHECK(other.muzzle_m == 0.4f);
+    CHECK(other.top_m == 0.6f);
+    CHECK(other.half_width_m == 0.2f);
+    CHECK(other.half_length_m == 0.3f);
+}
+
+TEST_CASE("размеры тела: ошибки") {
+    const TempDir dir;
+    dir.write("common/weapons.toml", weapons);
+    dir.write("common/threats.toml", threats);
+    const fs::path file = dir.path() / "common" / "body.toml";
+    const auto check = [&](const std::string& text, int line, const std::string& message) {
+        dir.write("common/body.toml", text);
+        check_error(file, line, message, [&] { make_data()->load_catalog(dir.path()); });
+    };
+    check_error(file, 0, "не читается", [&] { make_data()->load_catalog(dir.path()); });
+    check(replaced(body, "top_m = { min = 0, max = 2, provisional = \"пример\" }", ""), 12, "top_m: у числа нет диапазона и пометки");
+    check(replaced(body, "max = 2, provisional = \"пример\"", "max = 2"), 2, "ровно одна пометка");
+    check(body_marks + shape("standing", "true"), 1, "нет размеров для позы standing, exposed = false");
+    check(body + shape("prone", "true"), 55, "уже заданы");
+    check(replaced(body, "muzzle_m = 0.4", "muzzle_m = 0.5"), 7, "muzzle_m < eye_m");
+    check(replaced(body, "top_m = 0.6", "top_m = 0.5"), 7, "eye_m < top_m");
+    check(replaced(body, "half_width_m = 0.2", "half_width_m = 0"), 13, "код принимает только");
+    check(replaced(body, "exposed = false", "exposed = 0"), 9, "true или false");
+    check(replaced(body, "\"crouching\"", "\"sitting\""), 24, "незнакомое слово sitting");
 }
 
 TEST_CASE("бойцы: черты, снаряжение и состояние") {
