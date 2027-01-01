@@ -75,4 +75,7 @@ now="$(fights_of "$after")"
 cmake -S . -B build >&2
 cmake --build build -j "$jobs" --target callsign_fights >&2
 echo "До: $(git rev-parse --short "$before"), после: $(git rev-parse --short "$after"). Бой 8 на 12, $("${CXX:-c++}" --version | head -n 1), $(uname -sm)."
+if [ "$was" = "$now" ]; then
+    echo "Ядро и числа у обеих версий одни и те же. Второй раз бои не играли, взяты одни готовые итоги, поэтому совпадение ниже ничего не проверяет."
+fi
 ./build/tests/fights/callsign_fights compare "$was" "$now" "$count"
