@@ -8,6 +8,7 @@ h1 { font-size: 18px; margin: 0; }
 header label { margin-left: auto; }
 #setting, .soft { color: var(--soft); }
 #note, #broken { margin: 0; padding: 6px 16px; font-weight: 600; background: #ffe9a8; }
+#calc { margin: 0; padding: 0 16px 6px; font-variant-numeric: tabular-nums; }
 #broken { background: #f9c9c4; }
 button, select { font: inherit; color: inherit; background: #fff; border: 1px solid #b9beb4; border-radius: 6px; padding: 4px 10px; cursor: pointer; }
 button:hover { background: #eef0e8; }
@@ -23,9 +24,12 @@ input[type=search] { font: inherit; min-width: 0; flex: 1; padding: 3px 6px; bor
 #roster { flex: 3 1 0; padding: 6px; }
 #side > h2 { font-size: 13px; margin: 0; padding: 6px 10px 2px; color: var(--soft); border-top: 1px solid var(--line); }
 #important { flex: 2 1 0; overflow: auto; list-style: none; margin: 0; padding: 0 6px 6px; position: relative; }
-#important button { display: grid; grid-template-columns: 2.9em 1fr; width: 100%; text-align: left; border: 0; border-left: 4px solid var(--side); border-radius: 4px; padding: 2px 6px; background: none; font-size: 13px; }
+#important button { display: grid; grid-template-columns: 3.3em 1fr; width: 100%; text-align: left; border: 0; border-left: 4px solid var(--side); border-radius: 4px; padding: 2px 6px; background: none; font-size: 13px; }
 #important button:hover { background: #eef0e8; }
 #important .now button { background: #e3e8d8; }
+#important button:disabled { color: inherit; cursor: default; opacity: .55; }
+#again { font-weight: 600; }
+#slow { color: #b00014; }
 #important .later { opacity: .55; }
 #important .own button { color: #8a2b00; font-weight: 600; }
 #roster h2 { font-size: 13px; margin: 8px 6px 2px; color: var(--soft); }
