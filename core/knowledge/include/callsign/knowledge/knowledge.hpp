@@ -6,7 +6,7 @@
 
 namespace callsign {
 
-// Настоящие память и оценка угрозы. Общие числа лежат в data/knowledge/knowledge.toml, числа каждой угрозы
+// Настоящие память и оценка угрозы. Общие числа лежат в data/knowledge/numbers.toml, числа каждой угрозы
 // в data/knowledge/threats.toml. Нет числа это std::out_of_range, плохое число std::invalid_argument.
 //
 // Память. Мира здесь нет: всё, что боец помнит, пришло из ощущений и может быть неверным.

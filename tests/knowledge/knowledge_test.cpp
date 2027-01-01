@@ -34,7 +34,7 @@ const Catalog& catalog() {
     return loaded;
 }
 const ParameterTable& numbers() {
-    static const ParameterTable loaded = make_data()->load_parameters(data_dir / "knowledge/knowledge.toml");
+    static const ParameterTable loaded = make_data()->load_parameters(data_dir / "knowledge/numbers.toml");
     return loaded;
 }
 ThreatTypeId threat_id(const char* name, const Catalog& from = catalog()) {
