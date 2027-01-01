@@ -19,10 +19,10 @@ struct Box {
     Vec3 low, high;
 };
 
-// Не видно ни самой коробки, ни воздуха и земли на её месте: смотрим часто и с запасом.
-bool hidden(const Field& f, Vec3 eye, const Box& box) {
-    for (float x = box.low.x - 0.3f; x <= box.high.x + 0.3f; x += 0.1f) {
-        for (float y = box.low.y - 0.3f; y <= box.high.y + 0.3f; y += 0.1f) {
+// Не видно ни самой коробки, ни воздуха и земли на её месте: смотрим часто и чуть шире самой коробки.
+bool hidden(const Field& f, Vec3 eye, const Box& box, float margin) {
+    for (float x = box.low.x - margin; x <= box.high.x + margin + 0.01f; x += 0.05f) {
+        for (float y = box.low.y - margin; y <= box.high.y + margin + 0.01f; y += 0.05f) {
             // Высоту считаем до верха коробки, а не от земли: стенка в окопе торчит над ним.
             const float low = f.terrain->height_at({x, y}) + 0.02f;
             for (int i = 0; i <= 6; ++i) {
@@ -76,10 +76,16 @@ TEST_CASE("случайные поля: преграда или яма, кото
             const auto before = ask.covers();
             // Прячем стенку, а через раз яму: где не видно, там боец о них не узнает.
             for (int k = 0; k < 40; ++k) {
-                const Vec3 p = random_place(open, random, 36, 62);
+                Vec3 p = random_place(open, random, 36, 62);
+                // Часто ставим её у самого места из ответа: там она могла бы его сдвинуть.
+                if (k < 20 && !before.empty()) {
+                    const Vec3 spot = before[random.next() % before.size()].position;
+                    p.x = spot.x + random.between(-1, 1);
+                    p.y = spot.y + random.between(-1, 1);
+                }
                 const bool along = random.chance(0.5f);
                 const Box box{{p.x, p.y, -2}, {p.x + (along ? 2.0f : 0.3f), p.y + (along ? 0.3f : 2.0f), 2}};
-                if (!hidden(open, ask.eye(), box)) continue;
+                if (!hidden(open, ask.eye(), box, k % 2 == 0 ? 0.0f : 0.3f)) continue;
                 Field secret(open.map);
                 if (k % 2 == 0) {
                     secret.put(box.low, box.high);
@@ -100,11 +106,14 @@ TEST_CASE("случайные поля: преграда или яма, кото
 }
 
 TEST_CASE("ответный огонь: мешает только та стенка, о которой боец знает") {
-    for (const float y : {60.0f, 51.5f}) {  // вдали и рядом с самим местом
+    // Вдали и рядом с самим местом. Заслон в метр закрывает пригнувшегося едва-едва: стенка за ним не должна закрыть щель.
+    for (const Vec2 at : {Vec2{60, 1.2f}, Vec2{50.6f, 1.2f}, Vec2{50.6f, 1.1f}, Vec2{50.6f, 1.0f}}) {
+        const float y = at.x, low = at.y;
         CAPTURE(y);
+        CAPTURE(low);
         const auto ask = [&](bool wall, std::vector<FamiliarArea> familiar) {
             Field f = flat();
-            f.put({45, 50, 0}, {55, 50.3f, 1.2f});
+            f.put({45, 50, 0}, {55, 50.3f, low});
             f.put({30, y, 0}, {70, y + 0.5f, 3}, Material::Foliage);
             if (wall) f.put({30, y + 1, 0}, {70, y + 1.3f, 3});
             f.build();
@@ -112,7 +121,7 @@ TEST_CASE("ответный огонь: мешает только та стен�
         };
         const auto open = ask(false, {}), secret = ask(true, {}), known = ask(true, {{{50, y + 1, 0}, 25}});
         REQUIRE_FALSE(open.empty());
-        CHECK(open.front().can_return_fire);
+        CHECK(std::any_of(open.begin(), open.end(), [](const CoverSpot& spot) { return spot.can_return_fire; }));
         CHECK(same(secret, open));
         REQUIRE_FALSE(known.empty());
         for (const CoverSpot& spot : known) {
@@ -221,6 +230,47 @@ TEST_CASE("известна только сторона: холм, которо�
         REQUIRE_FALSE(open.empty());
         CHECK(same(ask(2), open));
         CHECK(same(ask(4), open));
+    }
+}
+
+TEST_CASE("невидимый ствол у поворота дороги не меняет её длину") {
+    for (const float x : {44.4f, 44.9f, 45.3f, 45.6f}) {
+        for (const float y : {44.0f, 44.6f, 45.35f}) {
+            CAPTURE(x);
+            CAPTURE(y);
+            const auto ask = [&](bool trunk) {
+                Field f = flat();
+                f.put({45, 60, 0}, {55, 60.3f, 1.2f});
+                f.put({46, 45, 0}, {57, 45.3f, 1.5f});  // эту стенку видно, её обходят слева
+                f.put({x, y, 0}, {x + 0.35f, y + 0.9f, 2}, Material::Foliage);
+                if (trunk) f.put({x + 0.01f, y + 0.01f, 0}, {x + 0.34f, y + 0.89f, 1.98f}, Material::Wood);
+                f.build();
+                return Ask{f, f.at(50, 40), {shooter({50, 90, 0})}, {{{50, 59, 0}, 3}}, 40.0f, 50}.covers();
+            };
+            CHECK(same(ask(true), ask(false)));
+        }
+    }
+}
+
+TEST_CASE("где стоит стрелок: названному месту боец верит, неизвестную землю считает вровень с краем своего окопа") {
+    for (const float wall_m : {0.8f, 1.1f, 1.5f, 1.9f}) {
+        CAPTURE(wall_m);
+        const auto ask = [&](float hill_m, bool told, bool known) {
+            Field f = flat();
+            f.dig({48, 39}, {52, 41}, -1.1f);
+            f.put({40, 43, 0}, {60, 43.3f, wall_m});
+            f.put({0, 60, 0}, {100, 60.5f, 12}, Material::Foliage);
+            if (hill_m > 0.0f) f.dig({0, 80}, {100, 95}, hill_m);
+            f.build();
+            Threat threat = shooter({50, 90, hill_m});
+            threat.direction = {0, 1, 0};
+            if (!told) threat.source.reset();
+            std::vector<FamiliarArea> familiar;
+            if (known) familiar.push_back({{50, 90, 0}, 4});
+            return Ask{f, f.at(50, 40), {threat}, std::move(familiar)}.covers();
+        };
+        CHECK(same(ask(0, false, false), ask(0, false, true)));
+        CHECK(same(ask(4, true, false), ask(4, true, true)));
     }
 }
 

@@ -118,8 +118,14 @@ CoverFinder::CoverFinder(const MapDesc& map, const Terrain& terrain, const Groun
             const CellId cell = ground.id(x, y);
             // Перекрытие всегда выше пола, поэтому под крышей эта прикидка тоже не промахнётся.
             if (highest_near(x, y) - ground.height(cell) < lowest) continue;
-            const auto measured = measure(cell, ground.stand(cell));
+            auto measured = measure(cell, ground.stand(cell));
             if (!measured) continue;
+            if (const Vec2 middle = ground.center(cell); measured->center != middle) {
+                if (const auto other = measure(cell, middle)) {
+                    measured->middle = static_cast<std::int32_t>(middles_.size());
+                    middles_.push_back(*other);
+                }
+            }
             place_at_[static_cast<std::size_t>(y / stride_ * lattice_columns_ + x / stride_)] = static_cast<std::int32_t>(places_.size());
             places_.push_back(*measured);
         }
@@ -344,9 +350,9 @@ bool CoverFinder::shielded(Vec3 point, Vec3 source, RayKind ray, Shields shields
     return !terrain_.visibility({point, point + way * (far / range), ray}).visible;
 }
 
-// Закрыто ли всё тело от всех направленных угроз. Тело повёрнуто к угрозе, лежащий вытянут вдоль взгляда.
-bool CoverFinder::hidden(Vec3 p, const BodyShape& shape, std::span<const Danger> dangers, RayKind ray, Shields shields) const {
-    int guess = 0;
+// Закрыта ли каждая точка тела от всех направленных угроз. Тело повёрнуто к угрозе, лежащий вытянут вдоль взгляда.
+template <class Closed>
+bool CoverFinder::every_point(Vec3 p, const BodyShape& shape, std::span<const Danger> dangers, Shields shields, Closed&& closed) {
     for (const float height : {1.0f, 0.5f, 0.05f}) {  // сначала макушка: её видно чаще
         for (const Danger& danger : dangers) {
             if (!danger.directed()) continue;
@@ -360,8 +366,7 @@ bool CoverFinder::hidden(Vec3 p, const BodyShape& shape, std::span<const Danger>
                 for (float along = -1.0f; along <= 1.0f; along += step) {
                     for (const float across : std::span(across_body).first(shields == Shields::Ground ? 5 : 9)) {
                         const float u = along * shape.half_length_m, v = across * shape.half_width_m;
-                        const Vec3 point{p.x + ahead.x * u - ahead.y * v, p.y + ahead.y * u + ahead.x * v, p.z + shape.top_m * height};
-                        if (!shielded(point, source, ray, shields, guess)) return false;
+                        if (!closed({p.x + ahead.x * u - ahead.y * v, p.y + ahead.y * u + ahead.x * v, p.z + shape.top_m * height}, source)) return false;
                     }
                 }
             }
@@ -370,6 +375,12 @@ bool CoverFinder::hidden(Vec3 p, const BodyShape& shape, std::span<const Danger>
         if (shields == Shields::Ground) return true;
     }
     return true;
+}
+
+// Закрыто ли тело на самом деле.
+bool CoverFinder::hidden(Vec3 p, const BodyShape& shape, std::span<const Danger> dangers, RayKind ray, Shields shields) const {
+    int guess = 0;
+    return every_point(p, shape, dangers, shields, [&](Vec3 point, Vec3 source) { return shielded(point, source, ray, shields, guess); });
 }
 
 // Лучшая поза в этом месте. Пусто: место ни от чего не спасает.
@@ -391,10 +402,7 @@ std::optional<CoverFinder::Shelter> CoverFinder::shelter_at(Vec3 p, float pit_m,
             const bool directed = any(group, [](const Danger& d) { return d.directed(); });
             const bool conceals = any(group, [](const Danger& d) { return d.by_concealment; });
             const bool sky = any(group, [](const Danger& d) { return d.above && d.by_concealment; });
-            // Сначала быстрая проверка, закрыт ли он на самом деле, потом знает ли он, чем закрыт.
-            const auto covered = [&](RayKind ray, Shields by) {
-                return hidden(p, shape, group, ray, by) && knows_shield(p, shape, group, ray, by, aware);
-            };
+            const auto covered = [&](RayKind ray, Shields by) { return knows_shield(p, shape, group, ray, by, aware); };
             const bool parapet = directed && low_enough && (promise.shielded & only(g)) != 0 && covered(RayKind::Bullet, shields);
             // Листва в walls_near не входит, поэтому взгляд проверяем настоящим лучом.
             const Shields seen_through = shields == Shields::Ground ? Shields::Near : shields;
@@ -445,13 +453,13 @@ bool CoverFinder::may_return_fire(const Place& place, Stance highest, std::span<
                        [&](Stance stance) { return stance >= highest && can_return_fire(p, stance, dangers, aware); });
 }
 
-// Закрывает ли тело то, о чём боец знает. Преграду, которой он не видит, пропускаем, будто её нет, и ищем за ней дальше:
+// Закрыто ли тело тем, о чём боец знает. Преграду, которой он не видит, пропускаем, будто её нет, и ищем за ней дальше:
 // иначе он узнал бы о ней из ответа.
 bool CoverFinder::knows_shield(Vec3 p, const BodyShape& shape, std::span<const Danger> dangers, RayKind ray, Shields shields,
                                Awareness& aware) const {
     const bool at_home = aware.familiar(ground(p));
     // В знакомом месте знакомо и то, что рядом с ним.
-    if (at_home && shields != Shields::Any) return true;
+    if (at_home && shields != Shields::Any) return hidden(p, shape, dangers, ray, shields);
     const auto closed = [&](Vec3 point, Vec3 source) {
         const Vec3 way = source - point;
         const float range = length(way);
@@ -460,31 +468,14 @@ bool CoverFinder::knows_shield(Vec3 p, const BodyShape& shape, std::span<const D
         // Чаще всего тело закрывает земля рядом, и луч не нужен.
         const float step_m = 0.5f * static_cast<float>(ground_.cell_m());
         int step = 0;
-        if (shielded_by_ground(point, source, step) &&
-            aware.knows_ground(ground_.cell_at(ground(point + way * (static_cast<float>(step) * step_m / range))))) {
+        const bool by_ground = shielded_by_ground(point, source, step);
+        if (!by_ground && shields == Shields::Ground) return false;
+        if (by_ground && aware.knows_ground(ground_.cell_at(ground(point + way * (static_cast<float>(step) * step_m / range))))) {
             return true;
         }
         return aware.closed(point, point + way * (reach / range), ray, at_home);
     };
-    const auto long_body = shape.half_length_m > 2.0f * shape.half_width_m;
-    for (const Danger& danger : dangers) {
-        if (!danger.directed()) continue;
-        for (const Vec3& source : danger.from) {
-            const float x = source.x - p.x, y = source.y - p.y, range = std::sqrt(x * x + y * y);
-            const Vec2 ahead = range > touch_m ? Vec2{x / range, y / range} : Vec2{1.0f, 0.0f};
-            for (const float height : {1.0f, 0.5f, 0.05f}) {
-                for (const float along : {0.0f, -1.0f, 1.0f}) {
-                    if (!long_body && along != 0.0f) continue;
-                    for (const float across : {0.0f, -1.0f, 1.0f}) {
-                        const float u = along * shape.half_length_m, v = across * shape.half_width_m;
-                        if (!closed({p.x + ahead.x * u - ahead.y * v, p.y + ahead.y * u + ahead.x * v, p.z + shape.top_m * height}, source)) return false;
-                    }
-                }
-                if (shields == Shields::Ground) break;  // ниже на той же прямой та же земля
-            }
-        }
-    }
-    return true;
+    return every_point(p, shape, dangers, shields, closed);
 }
 
 // Знает ли боец про это место. Иначе о нём нельзя даже упоминать.
@@ -580,18 +571,27 @@ std::vector<CoverSpot> CoverFinder::find(const CoverQuery& query) const {
         const auto old = static_cast<std::ptrdiff_t>(candidates.size());
         for_each_place(from, gathered_m, [&](std::size_t index) {
             const Place* place = &places_[index];
+            // Сначала прикидка: она дешевле, чем узнавать, где боец встал бы. Смотрим и на место, и на середину клетки.
+            Promise hope = promise(*place, dangers, Width::Guess);
+            if (hope.saves == 0 && (place->middle < 0 || promise(middles_[static_cast<std::size_t>(place->middle)], dangers, Width::Guess).saves == 0)) return;
             const Vec2 center = aware.stand(place->cell);
             const double away = distance(from, center);
             if (away <= inner || away > gathered_m) return;
             if (ground_.tight(place->cell)) {
                 if (!ground_.climb_along(center, center, GroundMap::Start::Clear, &aware)) return;
                 if (center != place->center) {
-                    const auto measured = measure(place->cell, center);
-                    if (!measured) return;
-                    place = &believed.emplace_back(*measured);
+                    if (center == ground_.center(place->cell)) {
+                        if (place->middle < 0) return;
+                        place = &middles_[static_cast<std::size_t>(place->middle)];
+                    } else {
+                        const auto measured = measure(place->cell, center);
+                        if (!measured) return;
+                        place = &believed.emplace_back(*measured);
+                    }
+                    hope = promise(*place, dangers, Width::Guess);
                 }
             }
-            if (const Promise hope = promise(*place, dangers, Width::Guess); hope.saves > 0) candidates.push_back({away, index, place, hope});
+            if (hope.saves > 0) candidates.push_back({away, index, place, hope});
         });
         std::sort(candidates.begin() + old, candidates.end(), [](const Candidate& a, const Candidate& b) {
             return std::tuple(a.away, a.place->cell) < std::tuple(b.away, b.place->cell);

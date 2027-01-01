@@ -38,6 +38,7 @@ private:
     struct Place {
         CellId cell = no_cell;
         Vec2 center;  // где в клетке стоять
+        std::int32_t middle = -1;  // если стоят не в середине: то же место в середине, номер в middles_
         bool roof = false;
         bool walls_near = false;            // рядом есть препятствие, одной земли для проверки мало
         float pit_m = 0.0f;                // на какой высоте над дном земля ещё закрывает почти со всех сторон
@@ -114,6 +115,8 @@ private:
     std::optional<Shelter> shelter_at(Vec3 p, float pit_m, bool roof, const Dangers& dangers, Shields shields, const Promise& promise,
                                       Awareness& aware) const;
     bool knows_shield(Vec3 p, const BodyShape& shape, std::span<const Danger> dangers, RayKind ray, Shields shields, Awareness& aware) const;
+    template <class Closed>
+    static bool every_point(Vec3 p, const BodyShape& shape, std::span<const Danger> dangers, Shields shields, Closed&& closed);
     bool hidden(Vec3 p, const BodyShape& shape, std::span<const Danger> dangers, RayKind ray, Shields shields) const;
     bool hits_near_ground(Vec3 point, Vec3 step, int steps, int& guess) const;
     float near_reach(float range_m) const { return std::min(numbers_.shield_reach_m, range_m - numbers_.shield_reach_m); }
@@ -137,6 +140,7 @@ private:
     CellId lattice_columns_ = 0;
     std::vector<std::int32_t> place_at_;  // номер места или -1
     std::vector<Place> places_;
+    std::vector<Place> middles_;
     std::vector<Obstacle> obstacles_;
     std::vector<const Obstacle*> solids_;  // они же без листвы, порядок как у GroundMap
     std::vector<std::uint8_t> near_walls_;
