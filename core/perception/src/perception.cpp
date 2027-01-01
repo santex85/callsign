@@ -24,7 +24,7 @@ struct Numbers {
     float notice_10m_s, notice_100m_s, notice_200m_s, notice_300m_s, sight_limit_m, still_factor, still_factor_night, moving_mps;
     float sharp_half_angle, blind_half_angle;
     float track_memory_s, track_interval_s, track_half_angle;
-    std::size_t track_count;
+    std::size_t track_count, flash_count;
     float side_known_m, condition_known_m, range_error, side_error;
     float day_lux, light_power, full_sight_lux, starlight_lux, starlight_sight_m;
     float flash_noticed_day, flash_noticed_night, flash_foliage, flash_sight_m, flash_range_error;
@@ -48,6 +48,7 @@ struct Numbers {
         track_memory_s = get("track_memory_s");
         track_interval_s = get("track_interval_s");
         track_half_angle = angle("track_half_angle_deg");
+        flash_count = static_cast<std::size_t>(std::max(get("flash_count"), 0.0f));
         track_count = static_cast<std::size_t>(std::max(get("track_count"), 0.0f));
         side_known_m = get("side_known_m");
         condition_known_m = get("condition_known_m");
@@ -351,7 +352,7 @@ private:
     }
 
     Vec3 misjudged(const Target& target, float range_error, Random& random) const {
-        const float along = 1.0f + error(random) * range_error;
+        const float along = std::pow(1.0f + range_error, error(random));
         const float across = error(random) * n_.side_error;
         return target.body.pose.position +
                Vec3{target.way.x * (along - 1.0f) - target.way.y * across, target.way.y * (along - 1.0f) + target.way.x * across, 0.0f};
@@ -374,7 +375,7 @@ private:
             return std::any_of(followed.begin(), followed.end(), [&](const Followed& each) { return each.subject == id; });
         };
 
-        in.world.nearby.for_each_near(ground(in.self.pose.position), std::max(sight_m, n_.flash_sight_m), [&](FighterId id) {
+        const auto look_at = [&](FighterId id) {
             const Body& body = in.world.bodies[id.value];
             if (id == in.self.id) return;
             const float draw = random.unit();
@@ -408,12 +409,13 @@ private:
             if (!seen && !flash) return;
 
             SeenFighter report;
-            report.subject = id;
             report.firing = flash;
             const float range_error = seen ? n_.range_error : n_.flash_range_error;
             report.position = misjudged(target, range_error, random);
-            report.position_error_m = distance * std::hypot(range_error, n_.side_error);
+            // От показавшегося места: настоящего расстояния боец не знает.
+            report.position_error_m = length(report.position - eye) * std::hypot(range_error, n_.side_error);
             if (seen) {
+                report.subject = id;
                 report.stance = body.pose.stance;
                 if (apparent <= n_.side_known_m) report.side = body.side;
             }
@@ -421,7 +423,23 @@ private:
             const bool lies_still = body.pose.stance == Stance::Prone && length(body.velocity) < 0.01f;
             if (flash || (seen && (!lies_still || apparent <= n_.condition_known_m))) report.condition = body.condition;
             result.push_back(report);
-        });
+        };
+        // Людей ищем там, где их можно увидеть, а дальше смотрим только на стрелявших. Иначе каждый перебирал бы всех.
+        const Vec2 here = ground(in.self.pose.position);
+        in.world.nearby.for_each_near(here, sight_m, look_at);
+        // Вспышек в большом бою больше, чем можно разглядеть за шаг. Начинаем со случайной, чтобы ни одну не обделить.
+        const auto shooters = in.world.shooters;
+        if (shooters.empty()) return;
+        const std::size_t start = random.next() % shooters.size();
+        std::size_t looked = 0;
+        for (std::size_t i = 0; i < shooters.size() && looked < n_.flash_count; ++i) {
+            const FighterId id = shooters[(start + i) % shooters.size()];
+            const Vec3 place = in.world.bodies[id.value].pose.position;
+            const float dx = place.x - here.x, dy = place.y - here.y, square = dx * dx + dy * dy;
+            if (square <= sight_m * sight_m || square > n_.flash_sight_m * n_.flash_sight_m) continue;
+            ++looked;
+            look_at(id);
+        }
     }
 
     const Terrain& terrain_;

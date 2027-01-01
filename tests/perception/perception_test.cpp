@@ -2,6 +2,7 @@
 
 #include "callsign/perception/perception.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <filesystem>
@@ -93,9 +94,13 @@ struct Stage {
         const auto senses = make_perception(*land, catalog().body, numbers());
         SpatialIndex nearby;
         nearby.rebuild(bodies, 10.0f);
+        std::vector<FighterId> shooters;
+        for (const Body& body : bodies) {
+            if (body.fired) shooters.push_back(body.id);
+        }
         for (Tick tick = 1; tick <= ticks; ++tick) {
             visit(tick, senses->observe({{tick, 20}, RandomSource(seed, tick).stream(RandomUse::Perception, FighterId{0}),
-                                         {bodies, nearby, environment, flares}, bodies[0], character, state, own_events, sounds, &known}));
+                                         {bodies, nearby, environment, flares, shooters}, bodies[0], character, state, own_events, sounds, &known}));
         }
     }
     template <class Kind>
@@ -289,22 +294,60 @@ TEST_CASE("вспышка: ночью сквозь листву видно от�
     CHECK(glow.size() > 400);
     for (const SeenFighter& each : glow) {
         CHECK(each.firing);
+        CHECK_FALSE(each.subject.has_value());
         CHECK_FALSE(each.side.has_value());
-        CHECK(each.stance == Stance::Standing);
-        CHECK(each.position_error_m > 10.0f);
+        CHECK_FALSE(each.stance.has_value());
+        CHECK(each.position_error_m > 9.0f);  // до стрелка 60 м
     }
     CHECK(flashes(Material::Foliage, 1.0f).empty());
     CHECK(flashes(Material::Wood, night).empty());
 }
 
-TEST_CASE("по вспышке поза не выдаётся") {
+TEST_CASE("по одной вспышке не узнать даже того, кого боец помнит") {
     Stage stage;
     stage.environment.light = night;
-    Body& enemy = stage.add({50, 80, 0}, Side::Theirs, Stance::Prone);
-    enemy.fired = true;
+    stage.add({50, 80, 0}, Side::Theirs, Stance::Prone).fired = true;
+    stage.remembers({1}, {50, 80, 0});
+    stage.known.contacts[0].side = Side::Theirs;
     const auto seen = stage.all<SeenFighter>(200);
     REQUIRE_FALSE(seen.empty());
-    for (const SeenFighter& each : seen) CHECK(each.stance == Stance::Standing);
+    for (const SeenFighter& each : seen) {
+        CHECK_FALSE(each.subject.has_value());
+        CHECK_FALSE(each.side.has_value());
+        CHECK_FALSE(each.stance.has_value());
+    }
+}
+
+TEST_CASE("вспышку видно и далеко за тем местом, где виден человек") {
+    Stage stage;
+    stage.map = make_flat_map(100.0f, 1200.0f);
+    stage.environment.light = night;
+    stage.add({50, 700, 0}).fired = true;
+    CHECK_FALSE(stage.all<SeenFighter>(200).empty());
+    stage.bodies[1].fired = false;
+    CHECK(stage.all<SeenFighter>(200).empty());
+    stage.bodies[1].fired = true;
+    stage.bodies[1].pose.position.y = 1100;  // дальше flash_sight_m
+    CHECK(stage.all<SeenFighter>(200).empty());
+}
+
+TEST_CASE("дальних вспышек за шаг замечают немного, но каждую иногда") {
+    Stage stage;
+    stage.environment.light = night;
+    for (int i = 0; i < 40; ++i) stage.add({30.0f + static_cast<float>(i), 90, 0}).fired = true;
+    std::vector<int> by_place(4);
+    stage.play(500, [&](Tick, const std::vector<Percept>& percepts) {
+        CHECK(percepts.size() <= 8);
+        for (const Percept& p : percepts) {
+            // Вдоль линии на глаз ошибаются мало, поэтому видно, из какой четверти вспышка.
+            const auto* seen = std::get_if<SeenFighter>(&p);
+            REQUIRE(seen);
+            const Vec3 way = seen->position - stage.bodies[0].pose.position;
+            const float x = 50.0f + way.x / way.y * 80.0f;
+            ++by_place[static_cast<std::size_t>(std::clamp((x - 30.0f) / 10.0f, 0.0f, 3.0f))];
+        }
+    });
+    for (const int count : by_place) CHECK(count > 500);
 }
 
 TEST_CASE("вспышку ночью замечают чаще, чем днём") {
@@ -326,8 +369,8 @@ TEST_CASE("издалека не понять, свой ли это") {
     stage.add({55, 290, 0});
     int near = 0, far = 0;
     for (const SeenFighter& each : stage.all<SeenFighter>(4000)) {
-        (each.subject.value == 1 ? near : far)++;
-        CHECK(each.side.has_value() == (each.subject.value == 1));
+        (each.subject == FighterId{1} ? near : far)++;
+        CHECK(each.side.has_value() == (each.subject == FighterId{1}));
     }
     CHECK(near > 0);
     CHECK(far > 0);
@@ -354,16 +397,20 @@ TEST_CASE("раненый и убитый издалека не отличают
 TEST_CASE("место на глаз неточно, и ошибка названа честно") {
     Stage stage;
     const Vec3 truth = stage.add({50, 70, 0}).pose.position;
-    double squares = 0.0;
+    const Vec3 eye = eye_position(catalog().body, stage.bodies[0].pose);
+    double squares = 0.0, named = 0.0;
     const auto seen = stage.all<SeenFighter>(20000);
     REQUIRE(seen.size() > 100);
     for (const SeenFighter& each : seen) {
         const float off = length(each.position - truth);
         CHECK(off > 0.0f);
-        CHECK(off <= worst * each.position_error_m);
+        CHECK(off <= 3.0f * each.position_error_m);
+        // По ошибке нельзя вычислить настоящее расстояние: она считается от показавшегося.
+        CHECK(each.position_error_m / seen[0].position_error_m == doctest::Approx(length(each.position - eye) / length(seen[0].position - eye)));
+        named += each.position_error_m;
         squares += off * off;
     }
-    CHECK(std::sqrt(squares / static_cast<double>(seen.size())) == doctest::Approx(seen[0].position_error_m).epsilon(0.15));
+    CHECK(std::sqrt(squares / static_cast<double>(seen.size())) == doctest::Approx(named / static_cast<double>(seen.size())).epsilon(0.15));
 }
 
 TEST_CASE("за кем следит, того видит почти непрерывно") {
@@ -395,7 +442,7 @@ TEST_CASE("следить сразу за всеми нельзя, чужие в
     std::vector<int> seen(friends + 2);
     for (std::uint64_t seed = 1; seed <= 100; ++seed) {
         stage.seed = seed;
-        for (const SeenFighter& each : stage.all<SeenFighter>(40)) ++seen[each.subject.value];
+        for (const SeenFighter& each : stage.all<SeenFighter>(40)) ++seen[each.subject.value().value];
     }
     // За две секунды того, за кем следят, видно раз шесть, остальных реже раза.
     CHECK(seen[friends + 1] > 300);
