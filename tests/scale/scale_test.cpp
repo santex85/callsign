@@ -18,7 +18,7 @@ Catalog catalog() { return make_data_loader()->load_catalog(CALLSIGN_DATA_DIR); 
 // Времени здесь не проверяем: оно зависит от компьютера и от соседних проверок.
 RunResult run(const BigBattle& wanted, unsigned threads, bool timers = true) {
     const Catalog all = catalog();
-    return run_battle(make_big_battle(wanted, all, CALLSIGN_DATA_DIR), all, CALLSIGN_DATA_DIR, wanted.seconds, {threads, {}, timers});
+    return run_battle(make_big_battle(wanted, all, CALLSIGN_DATA_DIR), all, CALLSIGN_DATA_DIR, wanted.seconds, {.threads = threads, .part_timers = timers});
 }
 
 }  // namespace
@@ -44,8 +44,8 @@ TEST_CASE("секундомер не меняет бой") {
 TEST_CASE("залп задевает почти всех в один шаг, и все остаются в строю") {
     for (const Ground kind : {Ground::Open, Ground::Copies}) {
         const Catalog all = catalog();
-        const BattleSetup setup = make_big_battle({.per_side = 20, .ground = kind, .fire = Fire::Volley, .seconds = 2.5}, all, CALLSIGN_DATA_DIR);
-        Battle battle(setup, without_losses(assemble_parts({setup.map, all, CALLSIGN_DATA_DIR, {}})), all, {});
+        const BattleSetup setup = make_big_battle({.per_side = 20, .ground = kind, .shots_per_minute = 0}, all, CALLSIGN_DATA_DIR);
+        Battle battle(setup, without_losses(with_volleys(assemble_parts({setup.map, all, CALLSIGN_DATA_DIR, {}}), setup.fighters.front().loadout.weapon)), all, {});
         std::size_t most = 0;
         for (int i = 0; i < 45; ++i) {
             battle.step();
@@ -100,7 +100,7 @@ TEST_CASE("все стоят на земле, порознь, не в дерев
 }
 
 TEST_CASE("стрельба по расписанию: сколько попросили, столько и выстрелов") {
-    const BattleSetup quiet = make_big_battle({.per_side = 5, .fire = Fire::None}, catalog(), CALLSIGN_DATA_DIR);
+    const BattleSetup quiet = make_big_battle({.per_side = 5, .shots_per_minute = 0}, catalog(), CALLSIGN_DATA_DIR);
     CHECK(quiet.scripted_launches.empty());
     const BattleSetup loud = make_big_battle({.per_side = 5, .shots_per_minute = 30, .seconds = 60.0}, catalog(), CALLSIGN_DATA_DIR);
     CHECK(loud.scripted_launches.size() == 10 * 30);

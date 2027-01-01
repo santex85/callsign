@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -15,6 +16,7 @@ struct RunOptions {
     unsigned threads = 1;
     std::filesystem::path record_file;  // пусто: не писать. Запись и замер скорости делать разными прогонами
     bool part_timers = true;
+    bool volleys = false;  // см. with_volleys
     bool losses = false;  // false: попадания никого не выводят из строя, см. without_losses
 };
 
@@ -24,7 +26,7 @@ struct RunResult {
     double first_ms = 0.0;
     std::array<double, timed_count> part_first_ms{};
     double mean_ms = 0.0;  // на шаг
-    double p99_ms = 0.0;   // 99 шагов из 100 не дольше
+    std::optional<double> p99_ms;  // 99 шагов из 100 не дольше. Пусто: шагов меньше, чем в 10 секундах боя, это был бы просто самый долгий
     double worst_ms = 0.0;
     std::int64_t worst_tick = 0;
     std::array<double, timed_count> part_mean_ms{};

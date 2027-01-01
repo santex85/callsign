@@ -28,8 +28,9 @@ constexpr const char* usage =
     "  --map open|copies ровное поле или повторённая карта прототипа, по умолчанию open\n"
     "  --light day|night по умолчанию day\n"
     "  --fire steady|volley|none\n"
-    "                    steady: все постреливают, пули идут рядом; volley: раз в две секунды пуля рядом с каждым\n"
-    "                    в один шаг, все сразу ищут укрытие; none: стреляют, только если решили сами\n"
+    "                    steady: все постреливают по расписанию, пули идут рядом; volley: раз в две секунды пуля\n"
+    "                    рядом с каждым в один шаг, все сразу ищут укрытие; none: стреляют, только если решили сами.\n"
+    "                    По умолчанию steady, а с --losses yes none\n"
     "  --shots N         для steady: выстрелов в минуту на бойца, по умолчанию 30\n"
     "  --losses no|yes   no: попадания никого не выводят из строя, чтобы до конца думали все; по умолчанию no\n"
     "  --seconds N       секунд боя, по умолчанию 10\n"
@@ -42,6 +43,7 @@ struct Options {
     BigBattle battle;
     std::vector<unsigned> threads{1, 4, 8, 15};
     bool record = true;
+    bool volleys = false;
     bool losses = false;
     std::filesystem::path keep;
     std::filesystem::path data_dir = "data";
@@ -64,6 +66,7 @@ bool first_of(std::string_view name, std::string_view text, std::string_view fir
 
 Options read_options(int argc, char** argv) {
     Options o;
+    std::string_view fire;
     for (int i = 1; i < argc; i += 2) {
         const std::string_view name = argv[i];
         if (i + 1 >= argc) throw std::invalid_argument("нет значения у " + std::string(name));
@@ -71,10 +74,8 @@ Options read_options(int argc, char** argv) {
         if (name == "--side") o.battle.per_side = number(name, value);
         else if (name == "--map") o.battle.ground = first_of(name, value, "open", "copies") ? Ground::Open : Ground::Copies;
         else if (name == "--light") o.battle.night = !first_of(name, value, "day", "night");
-        else if (name == "--fire") {
-            if (value == "volley") o.battle.fire = Fire::Volley;
-            else o.battle.fire = first_of(name, value, "steady", "none") ? Fire::Steady : Fire::None;
-        } else if (name == "--losses") o.losses = !first_of(name, value, "no", "yes");
+        else if (name == "--fire") fire = value;
+        else if (name == "--losses") o.losses = !first_of(name, value, "no", "yes");
         else if (name == "--shots") o.battle.shots_per_minute = number(name, value);
         else if (name == "--seconds") o.battle.seconds = number(name, value);
         else if (name == "--threads") {
@@ -86,6 +87,11 @@ Options read_options(int argc, char** argv) {
         else if (name == "--data") o.data_dir = argv[i + 1];
         else throw std::invalid_argument("неизвестный ключ " + std::string(name));
     }
+    if (fire.empty()) fire = o.losses ? "none" : "steady";
+    if (fire != "steady" && fire != "volley" && fire != "none") throw std::invalid_argument("плохое значение --fire: " + std::string(fire));
+    if (fire == "steady" && o.losses) throw std::invalid_argument("steady с потерями нельзя: по расписанию стреляли бы и выбывшие");
+    if (fire != "steady") o.battle.shots_per_minute = 0;
+    o.volleys = fire == "volley";
     if (o.battle.seconds < 1.0) throw std::invalid_argument("бой должен длиться хотя бы секунду");
     if (o.threads.empty()) throw std::invalid_argument("не задано ни одного числа потоков");
     return o;
@@ -109,11 +115,15 @@ struct TempRecord {
     std::filesystem::path path;
 };
 
+std::string one_digit(double ms) {
+    std::ostringstream text;
+    text << std::fixed << std::setprecision(1) << ms;
+    return text.str();
+}
+
 std::string cover_cell(const RunResult& r) {
     if (r.most_cover_searches == 0) return "не искали";
-    std::ostringstream text;
-    text << std::fixed << std::setprecision(1) << r.most_cover_searches << ", такой шаг до " << r.most_cover_step_ms;
-    return text.str();
+    return std::to_string(r.most_cover_searches) + ", такой шаг до " + one_digit(r.most_cover_step_ms);
 }
 
 int run(const Options& o) {
@@ -122,18 +132,18 @@ int run(const Options& o) {
     const double seconds = o.battle.seconds;
 
     std::vector<RunResult> runs;
-    for (const unsigned threads : o.threads) runs.push_back(run_battle(setup, catalog, o.data_dir, seconds, {threads, {}, true, o.losses}));
+    for (const unsigned threads : o.threads) runs.push_back(run_battle(setup, catalog, o.data_dir, seconds, {threads, {}, true, o.volleys, o.losses}));
     const double memory_mb = peak_memory_mb();  // до прогона с записью: он занимает больше
     const RunResult& base = runs.front();
 
     std::cout << std::fixed << std::setprecision(1) << "\n### " << o.battle.per_side << " на " << o.battle.per_side << ", "
               << (o.battle.night ? "ночь" : "день") << ", "
               << (o.battle.ground == Ground::Open ? "ровное поле" : "повторённая карта прототипа") << " "
-              << static_cast<int>(setup.map.width_m()) << "×" << static_cast<int>(setup.map.depth_m()) << " м\n\n"
+              << static_cast<int>(setup.map.width_m()) << "×" << static_cast<int>(setup.map.depth_m()) << " м (проверочный бой, не место игры)\n\n"
               << "- Компьютер: " << processor_name() << ", потоков у процессора " << processor_threads() << ".\n"
               << "- Секунд боя: " << static_cast<int>(seconds) << ". Огонь: "
-              << (o.battle.fire == Fire::Volley ? "пуля рядом с каждым в один шаг, раз в две секунды"
-                  : o.battle.fire == Fire::None ? "только по решению бойцов"
+              << (o.volleys ? "пуля рядом с каждым в один шаг, раз в две секунды"
+                  : o.battle.shots_per_minute == 0 ? "только по решению бойцов"
                                                 : "по расписанию, выстрелов в минуту на бойца " + std::to_string(o.battle.shots_per_minute))
               << ". Потери: " << (o.losses ? "есть" : "выключены, думают все") << ".\n- Заглушки: ";
     if (base.stubs.empty()) std::cout << "нет";
@@ -151,7 +161,7 @@ int run(const Options& o) {
         const std::size_t differs = first_difference(base, r);
         same = same && differs == 0;
         std::cout << "| " << o.threads[i] << (o.threads[i] > processor_threads() ? " (больше, чем у процессора)" : "") << " | "
-                  << r.first_ms << " | " << r.mean_ms << " | " << r.p99_ms << " | " << r.worst_ms << " (шаг " << r.worst_tick << ") | " << r.mean_active
+                  << r.first_ms << " | " << r.mean_ms << " | " << (r.p99_ms ? one_digit(*r.p99_ms) : "мало шагов") << " | " << r.worst_ms << " (шаг " << r.worst_tick << ") | " << r.mean_active
                   << " и " << r.active_at_end << " из " << setup.fighters.size() << " | " << cover_cell(r) << " | "
                   << (i == 0 ? "с ним сравниваем" : differs == 0 ? "да" : "НЕТ, разошлись на секунде " + std::to_string(differs))
                   << " |\n";
@@ -181,7 +191,7 @@ int run(const Options& o) {
     if (o.record || !o.keep.empty()) {
         const TempRecord temp;
         const std::filesystem::path file = o.keep.empty() ? temp.path : o.keep;
-        const RunResult recorded = run_battle(setup, catalog, o.data_dir, seconds, {o.threads.back(), file, true, o.losses});
+        const RunResult recorded = run_battle(setup, catalog, o.data_dir, seconds, {o.threads.back(), file, true, o.volleys, o.losses});
         const double mb = static_cast<double>(std::filesystem::file_size(file)) / 1e6;
         const bool unchanged = first_difference(base, recorded) == 0;
         same = same && unchanged;

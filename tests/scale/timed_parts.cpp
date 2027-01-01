@@ -94,6 +94,26 @@ struct TimedJournal final : Wrapped<Journal> {
     void finish() override { inner->finish(); }
 };
 
+class Volleys final : public Ballistics {
+public:
+    Volleys(std::unique_ptr<Ballistics> inner, WeaponId weapon) : inner_(std::move(inner)), weapon_(weapon) {}
+    BallisticsResult advance(const BallisticsInput& input) const override {
+        if (input.clock.tick % (2 * input.clock.ticks_per_second) != 0) return inner_->advance(input);
+        std::vector<Launch> launches(input.launches.begin(), input.launches.end());
+        for (const Body& target : input.world.bodies) {
+            if (target.condition != Condition::Active) continue;
+            const float front = target.side == Side::Ours ? 1.0f : -1.0f;
+            const Vec3 beside = target.pose.position + Vec3{1.0f, 0.0f, 1.0f};
+            launches.push_back({std::nullopt, weapon_, beside + Vec3{0.0f, 3.0f * front, 4.0f}, beside});
+        }
+        return inner_->advance({input.clock, input.random, input.world, input.previous, launches});
+    }
+
+private:
+    std::unique_ptr<Ballistics> inner_;
+    WeaponId weapon_;
+};
+
 class NobodyFalls final : public Ballistics {
 public:
     explicit NobodyFalls(std::unique_ptr<Ballistics> inner) : inner_(std::move(inner)) {}
@@ -137,6 +157,11 @@ Parts with_timers(Parts parts, PartTimes& times) {
     parts.actions = std::make_unique<TimedActions>(std::move(parts.actions), times);
     parts.ballistics = std::make_unique<TimedBallistics>(std::move(parts.ballistics), times);
     parts.journal = std::make_unique<TimedJournal>(std::move(parts.journal), times);
+    return parts;
+}
+
+Parts with_volleys(Parts parts, WeaponId weapon) {
+    parts.ballistics = std::make_unique<Volleys>(std::move(parts.ballistics), weapon);
     return parts;
 }
 

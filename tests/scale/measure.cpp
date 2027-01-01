@@ -27,6 +27,7 @@ RunResult run_battle(const BattleSetup& setup, const Catalog& catalog, const std
     PartTimes times;
     Parts parts = assemble_parts({setup.map, catalog, data_dir, options.record_file});
     result.stubs = stub_names(parts);
+    if (options.volleys && !setup.fighters.empty()) parts = with_volleys(std::move(parts), setup.fighters.front().loadout.weapon);
     if (!options.losses) parts = without_losses(std::move(parts));
     if (options.part_timers) parts = with_timers(std::move(parts), times);
     LoopSettings settings;
@@ -85,7 +86,7 @@ RunResult run_battle(const BattleSetup& setup, const Catalog& catalog, const std
     result.worst_tick = (worst - steps.begin()) + 2;  // отсчёт с единицы, и первый шаг убран
     result.mean_ms = std::accumulate(steps.begin(), steps.end(), 0.0) / static_cast<double>(steps.size());
     std::sort(steps.begin(), steps.end());
-    result.p99_ms = steps[(steps.size() * 99 + 99) / 100 - 1];
+    if (steps.size() >= 199) result.p99_ms = steps[(steps.size() * 99 + 99) / 100 - 1];
     return result;
 }
 

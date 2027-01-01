@@ -112,19 +112,6 @@ void add_steady_fire(BattleSetup& setup, const BigBattle& wanted) {
     }
 }
 
-// Пуля ниоткуда рядом с каждым в один шаг, затем тишина. Летит сверху наискось, чтобы достать и до окопа.
-void add_volleys(BattleSetup& setup, const BigBattle& wanted) {
-    const WeaponId weapon = setup.fighters.front().loadout.weapon;
-    for (double at_s = 2.0; at_s < wanted.seconds; at_s += 2.0) {
-        for (const FighterSpec& target : setup.fighters) {
-            const float front = target.side == Side::Ours ? 1.0f : -1.0f;
-            const Vec3 beside = target.pose.position + Vec3{1.0f, 0.0f, 1.0f};
-            setup.scripted_launches.push_back(
-                {static_cast<Tick>(at_s * ticks_per_second), {std::nullopt, weapon, beside + Vec3{0.0f, 3.0f * front, 4.0f}, beside}});
-        }
-    }
-}
-
 }  // namespace
 
 BattleSetup make_big_battle(const BigBattle& wanted, const Catalog& catalog, const std::filesystem::path& data_dir) {
@@ -147,8 +134,7 @@ BattleSetup make_big_battle(const BigBattle& wanted, const Catalog& catalog, con
     const auto land = make_terrain(setup.map);
     add_side(setup, *land, people, Side::Ours, wanted.per_side);
     add_side(setup, *land, people, Side::Theirs, wanted.per_side);
-    if (wanted.fire == Fire::Steady) add_steady_fire(setup, wanted);
-    if (wanted.fire == Fire::Volley) add_volleys(setup, wanted);
+    add_steady_fire(setup, wanted);
     return setup;
 }
 
