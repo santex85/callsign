@@ -82,6 +82,8 @@ void read_kind(const TomlFile& file, const toml::table& record, ThreatType& thre
     for (const toml::node& item : *list) threat.saved_by.push_back(file.choice(item, "saved_by", protections));
 }
 
+void read_kind(const TomlFile& file, const toml::table& record, FlareType&) { file.allow_only(record, {"name", "numbers"}); }
+
 // Список из common задаёт записи и их порядок, то есть номера. Остальные файлы только добавляют числа.
 template <class Item>
 std::vector<Item> read_list(const fs::path& data_dir, const std::vector<fs::path>& part_dirs, std::string_view field,
@@ -263,7 +265,8 @@ public:
         std::sort(part_dirs.begin(), part_dirs.end());  // порядок в папке у каждой системы свой
         return {read_list<WeaponType>(data_dir, part_dirs, "weapon", "weapons.toml"),
                 read_list<ThreatType>(data_dir, part_dirs, "threat", "threats.toml"),
-                read_body(data_dir / "common" / "body.toml")};
+                read_body(data_dir / "common" / "body.toml"),
+                read_list<FlareType>(data_dir, part_dirs, "flare", "flares.toml")};
     }
 
     std::vector<FighterSpec> load_fighters(const fs::path& path, const Catalog& catalog) const override {

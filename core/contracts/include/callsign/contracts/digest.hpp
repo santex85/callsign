@@ -58,6 +58,7 @@ inline void add(Digest& d, const std::string& v) {
 inline void add(Digest& d, FighterId v) { d.bits(v.value); }
 inline void add(Digest& d, WeaponId v) { d.bits(v.value); }
 inline void add(Digest& d, ThreatTypeId v) { d.bits(v.value); }
+inline void add(Digest& d, FlareTypeId v) { d.bits(v.value); }
 
 #define CALLSIGN_DIGEST(Type, ...)                 \
     inline void add(Digest& d, const Type& v) {    \
@@ -76,7 +77,7 @@ CALLSIGN_DIGEST(FighterState, suppression, fear, stage, fatigue, awake, stress, 
                 condition)
 CALLSIGN_DIGEST(Order, kind, place, radius, risk)
 CALLSIGN_DIGEST(Threat, type, direction, error, source, confidence, time, danger, saved_by, respond)
-CALLSIGN_DIGEST(Contact, id, subject, side, position, error, confidence, noticed)
+CALLSIGN_DIGEST(Contact, id, subject, side, position, error, confidence, noticed, condition)
 CALLSIGN_DIGEST(FamiliarArea, center, radius)
 CALLSIGN_DIGEST(Knowledge, contacts, threats, familiar, next_id)
 CALLSIGN_DIGEST(Action, kind, target, stance)
@@ -95,6 +96,7 @@ CALLSIGN_DIGEST(Hit, target, weapon, direction, wound)
 CALLSIGN_DIGEST(Explosion, weapon, position)
 CALLSIGN_DIGEST(Sound, kind, origin, radius)
 CALLSIGN_DIGEST(SelfAid, target, wound, stopped)
+CALLSIGN_DIGEST(FlareLit, type, position)
 CALLSIGN_DIGEST(Event, cause, body)
 
 #undef CALLSIGN_DIGEST

@@ -29,6 +29,14 @@ void check_parts(const Parts& p) {
             "не все части подключены");
 }
 
+void check_flares(const std::vector<ScriptedFlare>& flares, const std::vector<FlareType>& types) {
+    for (const ScriptedFlare& flare : flares) {
+        require(flare.tick >= 1, "осветительная мина не может загореться раньше первого шага");
+        require(flare.type.value < types.size(), "в каталоге нет такой осветительной мины");
+        require(is_finite(flare.position), "у осветительной мины положение не число");
+    }
+}
+
 void check_position(const Body& body) {
     if (!is_finite(body.pose.position)) {
         throw std::logic_error("у бойца " + std::to_string(body.id.value) + " положение не число");
@@ -41,9 +49,13 @@ Battle::Battle(BattleSetup setup, Parts parts, const Catalog& catalog, LoopSetti
     : setup_(std::move(setup)),
       parts_(std::move(parts)),
       body_shapes_(catalog.body),
+      flare_types_(catalog.flares),
       settings_((check_settings(settings), settings)),
       workers_(settings.threads) {
     check_parts(parts_);
+    check_flares(setup_.scripted_flares, flare_types_);
+    require(std::isfinite(setup_.environment.haze_visibility_m) && setup_.environment.haze_visibility_m >= 0.0f,
+            "видимость в дымке должна быть числом не меньше нуля");
     require(body_shapes_.complete(), "в каталоге не для всех поз есть размеры тела");
     clock_.ticks_per_second = settings_.ticks_per_second;
 
@@ -60,13 +72,15 @@ Battle::Battle(BattleSetup setup, Parts parts, const Catalog& catalog, LoopSetti
     thoughts_.resize(count);
     std::stable_sort(setup_.scripted_launches.begin(), setup_.scripted_launches.end(),
                      [](const ScriptedLaunch& a, const ScriptedLaunch& b) { return a.tick < b.tick; });
+    std::stable_sort(setup_.scripted_flares.begin(), setup_.scripted_flares.end(),
+                     [](const ScriptedFlare& a, const ScriptedFlare& b) { return a.tick < b.tick; });
     nearby_.rebuild(bodies_, settings_.nearby_cell_m);
 
     parts_.journal->begin(setup_, catalog);
     record();
 }
 
-WorldView Battle::world() const { return {bodies_, nearby_, setup_.environment}; }
+WorldView Battle::world() const { return {bodies_, nearby_, setup_.environment, flares_}; }
 
 void Battle::step() {
     if (finished_) throw std::logic_error("бой уже закончен");
@@ -141,7 +155,7 @@ Battle::Thought Battle::think(std::size_t index) const {
     if (body.condition == Condition::Active) {
         const std::vector<Percept> percepts = parts_.perception->observe(
             {clock_, random.stream(RandomUse::Perception, body.id), world(), body, mind.character, mind.state,
-             inbox.own_events, inbox.sounds});
+             inbox.own_events, inbox.sounds, &mind.knowledge});
         KnowledgeResult known = parts_.knowledge->update({clock_, random.stream(RandomUse::Knowledge, body.id), body.pose,
                                                           mind.character, mind.state, mind.knowledge, percepts});
         thought.knowledge = std::move(known.knowledge);
@@ -234,6 +248,13 @@ void Battle::apply() {
         if (scripted.tick > clock_.tick) break;
         launches.push_back(scripted.launch);
     }
+
+    for (; next_flare_ < setup_.scripted_flares.size(); ++next_flare_) {
+        const ScriptedFlare& scripted = setup_.scripted_flares[next_flare_];
+        if (scripted.tick > clock_.tick) break;
+        events_.push_back({std::nullopt, FlareLit{scripted.type, scripted.position}});
+    }
+    flares_ = burning_flares(setup_.scripted_flares, flare_types_, clock_);
 
     nearby_.rebuild(bodies_, settings_.nearby_cell_m);
     BallisticsResult flight = parts_.ballistics->advance({clock_, random, world(), projectiles_, launches});
