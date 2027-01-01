@@ -757,6 +757,23 @@ TEST_CASE("по неопознанному стреляет, только есл
     CHECK(share(s, ActionKind::Shoot) > 0.8);
 }
 
+TEST_CASE("чья была пуля, боец мог ошибиться: давняя пуля уже не повод стрелять по неопознанному") {
+    Situation s;
+    SUBCASE("наша сторона") {}
+    SUBCASE("противник") { s.self.side = Side::Theirs; }
+    s.in_trench().enemy(50.0f, false);
+    Contact& who = s.knowledge.contacts.front();
+    who.side.reset();
+    s.doing(ActionKind::Peek, 3.0f, who.last_position, Stance::Standing, ActionPhase::Done);
+    who.fired_at_me = s.tick - 20 * 2;
+    CHECK(share(s, ActionKind::Shoot) > 0.5);
+    who.still_since = s.tick - 20;  // стрелял и упал: добивать, не зная, чей он, не станет
+    CHECK(share(s, ActionKind::Shoot) < 0.1);
+    who.still_since.reset();
+    who.fired_at_me = s.tick - 20 * 20;
+    CHECK(share(s, ActionKind::Shoot) < 0.1);
+}
+
 TEST_CASE("неопознанный похож на того, кто рядом с ним; дисциплинированный и опытный осторожнее") {
     Situation s;
     s.in_trench().enemy(50.0f, false);

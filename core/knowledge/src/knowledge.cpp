@@ -339,8 +339,13 @@ private:
                 contact.last_position = seen.position;
                 contact.position_error_m = seen.position_error_m;
             }
-            if (seen.condition) contact.condition = seen.condition;
-            else if (in_action(contact)) contact.condition.reset();  // залёг или ранен, не понял. Убитого убитым и помнит
+            if (seen.condition) {
+                contact.condition = seen.condition;
+                contact.still_since.reset();
+            } else if (in_action(contact)) {  // залёг или ранен, не понял. Убитого убитым и помнит
+                contact.condition.reset();
+                if (!contact.still_since) contact.still_since = in_.clock.tick;
+            }
             if (seen.stance) contact.stance = seen.stance;  // по вспышке позы не видно, тогда помнит прежнюю
             notice_again(person, sure, subject && !stranger);
             person.fired = person.fired || seen.firing;
@@ -379,7 +384,10 @@ private:
                 contact.last_position = place;
                 contact.position_error_m = error;
             }
-            if (sound.kind != SoundKind::Voice) contact.condition = Condition::Active;
+            if (sound.kind != SoundKind::Voice) {
+                contact.condition = Condition::Active;
+                contact.still_since.reset();
+            }
             notice_again(person, n_.sure_heard, false);
             person.fired = person.fired || sound.kind == SoundKind::Shot;
             if (sound.kind == SoundKind::Shot) alarm(person, Shot, length(contact.last_position - here_));

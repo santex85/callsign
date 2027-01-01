@@ -17,6 +17,7 @@ constexpr float widest_error = 2.4494897f;  // корень из 6: край т�
 constexpr float haze_fade = 3.912f;         // закон Кошмидера: на пределе видимости остаётся 2% контраста
 constexpr float steepest = 1.5f;            // выше не поднимаем: строго вверх сторона света теряется
 constexpr int rows = 8;                     // лучи к телу: 8 высот по 3 точки
+constexpr float beside_error_m = 0.1f;      // соседа вплотную не видит, а чувствует: до сантиметра не скажет
 constexpr float columns[] = {0.0f, -0.8f, 0.8f};
 
 // Все углы здесь уже в радианах.
@@ -25,7 +26,7 @@ struct Numbers {
     float sharp_half_angle, blind_half_angle;
     float track_memory_s, track_interval_s, track_half_angle;
     std::size_t track_count, flash_count;
-    float side_known_m, condition_known_m, range_error, side_error;
+    float side_known_m, condition_known_m, beside_m, range_error, side_error;
     float day_lux, light_power, full_sight_lux, starlight_lux, starlight_sight_m;
     float flash_noticed_day, flash_noticed_night, flash_foliage, flash_sight_m, flash_range_error;
     float awake_day_factor, fatigue_loss, observation_factor, false_alarms_per_min, false_alarm_near_m, false_alarm_far_m;
@@ -52,6 +53,7 @@ struct Numbers {
         track_count = static_cast<std::size_t>(std::max(get("track_count"), 0.0f));
         side_known_m = get("side_known_m");
         condition_known_m = get("condition_known_m");
+        beside_m = get("beside_m");
         range_error = get("range_error");
         side_error = angle("side_error_deg");
         day_lux = get("day_lux");
@@ -301,6 +303,13 @@ private:
         return static_cast<float>(seen) / static_cast<float>(rows * std::size(columns));
     }
 
+    // Вплотную: чувствует плечом и слышит, куда бы ни смотрел. Через стенку окопа не чувствует.
+    bool beside(const Pose& own, const Pose& other) const {
+        if (length(other.position - own.position) > n_.beside_m) return false;
+        const Vec3 up{0.0f, 0.0f, 0.2f};  // высота лежащего: так хватает и лежащих рядом
+        return terrain_.visibility({own.position + up, other.position + up}).visible;
+    }
+
     // Сколько света падает на тело. open: считать, что мины ничем не закрыты.
     float lux_on(const Target& target, const PerceptionInput& in, float background, bool open) const {
         const Vec3 chest = target.body.pose.position + Vec3{0.0f, 0.0f, target.shape.top_m * 0.75f};
@@ -385,6 +394,10 @@ private:
             const Body& body = in.world.bodies[id.value];
             if (id == in.self.id) return;
             const float draw = random.unit();
+            if (beside(in.self.pose, body.pose)) {
+                result.push_back(SeenFighter{id, body.side, body.pose.position, beside_error_m, body.pose.stance, body.fired, body.condition});
+                return;
+            }
             if (!body.fired && draw >= at_best && (draw >= at_best_followed || !is_followed(id))) return;
             const Vec3 way = body.pose.position - eye;
             const float distance = length(way);

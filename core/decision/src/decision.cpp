@@ -718,7 +718,11 @@ const Tick since = in_.clock.tick - running_ticks();
             nearest = std::min(nearest, flat_distance(other.last_position, c.last_position));
         }
         own = unit(own + n_.unknown_near * (foe_m - friend_m) / n_.unknown_near_m);
-        if (c.fired_at_me && static_cast<float>(in_.clock.tick - *c.fired_at_me) * in_.clock.dt() <= n_.fired_at_me_s) own *= n_.unknown_fired;
+        // Чья была пуля, он мог и ошибиться: уверенность проходит, сначала медленно. Кто с тех пор затих, тот, может быть, уже выбыл.
+        if (c.fired_at_me && !c.still_since) {
+            const float passed = unit(static_cast<float>(in_.clock.tick - *c.fired_at_me) * in_.clock.dt() / n_.fired_at_me_s);
+            own *= n_.unknown_fired + (1.0f - n_.unknown_fired) * passed * passed;
+        }
         return own;
     }
 
