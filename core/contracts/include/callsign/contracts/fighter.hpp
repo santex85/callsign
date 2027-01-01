@@ -75,6 +75,7 @@ struct FighterState {
     float trust_in_commander = 0.5f;
     float experience = 0.5f;  // обстрелянность: 0 новичок в первом бою, 1 опытный
     Condition condition = Condition::Active;
+    float occupied = 0.0f;  // 0..1, какую долю последнего времени был занят делом
 };
 
 enum class OrderKind : std::uint8_t { None, Take, Hold, Cover, Scout, Rescue, Withdraw };

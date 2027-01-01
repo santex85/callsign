@@ -39,6 +39,7 @@ fear_stress = { value = 0.2, min = 0, max = 1, provisional = "насколько
 fear_fatigue = { value = 0.2, min = 0, max = 1, provisional = "насколько сильнее боится полностью уставший" }
 trust_relief = { value = 0.15, min = 0, max = 0.5, provisional = "насколько меньше боится тот, кто верит командиру полностью" }
 busy_relief = { value = 0.4, min = 0.1, max = 0.7, provisional = "насколько меньше боится тот, кто занят делом; что дело помогает, сказано в обзоре стресса, насколько, не сказано" }
+busy_window_s = { value = 30, min = 5, max = 120, provisional = "за столько забывается две трети прежней занятости: пригнулся на миг, но дело ещё отвлекает" }
 company_relief = { value = 0.15, min = 0, max = 0.4, provisional = "насколько меньше боится тот, кто знает, что свои рядом" }
 company_care = { value = 1.5, min = 1, max = 2, provisional = "заботливому свои рядом помогают сильнее" }
 
