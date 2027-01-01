@@ -165,6 +165,22 @@ TEST_CASE("граната: бросает в цель, гранат меньше
     CHECK(field.body.pose.stance == Stance::Prone);  // в поле пригнуться мало
 }
 
+TEST_CASE("видно, где граната: сначала достаёт, потом держит без чеки, потом она летит") {
+    InTrench y;
+    y.body.pose.exposed = false;
+    y.body.pose.stance = Stance::Crouching;
+    std::vector<GrenadeIn> seen;
+    float hand_s = 0.0f;
+    y.run({ActionKind::ThrowGrenade, {50, 41, 0}, {}}, 60, [&] {
+        const GrenadeIn now = y.progress.grenade;
+        if (seen.empty() || seen.back() != now) seen.push_back(now);
+        if (now == GrenadeIn::Hand && hand_s == 0.0f) hand_s = y.progress.elapsed_s;
+        CHECK((now == GrenadeIn::Air) == !y.launches.empty());
+    });
+    CHECK(seen == std::vector{GrenadeIn::Pouch, GrenadeIn::Hand, GrenadeIn::Air});
+    CHECK(hand_s > 0.5f);
+}
+
 TEST_CASE("прервали до броска: граната осталась у бойца") {
     InTrench y;
     y.order({ActionKind::ThrowGrenade, {50, 41, 0}, {}});

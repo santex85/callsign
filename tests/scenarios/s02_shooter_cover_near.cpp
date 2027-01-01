@@ -73,7 +73,7 @@ void judge(const Run& run, Report& report) {
 
 void compare(Report& report) {
     const double spread = report.spread("до ответного огня, секунд");
-    report.compared("ответный огонь начинается в разное время", spread > 0.5, spread, "разброс больше 0,5 с");  // временное
+    report.compared("ответный огонь начинается в разное время", spread > 0.5, spread, "разброс без крайних 10% больше 0,5 с");  // временное
     const auto accuracy = [&](const char* where) {
         return report.total("попадания", where) / report.total("выстрелы", where);  // без выстрелов NaN
     };

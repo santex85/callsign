@@ -102,10 +102,11 @@ double Report::mean(const std::string& name, const std::string& scene_case, cons
 }
 
 double Report::spread(const std::string& name, const std::string& scene_case) const {
-    const auto list = values(name, scene_case, "");
+    auto list = values(name, scene_case, "");
     if (list.empty()) return std::numeric_limits<double>::quiet_NaN();
-    const auto [low, high] = std::minmax_element(list.begin(), list.end());
-    return *high - *low;
+    std::sort(list.begin(), list.end());
+    const std::size_t cut = list.size() / 10;
+    return list[list.size() - 1 - cut] - list[cut];
 }
 
 bool Report::passed() const {

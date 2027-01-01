@@ -33,7 +33,7 @@ ActionNumbers read_numbers(const ParameterTable& table) {
                                      {"prone_from_crouch_s", &n.prone_from_crouch_s}, {"unknown_aim_m", &n.unknown_aim_m},
                                      {"aim_margin_m", &n.aim_margin_m}, {"look_height_m", &n.look_height_m}, {"arm_wound_error", &n.arm_wound_error},
                                      {"stress_slowdown", &n.stress_slowdown}, {"arm_wound_slowdown", &n.arm_wound_slowdown},
-                                     {"thrifty_magazines", &n.thrifty_magazines}, {"peek_s", &n.peek_s}, {"throw_s", &n.throw_s},
+                                     {"thrifty_magazines", &n.thrifty_magazines}, {"peek_s", &n.peek_s}, {"throw_s", &n.throw_s}, {"draw_s", &n.draw_s},
                                      {"throw_error_mrad", &n.throw_error_mrad}, {"throw_stress_error", &n.throw_stress_error},
                                      {"release_m", &n.release_m}, {"bandage_s", &n.bandage_s}, {"resume_m", &n.resume_m},
                                      {"patience_s", &n.patience_s}, {"squeeze_share", &n.squeeze_share}, {"taken_near_m", &n.taken_near_m},

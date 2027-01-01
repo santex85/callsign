@@ -21,7 +21,7 @@ struct ActionNumbers {
     float undisciplined_burst = 0, fear_burst = 0, thrifty_magazines = 0, thrifty_burst = 0;
     float fumble_chance = 0;
     float peek_s = 0;
-    float throw_s = 0, throw_error_mrad = 0, throw_stress_error = 0, release_m = 0;
+    float throw_s = 0, draw_s = 0, throw_error_mrad = 0, throw_stress_error = 0, release_m = 0;
     float bandage_s = 0, bandage_power = 0;
     float resume_m = 0;
     float patience_s = 0;
