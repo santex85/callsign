@@ -198,13 +198,13 @@ function openBattle(film) {
       return f.events;
     },
 
-    // Важное за весь бой по времени: первый контакт и первый выстрел каждой стороны, раны, потери, срывы.
+    // Важное за весь бой по времени: кто первым узнал врага, первый выстрел каждой стороны, раны, потери, срывы.
     highlights() {
       if (battle.important) return battle.important;
       const list = [];
       const add = (tick, who, text) => list.push({tick, who, side: fighters[who].side, text, start: text});  // start: что было известно в сам миг
       for (const side of [0, 1]) {
-        // Контакт: боец решил, что видит врага. Мог и ошибиться, тогда страница так и пишет.
+        // Узнал: боец решил, что это враг. Мог и ошибиться, тогда страница так и пишет. Стрелять по неопознанному могли и раньше.
         let first = null;
         fighters.forEach((f, i) => {
           if (f.side !== side) return;
@@ -213,23 +213,35 @@ function openBattle(film) {
         });
         if (first) {
           const seen = fighters[first.subject];
-          add(first.tick, first.who, 'Первый контакт: ' + (!seen ? 'враг, кто именно, не знает' : seen.name + (seen.side === side ? ', но это свой' : '')));
+          add(first.tick, first.who, 'Впервые узнал врага: ' + (!seen ? 'враг, кто именно, не знает' : seen.name + (seen.side === side ? ', но это свой' : '')));
         }
         const shot = marks.find(m => m.kind === MARK.shot && m.cause >= 0 && fighters[m.cause].side === side);
         if (shot) add(shot.tick, shot.cause, 'Первый выстрел стороны: ' + (shot.item < 0 ? 'неизвестно что' : words.weapon[shot.item]));
       }
+      // Очередь или осколки: одинаковое не дальше двух секунд друг от друга это одна строка.
       const burst = new Map();
-      for (const m of marks) {
-        // Очередь или осколки: раны одного бойца не дальше двух секунд друг от друга это одна строка. В убитого не ранения.
-        if (m.kind !== MARK.hit || battle.pose(m.target, Math.max(0, m.tick - 1)).condition === OUT.dead) continue;
-        const last = burst.get(m.target);
-        if (last && m.tick - last.until <= 2 * perSecond) {
-          last.until = m.tick;
-          last.line.text = last.line.start + ', всего ран: ' + ++last.times;
-          continue;
+      const put = (key, tick, who, text, total, own = false) => {
+        const last = burst.get(key);
+        if (last && tick - last.until <= 2 * perSecond) {
+          last.until = tick;
+          last.line.text = last.line.start + total + ++last.times;
+          return;
         }
-        add(m.tick, m.target, 'Ранение: ' + words.region[m.detail]);
-        burst.set(m.target, {line: list[list.length - 1], until: m.tick, times: 1});
+        add(tick, who, text());
+        const line = list[list.length - 1];
+        line.own = own;  // попал в своего, на странице выделено
+        burst.set(key, {line, until: tick, times: 1});
+      };
+      for (const m of marks) {
+        // Попадания в убитого не считаются.
+        if (m.kind !== MARK.hit || battle.pose(m.target, Math.max(0, m.tick - 1)).condition === OUT.dead) continue;
+        put(String(m.target), m.tick, m.target, () => 'Ранение: ' + words.region[m.detail], ', всего ран: ');
+        if (m.cause < 0 || m.cause === m.target || fighters[m.cause].side !== fighters[m.target].side) continue;
+        put(m.cause + '>' + m.target, m.tick, m.cause, () => {
+          const idea = battle.known(m.cause, m.tick).contacts.find(c => c.subject === m.target);
+          return 'Попал в своего: ' + fighters[m.target].name + ' (' + (!idea ? 'о нём не знал' : idea.side < 0 ? 'не понял, чей он'
+            : idea.side === fighters[m.cause].side ? 'знал, что свой' : 'принял за врага') + ')';
+        }, ', всего попаданий: ', true);
       }
       fighters.forEach((f, i) => {
         for (let r = 1; r < f.body.count; ++r) {

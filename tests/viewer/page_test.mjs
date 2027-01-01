@@ -91,7 +91,7 @@ assert.ok(battle.events(number('В')).some(e => e.text === 'Ранение: го
 // Важное по времени: контакт и первый выстрел каждой стороны, все раны, все потери. Список по порядку.
 const important = battle.highlights();
 const count = start => important.filter(h => h.text.startsWith(start)).length;
-assert.deepEqual(['Первый контакт', 'Первый выстрел', 'Ранение'].map(count), [2, 2, 3]);
+assert.deepEqual(['Впервые узнал врага', 'Первый выстрел', 'Ранение', 'Попал в своего'].map(count), [2, 2, 3, 0]);
 assert.ok(important.every((h, k) => k === 0 || important[k - 1].tick <= h.tick));
 const death = important.find(h => h.who === number('Противник 4') && h.text === 'Теперь убит');
 assert.ok(death);
@@ -112,6 +112,21 @@ assert.equal(battle.tally(1, death.tick - 1).dead, 0);
   const region = film.words.region[1];
   assert.deepEqual(wounds.map(h => [h.tick, h.start, h.text]),
     [[100, 'Ранение: ' + region, 'Ранение: ' + region + ', всего ран: 3'], [181, 'Ранение: ' + region, 'Ранение: ' + region]]);
+}
+
+// Попадание в своего видно отдельно, вместе с тем, что стрелок о нём думал. В себя, во врага и в убитого не считается.
+{
+  const copy = structuredClone(film);
+  const [shooter, friend, enemy] = [number('А'), number('Б'), number('Противник 1')];
+  const hit = (tick, cause, target) => [tick, MARK.hit, cause, target, 0, 0, 0, 1];
+  copy.marks = [hit(100, shooter, friend), hit(110, shooter, friend), hit(200, shooter, friend), hit(300, shooter, friend), hit(400, shooter, friend),
+    hit(500, shooter, enemy), hit(520, shooter, shooter), hit(540, -1, friend), hit(death.tick + 1, enemy, death.who)];
+  const idea = side => [[friend, side, 0, 0, 0, 90, 0, -1, -1]];
+  copy.fighters[shooter].known = [[150, idea(-1), []], [250, idea(0), []], [350, idea(1), []]];
+  const own = openBattle(copy).highlights().filter(h => h.own);
+  assert.deepEqual(own.map(h => [h.tick, h.who, h.text]), [
+    [100, shooter, 'Попал в своего: Б (о нём не знал), всего попаданий: 2'], [200, shooter, 'Попал в своего: Б (не понял, чей он)'],
+    [300, shooter, 'Попал в своего: Б (знал, что свой)'], [400, shooter, 'Попал в своего: Б (принял за врага)']]);
 }
 
 // --- Страница говорит то, что в записи, даже если записано странное ---
@@ -173,7 +188,7 @@ const broken = changed(f => {
   f.fighters[flint].known = [[7, [[number('А'), 1, 0, 0, 0, 90, 7, -1, -1]], []]];
 }).highlights();
 assert.deepEqual(broken.filter(h => h.who === flint && h.text.startsWith('Срыв')).map(h => [h.tick, h.who]), [[20, flint]]);
-assert.ok(broken.some(h => h.tick === 7 && h.text === 'Первый контакт: А, но это свой'));
+assert.ok(broken.some(h => h.tick === 7 && h.text === 'Впервые узнал врага: А, но это свой'));
 
 const walker = number('Г');
 const kept = battle.fighters[walker].choices.map((c, i) => i).filter(i => battle.choice(walker, i).chosen.keep);
