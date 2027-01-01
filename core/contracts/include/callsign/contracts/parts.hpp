@@ -132,6 +132,7 @@ struct KnowledgeInput {
     const FighterState& state;
     const Knowledge& previous;
     std::span<const Percept> percepts;
+    std::optional<Side> side = {};  // за кого сам боец. Цикл передаёт всегда, пусто значит «забыли»: это ошибка, а не «свои»
 };
 
 struct KnowledgeResult {
@@ -155,6 +156,7 @@ struct StateInput {
     const Knowledge& knowledge;
     const ActionProgress& activity;  // дело снижает страх
     std::span<const EventBody> own_events;
+    std::optional<Side> side = {};  // за кого сам боец, правило то же, что в KnowledgeInput
 };
 
 class StatePart {

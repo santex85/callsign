@@ -7,9 +7,12 @@
 #include "callsign/data/loader.hpp"
 #include "callsign/decision/stub.hpp"
 #include "callsign/journal/journal.hpp"
+#include "callsign/knowledge/knowledge.hpp"
 #include "callsign/knowledge/stub.hpp"
 #include "callsign/navigation/stub.hpp"
+#include "callsign/perception/perception.hpp"
 #include "callsign/perception/stub.hpp"
+#include "callsign/state/state.hpp"
 #include "callsign/state/stub.hpp"
 #include "callsign/terrain/terrain.hpp"
 
@@ -44,9 +47,14 @@ Parts assemble_parts(const AssemblyInput& input) {
     Parts parts;
     parts.terrain = make_terrain(input.map);
     parts.navigation = make_stub_navigation();
-    parts.perception = make_stub_perception();
-    parts.knowledge = make_stub_knowledge();
-    parts.state = make_stub_state();
+    // Без папки данных нет ни чисел, ни размеров тела: смотреть и слушать нечем.
+    parts.perception = input.data_dir.empty()
+                           ? make_stub_perception()
+                           : make_perception(*parts.terrain, input.catalog.body, part_numbers(input, "perception"));
+    // И помнить тогда нечем: боец знает только то, что задано до боя.
+    parts.knowledge = input.data_dir.empty() ? make_stub_knowledge() : make_knowledge(input.catalog, part_numbers(input, "knowledge"));
+    // Без папки данных у состояния нет чисел, тогда оно не меняется.
+    parts.state = input.data_dir.empty() ? make_stub_state() : make_state(input.catalog, part_numbers(input, "state"));
     parts.decision = make_stub_decision();
     parts.actions = make_stub_actions();
     parts.ballistics = make_ballistics(*parts.terrain, input.catalog, part_numbers(input, "ballistics"));
