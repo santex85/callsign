@@ -38,7 +38,8 @@ private:
 };
 
 // Кому нужны случайные числа. Новые значения добавлять в конец, старые не переставлять.
-enum class RandomUse : std::uint8_t { Perception, Knowledge, State, Decision, Actions, Ballistics };
+// Turn: кому первому, когда на всех за шаг времени не хватает.
+enum class RandomUse : std::uint8_t { Perception, Knowledge, State, Decision, Actions, Ballistics, Turn };
 
 // У каждого бойца своя последовательность, и у каждой части внутри бойца тоже своя.
 // Она выводится из (зерно боя, боец, часть, шаг), поэтому не зависит от порядка потоков,

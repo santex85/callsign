@@ -73,18 +73,19 @@ void judge(const Run& run, Report& report) {
 }
 
 void compare(Report& report) {
-    report.required("направление в голове отличается от настоящего", report.mean("ошибка направления, градусы") > 1.0);  // временное
+    const double error = report.mean("ошибка направления, градусы");
+    report.compared("направление в голове отличается от настоящего", error > 1.0, error, "больше 1 градуса");  // временное
     const double novice = report.mean("прижат, секунд", "", "Малёк"), veteran = report.mean("прижат, секунд", "", "Мастер");
-    report.required("Малёк в среднем прижат дольше Мастера", novice > 1.5 * veteran);  // запас временный
+    report.compared("Малёк в среднем прижат дольше Мастера", novice > 1.5 * veteran, novice / veteran, "больше 1,5 раза");  // запас временный
     // Ориентиры описания: около 5 и 30 секунд. Это прикидка для настройки, поэтому границы широкие; временное.
-    report.required("Мастер прижат около 5 секунд (от 2 до 15)", veteran >= 2.0 && veteran <= 15.0);
-    report.required("Малёк прижат около 30 секунд (от 15 до 60)", novice >= 15.0 && novice <= 60.0);
+    report.compared("Мастер прижат около 5 секунд (от 2 до 15)", veteran >= 2.0 && veteran <= 15.0, veteran, "2-15 с");
+    report.compared("Малёк прижат около 30 секунд (от 15 до 60)", novice >= 15.0 && novice <= 60.0, novice, "15-60 с");
 }
 
 }  // namespace
 
 Scenario bullet_from_nowhere() {
-    return {1, "Пуля рядом, стрелка не видно", {{"день", {}}}, 10, build, judge, compare,
+    return {1, "Пуля рядом, стрелка не видно", {{"день", {}}}, build, judge, compare,
             "Этап 2: крикнуть своим, ждать голоса командира."};
 }
 

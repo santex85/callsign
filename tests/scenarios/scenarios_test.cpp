@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iostream>
+#include <map>
 #include <memory>
 #include <set>
 #include <vector>
@@ -138,6 +139,32 @@ TEST_CASE("срыв снимает запреты, но только если о
     CHECK_FALSE(perform(sample, panic_of({"Спичка", "Лис"})).passed());
 }
 
+TEST_CASE("у каждого бойца своя случайность, а в разных условиях она та же") {
+    std::set<std::uint64_t> seeds;
+    for (const std::string& fighter : fighter_names()) {
+        for (int i = 1; i <= kRepeats; ++i) seeds.insert(seed_of(fighter, i));
+    }
+    CHECK(seeds.size() == fighter_names().size() * static_cast<std::size_t>(kRepeats));
+
+    std::map<std::string, std::map<std::string, std::set<std::uint64_t>>> by_fighter;
+    for_each_run(shooter_cover_near(), 3, [&](const std::string& scene_case, const std::string& fighter, std::uint64_t seed) {
+        by_fighter[fighter][scene_case].insert(seed);
+    });
+    for (const auto& [fighter, cases] : by_fighter) {
+        REQUIRE(cases.size() == 2);
+        CHECK(cases.begin()->second == cases.rbegin()->second);
+    }
+}
+
+TEST_CASE("отчёт не зависит от числа потоков") {
+    const std::vector<Scenario> some{bullet_from_nowhere(), shooter_no_cover()};
+    const auto one = run_scenarios(some, game_catalog(), game_parts, 2, 1), many = run_scenarios(some, game_catalog(), game_parts, 2, 4);
+    for (std::size_t i = 0; i < some.size(); ++i) {
+        CHECK(one[i].text() == many[i].text());
+        CHECK(one[i].table(some[i].number) == many[i].table(some[i].number));
+    }
+}
+
 TEST_CASE("падение при осветительной мине засчитывается как разрешённое") {
     const Sample sample = all_samples().at(8);
     const char* text = "упал, когда взлетела осветительная мина";
@@ -154,7 +181,7 @@ TEST_CASE("падение при осветительной мине засчи�
 TEST_CASE("на заглушках все десять запускаются и не проходят") {
     const Catalog& catalog = game_catalog();
     const auto scenarios = all_scenarios();
-    const auto reports = at_once(scenarios.size(), [&](std::size_t i) { return run_scenario(scenarios[i], catalog, stub_parts, 1); });
+    const auto reports = run_scenarios(scenarios, catalog, stub_parts, 1);
     for (std::size_t i = 0; i < scenarios.size(); ++i) {
         CAPTURE(scenarios[i].title);
         const Report& report = reports[i];
@@ -237,7 +264,7 @@ TEST_CASE("без оружия в каталоге сценарий не про�
     CHECK(find_arsenal({}).missing == "АК-74, РГД-5, Ф-1, 82-мм миномёт");
     Catalog unarmed;
     unarmed.body = game_catalog().body;  // без размеров тела бой не начнётся
-    const Report report = run_scenario(bullet_from_nowhere(), unarmed, stub_parts, 1);
+    const Report report = run_scenarios({bullet_from_nowhere()}, unarmed, stub_parts, 1).front();
     CHECK_FALSE(find_rule(report, "оружие сценария есть в каталоге")->holds());
 }
 
@@ -343,26 +370,29 @@ TEST_CASE("настоящая земля видит местность сцен�
 TEST_CASE("на текущей сборке игры все десять запускаются") {
     const Catalog& catalog = game_catalog();
     int passed = 0;
-    const auto scenarios = all_scenarios();
-    for (const Report& report :
-         at_once(scenarios.size(), [&](std::size_t i) { return run_scenario(scenarios[i], catalog, game_parts, 1); })) {
+    for (const Report& report : run_scenarios(all_scenarios(), catalog, game_parts, 1)) {
         CHECK_FALSE(report.rules().empty());
         passed += report.passed() ? 1 : 0;
     }
     std::cout << "сценарии на текущей сборке, по одному прогону: проходят " << passed << " из 10\n";
 }
 
-// Приёмка: полное число прогонов. Пока поведение не написано, она честно не проходит,
+// Приёмка: полное число прогонов. Пока поведение не доведено, она честно не проходит,
 // поэтому запускается отдельной командой, см. README.md.
 TEST_CASE("приёмка" * doctest::skip()) {
-    const Catalog& catalog = game_catalog();
     const auto scenarios = all_scenarios();
-    const auto reports = at_once(scenarios.size(), [&](std::size_t i) { return run_scenario(scenarios[i], catalog, game_parts); });
+    const auto reports = run_scenarios(scenarios, game_catalog(), game_parts);
+    std::cout << "| Сценарий | Проверка | Прошла | Доля или число | Порог | Пример нарушения |\n| --- | --- | --- | --- | --- | --- |\n";
+    for (std::size_t i = 0; i < scenarios.size(); ++i) std::cout << reports[i].table(scenarios[i].number);
+    std::cout << "\n";
+    int passed = 0;
     for (std::size_t i = 0; i < scenarios.size(); ++i) {
         const Scenario& scenario = scenarios[i];
         CAPTURE(scenario.title);
+        passed += reports[i].passed() ? 1 : 0;
         std::cout << scenario.number << ". " << scenario.title << ": " << (reports[i].passed() ? "проходит" : "НЕ проходит") << "\n"
-                  << reports[i].text() << "  не проверяется: " << scenario.not_checked << "\n\n";
+                  << reports[i].numbers() << "  не проверяется: " << scenario.not_checked << "\n\n";
         CHECK(reports[i].passed());
     }
+    std::cout << "проходят " << passed << " из " << scenarios.size() << ", повторов на бойца " << kRepeats << "\n";
 }
