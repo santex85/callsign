@@ -1145,7 +1145,7 @@ const Tick since = in_.clock.tick - running_ticks();
         const bool set_off = doing(ActionKind::MoveTo) && in_.activity.elapsed_s < n_.commit_first_s && !incoming_;
         const bool throwing = is_throwing();
         // Начал перевязываться, а вокруг тихо: лежать тут же без бинта или оглядываться незачем, и случайный порыв с дела
-        // не сбивает. Важное перевешивает и так: вышел враг, место не закрывает, приказ.
+        // обычно не сбивает. Важное перевешивает и так: вышел враг, место не закрывает, приказ.
         const bool treating = doing(ActionKind::BandageSelf) && !incoming_ && state_.suppression < n_.bandage_quiet;
         const auto is_idle = [](const Option& option) { return option.action.kind == ActionKind::Wait || option.action.kind == ActionKind::Peek; };
         for (Option& option : options_) {
