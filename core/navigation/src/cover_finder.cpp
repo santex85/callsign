@@ -163,11 +163,13 @@ float CoverFinder::pit_at(Vec2 p) const {
     return walls[static_cast<std::size_t>(std::clamp(needed, 1, sides) - 1)];
 }
 
-std::vector<CoverFinder::Danger> CoverFinder::read_threats(const CoverQuery& query) const {
+CoverFinder::Dangers CoverFinder::read_threats(const CoverQuery& query) const {
     const float muzzle = body_.at(Stance::Standing, true).muzzle_m;
     std::vector<Danger> dangers;
-    for (const Threat& threat : query.threats) {
+    for (std::uint32_t index = 0; index < query.threats.size(); ++index) {
+        const Threat& threat = query.threats[index];
         Danger danger;
+        danger.index = index;
         danger.by_parapet = has(threat.saved_by, Protection::Parapet);
         danger.by_trench = has(threat.saved_by, Protection::Trench);
         danger.by_overhead = has(threat.saved_by, Protection::Overhead);
@@ -212,7 +214,8 @@ std::vector<CoverFinder::Danger> CoverFinder::read_threats(const CoverQuery& que
         }
         dangers.push_back(std::move(danger));
     }
-    return dangers;
+    const std::size_t count = std::max<std::size_t>(dangers.size(), 1);
+    return {std::move(dangers), query.include_partial ? 1 : count};
 }
 
 // Есть ли рядом преграда нужной высоты сразу перед серединой тела и перед обоими боками. Тоже без лучей:
@@ -237,14 +240,14 @@ bool CoverFinder::wide_shield(const Place& place, Vec3 source) const {
     return true;
 }
 
-bool CoverFinder::wide_shield(const Place& place, const std::vector<Danger>& dangers) const {
+bool CoverFinder::wide_shield(const Place& place, std::span<const Danger> dangers) const {
     return std::all_of(dangers.begin(), dangers.end(), [&](const Danger& danger) {
         return !danger.directed() || std::all_of(danger.from.begin(), danger.from.end(), [&](const Vec3& source) { return wide_shield(place, source); });
     });
 }
 
-// Быстрая прикидка без лучей. Может обещать лишнее, проверят лучи.
-CoverFinder::Promise CoverFinder::promise(const Place& place, const std::vector<Danger>& dangers) const {
+// До какого роста рядом есть преграда от всех этих угроз сразу. Ноль: хотя бы от одной нет.
+float CoverFinder::shield_from(const Place& place, std::span<const Danger> dangers) const {
     const float lowest = body_.at(Stance::Prone, false).top_m - touch_m;
     const Vec2 center = ground_.stand(place.cell);
     const float floor = ground_.height(place.cell);
@@ -255,19 +258,33 @@ CoverFinder::Promise CoverFinder::promise(const Place& place, const std::vector<
             const int side = nearest_side(source.x - center.x, source.y - center.y) + sides;
             float best = 0.0f;
             for (const int near : {side - 1, side, side + 1}) best = std::max(best, place.shield_m[static_cast<std::size_t>(near % sides)]);
-            if (best < lowest) shield = 0.0f;
+            if (best < lowest) return 0.0f;
             // Враг ниже: луч идёт вниз, и невысокая преграда закрывает больше своей высоты.
-            else if (source.z > floor + best) shield = std::min(shield, best);
+            if (source.z > floor + best) shield = std::min(shield, best);
         }
-        if (shield == 0.0f) break;
     }
+    return shield;
+}
+
+// Быстрая прикидка без лучей. Может обещать лишнее, проверят лучи.
+CoverFinder::Promise CoverFinder::promise(const Place& place, const Dangers& dangers, Width width) const {
+    const float lowest = body_.at(Stance::Prone, false).top_m - touch_m;
     Promise result;
-    result.shield_m = shield;
-    for (const Danger& danger : dangers) {
-        const bool unshielded = (danger.by_trench && place.pit_m >= lowest) || (danger.by_overhead && place.roof) ||
-                                (danger.above && danger.by_concealment && place.roof);
-        result.saves_unshielded += unshielded ? 1 : 0;
-        result.saves += unshielded || (danger.directed() && shield > 0.0f) ? 1 : 0;
+    for (std::size_t g = 0; g < dangers.groups(); ++g) {
+        const auto group = dangers.group(g);
+        float shield = shield_from(place, group);
+        if (shield > 0.0f && width == Width::Check && !wide_shield(place, group)) shield = 0.0f;
+        if (shield > 0.0f) result.shielded |= only(g);
+        // Если угрозы порознь, та, от которой заслон не нужен, роста не обещает.
+        if (!dangers.apart() || group.front().directed()) result.shield_m = std::max(result.shield_m, shield);
+        for (std::size_t i = 0; i < group.size(); ++i) {
+            const Danger& danger = group[i];
+            const bool unshielded = (danger.by_trench && place.pit_m >= lowest) || (danger.by_overhead && place.roof) ||
+                                    (danger.above && danger.by_concealment && place.roof);
+            if (!unshielded && !(danger.directed() && shield > 0.0f)) continue;
+            ++result.saves;
+            result.saved |= only(g * dangers.group_size + i);
+        }
     }
     return result;
 }
@@ -309,7 +326,7 @@ bool CoverFinder::shielded(Vec3 point, Vec3 source, RayKind ray, Shields shields
 }
 
 // Закрыто ли всё тело от всех направленных угроз. Тело повёрнуто к угрозе, лежащий вытянут вдоль взгляда.
-bool CoverFinder::hidden(Vec3 p, const BodyShape& shape, const std::vector<Danger>& dangers, RayKind ray, Shields shields) const {
+bool CoverFinder::hidden(Vec3 p, const BodyShape& shape, std::span<const Danger> dangers, RayKind ray, Shields shields) const {
     int guess = 0;
     for (const float height : {1.0f, 0.5f, 0.05f}) {  // сначала макушка: её видно чаще
         for (const Danger& danger : dangers) {
@@ -337,11 +354,11 @@ bool CoverFinder::hidden(Vec3 p, const BodyShape& shape, const std::vector<Dange
 }
 
 // Лучшая поза в этом месте. Пусто: место ни от чего не спасает.
-std::optional<CoverFinder::Shelter> CoverFinder::shelter_at(Vec3 p, float pit_m, bool roof, const std::vector<Danger>& dangers, Shields shields,
-                                                            float shield_m, Awareness& aware) const {
-    const bool directed = std::any_of(dangers.begin(), dangers.end(), [](const Danger& d) { return d.directed(); });
-    const bool conceals = std::any_of(dangers.begin(), dangers.end(), [](const Danger& d) { return d.by_concealment; });
-    const bool sky = std::any_of(dangers.begin(), dangers.end(), [](const Danger& d) { return d.above && d.by_concealment; });
+std::optional<CoverFinder::Shelter> CoverFinder::shelter_at(Vec3 p, float pit_m, bool roof, const Dangers& dangers, Shields shields,
+                                                            const Promise& promise, Awareness& aware) const {
+    const auto any = [](std::span<const Danger> group, auto&& is) { return std::any_of(group.begin(), group.end(), is); };
+    // Про листву прикидка не знает, тогда надеемся на всё.
+    const std::size_t hope = any(dangers.all, [](const Danger& d) { return d.by_concealment; }) ? dangers.all.size() : promise.saves;
     std::optional<Shelter> best;
     for (const Stance stance : stances) {
         const BodyShape& shape = body_.at(stance, false);
@@ -349,30 +366,42 @@ std::optional<CoverFinder::Shelter> CoverFinder::shelter_at(Vec3 p, float pit_m,
         shelter.stance = stance;
         shelter.overhead = roof;
         shelter.trench = pit_m >= shape.top_m - touch_m;
-        const bool low_enough = shape.top_m <= shield_m + touch_m;
-        // Сначала быстрая проверка, закрыт ли он на самом деле, потом знает ли он, чем закрыт.
-        const auto covered = [&](RayKind ray, Shields by) {
-            return hidden(p, shape, dangers, ray, by) && knows_shield(p, shape, dangers, ray, by, aware);
-        };
-        shelter.parapet = directed && low_enough && covered(RayKind::Bullet, shields);
-        // Листва в walls_near не входит, поэтому взгляд проверяем настоящим лучом.
-        const Shields seen_through = shields == Shields::Ground ? Shields::Near : shields;
-        const bool unseen = shelter.parapet || (conceals && (!directed || covered(RayKind::Sight, seen_through)));
-        shelter.concealment = unseen && (!sky || roof);
-        for (const Danger& danger : dangers) {
-            const bool saved = (danger.by_parapet && !danger.above && shelter.parapet) || (danger.by_trench && shelter.trench) ||
-                               (danger.by_overhead && shelter.overhead) || (danger.by_concealment && shelter.concealment);
-            shelter.saves += saved ? 1 : 0;
+        const bool low_enough = shape.top_m <= promise.shield_m + touch_m;
+        for (std::size_t g = 0; g < dangers.groups(); ++g) {
+            const auto group = dangers.group(g);
+            const bool directed = any(group, [](const Danger& d) { return d.directed(); });
+            const bool conceals = any(group, [](const Danger& d) { return d.by_concealment; });
+            const bool sky = any(group, [](const Danger& d) { return d.above && d.by_concealment; });
+            // Сначала быстрая проверка, закрыт ли он на самом деле, потом знает ли он, чем закрыт.
+            const auto covered = [&](RayKind ray, Shields by) {
+                return hidden(p, shape, group, ray, by) && knows_shield(p, shape, group, ray, by, aware);
+            };
+            const bool parapet = directed && low_enough && (promise.shielded & only(g)) != 0 && covered(RayKind::Bullet, shields);
+            // Листва в walls_near не входит, поэтому взгляд проверяем настоящим лучом.
+            const Shields seen_through = shields == Shields::Ground ? Shields::Near : shields;
+            const bool unseen = parapet || (conceals && (!directed || covered(RayKind::Sight, seen_through)));
+            const bool concealment = unseen && (!sky || roof);
+            shelter.parapet = shelter.parapet || parapet;
+            shelter.concealment = shelter.concealment || concealment;
+            for (std::size_t i = 0; i < group.size(); ++i) {
+                const Danger& danger = group[i];
+                const bool saved = (danger.by_parapet && !danger.above && parapet) || (danger.by_trench && shelter.trench) ||
+                                   (danger.by_overhead && shelter.overhead) || (danger.by_concealment && concealment);
+                if (!saved) continue;
+                ++shelter.saves;
+                shelter.saved |= only(g * dangers.group_size + i);
+                shelter.saves_from.push_back(danger.index);
+            }
         }
-        if (shelter.saves > (best ? best->saves : 0)) best = shelter;
-        if (best && best->saves == dangers.size()) break;
+        if (shelter.saves > (best ? best->saves : 0)) best = std::move(shelter);
+        if (best && best->saves >= hope) break;  // ниже лучше уже не станет
     }
     if (!best) return std::nullopt;
-    best->can_return_fire = can_return_fire(p, best->stance, dangers);
+    best->can_return_fire = can_return_fire(p, best->stance, dangers.all);
     return best;
 }
 
-bool CoverFinder::can_return_fire(Vec3 p, Stance stance, const std::vector<Danger>& dangers) const {
+bool CoverFinder::can_return_fire(Vec3 p, Stance stance, std::span<const Danger> dangers) const {
     const Vec3 muzzle = p + Vec3{0.0f, 0.0f, body_.at(stance, true).muzzle_m};
     int guess = 0;
     return std::any_of(dangers.begin(), dangers.end(), [&](const Danger& danger) {
@@ -391,7 +420,7 @@ Stance CoverFinder::highest_stance(const Place& place, const Promise& promise) c
 }
 
 // Отстреливаться можно хотя бы в одной из поз, в которых место может укрыть.
-bool CoverFinder::may_return_fire(const Place& place, Stance highest, const std::vector<Danger>& dangers) const {
+bool CoverFinder::may_return_fire(const Place& place, Stance highest, std::span<const Danger> dangers) const {
     const Vec3 p = on_ground(ground_.stand(place.cell));
     return std::any_of(std::begin(stances), std::end(stances),
                        [&](Stance stance) { return stance >= highest && can_return_fire(p, stance, dangers); });
@@ -419,7 +448,7 @@ bool CoverFinder::sees_shield(Vec3 at, const Obstacle* obstacle, Vec3 eye) const
 
 // Закрывает ли тело то, о чём боец знает. Преграду, которой он не видит, пропускаем, будто её нет, и ищем за ней дальше:
 // иначе он узнал бы о ней из ответа.
-bool CoverFinder::knows_shield(Vec3 p, const BodyShape& shape, const std::vector<Danger>& dangers, RayKind ray, Shields shields,
+bool CoverFinder::knows_shield(Vec3 p, const BodyShape& shape, std::span<const Danger> dangers, RayKind ray, Shields shields,
                                Awareness& aware) const {
     const bool place_is_familiar = familiar(ground(p), aware.query);
     // В знакомом месте знакомо и то, что рядом с ним.
@@ -525,6 +554,7 @@ CoverSpot CoverFinder::describe(Vec3 p, const Shelter& shelter) {
     if (shelter.overhead) spot.gives.push_back(Protection::Overhead);
     if (shelter.concealment) spot.gives.push_back(Protection::Concealment);
     spot.can_return_fire = shelter.can_return_fire;
+    spot.saves_from = shelter.saves_from;
     return spot;
 }
 
@@ -547,16 +577,17 @@ void CoverFinder::for_each_place(Vec2 center, double radius_m, Visit&& visit) co
 std::vector<CoverSpot> CoverFinder::find(const CoverQuery& query) const {
     const Vec2 from = ground(query.from);
     if (query.max_count == 0 || !is_finite(query.from) || !is_finite(query.eye) || !terrain_.contains(from)) return {};
-    const std::vector<Danger> dangers = read_threats(query);
-    if (dangers.empty()) return {};
+    const Dangers dangers = read_threats(query);
+    if (dangers.all.empty()) return {};
 
     Awareness aware{query, {}};
     std::vector<Found> found;
+    const Promise anything{dangers.all.size(), every_danger, every_danger, std::numeric_limits<float>::infinity()};
     if (const auto here = shelter_at(on_ground(from), pit_at(from), terrain_.has_overhead_cover(on_ground(from)), dangers, Shields::Any,
-                                     std::numeric_limits<float>::infinity(), aware)) {
+                                     anything, aware)) {
         CoverSpot spot = describe(on_ground(from), *here);
         spot.is_current = true;
-        found.push_back({std::move(spot), here->saves, merit(*here)});
+        found.push_back({std::move(spot), here->saves, merit(*here), here->saved});
     }
 
     struct Candidate {
@@ -581,7 +612,7 @@ std::vector<CoverSpot> CoverFinder::find(const CoverQuery& query) const {
         const auto old = static_cast<std::ptrdiff_t>(candidates.size());
         for_each_place(from, gathered_m, [&](const Place& place, double away) {
             if (away <= inner || !routes.connected(place.cell)) return;
-            if (const Promise hope = promise(place, dangers); hope.saves > 0) candidates.push_back({away, &place, hope});
+            if (const Promise hope = promise(place, dangers, Width::Guess); hope.saves > 0) candidates.push_back({away, &place, hope});
         });
         std::sort(candidates.begin() + old, candidates.end(), [](const Candidate& a, const Candidate& b) {
             return std::tuple(a.away, a.place->cell) < std::tuple(b.away, b.place->cell);
@@ -596,33 +627,29 @@ std::vector<CoverSpot> CoverFinder::find(const CoverQuery& query) const {
             candidate.checked = true;
             const Vec3 p = on_ground(ground_.stand(candidate.place->cell));
             // Знает ли боец о месте, спрашиваем до проверки тела: это несколько лучей вместо сотен.
-            float& shield = candidate.promise.shield_m;
-            if (shield > 0.0f && !wide_shield(*candidate.place, dangers)) {
-                shield = 0.0f;
-                candidate.promise.saves = candidate.promise.saves_unshielded;
-                if (candidate.promise.saves == 0) return candidate.shelter;
-            }
+            if (candidate.promise.shield_m > 0.0f) candidate.promise = promise(*candidate.place, dangers, Width::Check);
+            if (candidate.promise.saves == 0) return candidate.shelter;
             if (!knows(p, query)) return candidate.shelter;
             const bool roof = candidate.place->roof && knows_roof(p, query);
             candidate.shelter = shelter_at(p, candidate.place->pit_m, roof, dangers,
-                                           candidate.place->walls_near ? Shields::Near : Shields::Ground, candidate.promise.shield_m, aware);
+                                           candidate.place->walls_near ? Shields::Near : Shields::Ground, candidate.promise, aware);
         }
         return candidate.shelter;
     };
     // Годится ли лучшее, чем это место может оказаться. Стрельбу проверяем, только когда от неё зависит ответ.
-    const bool concealment_helps = std::any_of(dangers.begin(), dangers.end(), [](const Danger& d) { return d.by_concealment; });
+    const bool concealment_helps = std::any_of(dangers.all.begin(), dangers.all.end(), [](const Danger& d) { return d.by_concealment; });
     const auto may_be = [&](Candidate& candidate, auto&& good) {
         // Листву прикидка не видит, а от взгляда она закрывает и выше преграды: тогда обещаем всё.
         const Stance highest = concealment_helps ? Stance::Standing : highest_stance(*candidate.place, candidate.promise);
-        const std::size_t saves = concealment_helps ? dangers.size() : candidate.promise.saves;
+        const std::size_t saves = concealment_helps ? dangers.all.size() : candidate.promise.saves;
         const auto hope = [&](bool fire) { return Merit{saves, fire, -static_cast<int>(highest)}; };
         if (!good(hope(true))) return false;
         if (good(hope(false))) return true;
-        if (!candidate.may_fire) candidate.may_fire = may_return_fire(*candidate.place, highest, dangers);
+        if (!candidate.may_fire) candidate.may_fire = may_return_fire(*candidate.place, highest, dangers.all);
         return *candidate.may_fire;
     };
-    // needed: от скольких угроз место должно спасать в этом проходе.
-    const auto search = [&](std::size_t needed) {
+    // needed: от скольких угроз место должно спасать в этом проходе. enough: сколько ближних таких мест хватит.
+    const auto search = [&](std::size_t needed, std::size_t enough) {
         for (std::size_t next = 0;; ++next) {
             // Сравнивать будем с соседями в пределах refine_m, поэтому они уже должны быть в списке.
             while ((next >= candidates.size() || candidates[next].away > gathered_m - refine_m) && gather_more()) {}
@@ -631,20 +658,22 @@ std::vector<CoverSpot> CoverFinder::find(const CoverQuery& query) const {
             if (candidate.promise.saves < needed) continue;
             const Vec2 center = ground_.stand(candidate.place->cell);
             // Рядом уже есть место не хуже. Лучшее место рядом с худшим оставляем: лёжа у окопа боец должен узнать про окоп.
-            const auto crowded = [&](Vec2 p, const Merit& value) {
+            // Если угрозы порознь, место от другой угрозы тоже нужно: за камнем с той стороны и с этой.
+            const auto crowded = [&](Vec2 p, const Merit& value, DangerSet saved) {
                 return std::any_of(found.begin(), found.end(), [&](const Found& f) {
-                    return distance(ground(f.spot.position), p) < numbers_.spot_spacing_m && f.merit >= value;
+                    return distance(ground(f.spot.position), p) < numbers_.spot_spacing_m && f.merit >= value && (!dangers.apart() || (saved & ~f.saved) == 0);
                 });
             };
             // Путь не короче прямой, поэтому дальше ничего ближе уже не найдётся.
             const auto closer = std::count_if(found.begin(), found.end(), [&](const Found& f) {
                 return f.saves >= needed && f.spot.path_length_m <= candidate.away;
             });
-            if (static_cast<std::size_t>(closer) >= query.max_count) return;
-            if (crowded(center, {dangers.size(), true, 0})) continue;  // лучше уже не бывает
-            if (!candidate.checked && !may_be(candidate, [&](const Merit& m) { return !crowded(center, m); })) continue;
+            if (static_cast<std::size_t>(closer) >= enough) return;
+            const DangerSet hope = concealment_helps ? every_danger : candidate.promise.saved;
+            if (crowded(center, {dangers.all.size(), true, 0}, hope)) continue;  // лучше уже не бывает
+            if (!candidate.checked && !may_be(candidate, [&](const Merit& m) { return !crowded(center, m, hope); })) continue;
             auto best = check(candidate);
-            if (!best || candidate.promise.saves < needed || best->saves < needed || crowded(center, merit(*best))) continue;
+            if (!best || candidate.promise.saves < needed || best->saves < needed || crowded(center, merit(*best), best->saved)) continue;
             const Place* best_place = candidate.place;
             for_each_place(center, std::min(refine_m, 0.5f * numbers_.spot_spacing_m), [&](const Place& place, double) {
                 const std::int32_t index = candidate_of[static_cast<std::size_t>(&place - places_.data())];
@@ -652,7 +681,7 @@ std::vector<CoverSpot> CoverFinder::find(const CoverQuery& query) const {
                 Candidate& neighbour = candidates[static_cast<std::size_t>(index)];
                 if (!neighbour.checked && !may_be(neighbour, [&](const Merit& m) { return m > merit(*best); })) return;
                 const auto& other = check(neighbour);
-                if (other && merit(*other) > merit(*best) && !crowded(ground_.stand(place.cell), merit(*other))) {
+                if (other && merit(*other) > merit(*best) && !crowded(ground_.stand(place.cell), merit(*other), other->saved)) {
                     best = other;
                     best_place = &place;
                 }
@@ -662,14 +691,15 @@ std::vector<CoverSpot> CoverFinder::find(const CoverQuery& query) const {
             if (!length_m) continue;
             CoverSpot spot = describe(on_ground(chosen), *best);
             spot.path_length_m = static_cast<float>(*length_m);
-            found.push_back({std::move(spot), best->saves, merit(*best)});
+            found.push_back({std::move(spot), best->saves, merit(*best), best->saved});
         }
     };
-    search(dangers.size());
-    if (dangers.size() > 1 && found.size() < query.max_count) search(1);
+    // Просят и неполные: половину ответа оставляем им, иначе далёкие полные места вытеснили бы окоп в двух шагах.
+    search(dangers.all.size(), dangers.apart() ? (query.max_count + 1) / 2 : query.max_count);
+    if (dangers.all.size() > 1 && (dangers.apart() || found.size() < query.max_count)) search(1, query.max_count);
 
     std::stable_sort(found.begin(), found.end(), [&](const Found& a, const Found& b) {
-        const bool a_full = a.saves == dangers.size(), b_full = b.saves == dangers.size();
+        const bool a_full = a.saves == dangers.all.size(), b_full = b.saves == dangers.all.size();
         return a_full != b_full ? a_full : a.spot.path_length_m < b.spot.path_length_m;
     });
     // Место под самим бойцом в ответе остаётся всегда.

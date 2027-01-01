@@ -179,6 +179,7 @@ struct CoverQuery {
     std::span<const Threat> threats;
     float max_distance_m = 0.0f;
     std::uint32_t max_count = 0;
+    bool include_partial = false;  // отдать и места, где заслон закрывает лишь от части угроз. Они идут после полных
 };
 
 struct CoverSpot {
@@ -188,6 +189,7 @@ struct CoverSpot {
     float path_length_m = 0.0f;
     bool is_current = false;  // боец уже здесь, путь нулевой
     bool can_return_fire = false;
+    std::vector<std::uint32_t> saves_from;  // от каких угроз спасает: номера в CoverQuery::threats по возрастанию
 };
 
 class Navigation {
