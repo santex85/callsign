@@ -12,7 +12,7 @@
 namespace callsign {
 namespace {
 
-void require(bool ok, const char* message) {
+void require(bool ok, const std::string& message) {
     if (!ok) throw std::invalid_argument(message);
 }
 
@@ -29,11 +29,23 @@ void check_parts(const Parts& p) {
             "не все части подключены");
 }
 
-void check_flares(const std::vector<ScriptedFlare>& flares, const std::vector<FlareType>& types) {
+void check_flares(const std::vector<ScriptedFlare>& flares, const std::vector<FlareType>& types, const Terrain& terrain) {
+    for (const FlareType& type : types) {
+        for (const char* name : {"burn_time_s", "descent_mps", "intensity_cd"}) {
+            require(type.numbers.contains(name), "у осветительной мины " + type.name + " нет числа " + name);
+        }
+    }
     for (const ScriptedFlare& flare : flares) {
         require(flare.tick >= 1, "осветительная мина не может загореться раньше первого шага");
         require(flare.type.value < types.size(), "в каталоге нет такой осветительной мины");
         require(is_finite(flare.position), "у осветительной мины положение не число");
+        // Факел на земле не считаем, поэтому он должен догореть в воздухе.
+        const ParameterTable& numbers = types[flare.type.value].numbers;
+        const double lowest = static_cast<double>(flare.position.z) -
+                              numbers.at("burn_time_s").value * numbers.at("descent_mps").value;
+        const Vec2 place = ground(flare.position);
+        const float land = terrain.contains(place) ? terrain.height_at(place) : 0.0f;
+        require(lowest >= static_cast<double>(land), "осветительная мина загорелась слишком низко: она упадёт раньше, чем догорит");
     }
 }
 
@@ -53,7 +65,7 @@ Battle::Battle(BattleSetup setup, Parts parts, const Catalog& catalog, LoopSetti
       settings_((check_settings(settings), settings)),
       workers_(settings.threads) {
     check_parts(parts_);
-    check_flares(setup_.scripted_flares, flare_types_);
+    check_flares(setup_.scripted_flares, flare_types_, *parts_.terrain);
     require(std::isfinite(setup_.environment.haze_visibility_m) && setup_.environment.haze_visibility_m >= 0.0f,
             "видимость в дымке должна быть числом не меньше нуля");
     require(body_shapes_.complete(), "в каталоге не для всех поз есть размеры тела");

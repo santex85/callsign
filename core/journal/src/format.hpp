@@ -34,7 +34,7 @@ inline constexpr std::string_view signature = "CALLSIGN";
 // Поднять, если смысл данных изменился, а поля нет: вставлено или переставлено значение enum, число стало
 // в других единицах. Это само не поймается. Новое или переименованное поле не даст собрать код,
 // перестановку полей заметит schema().
-inline constexpr std::uint32_t version = 1;
+inline constexpr std::uint32_t version = 2;
 inline constexpr std::size_t whole_frame_every = 100;
 inline constexpr std::size_t fighter_blocks = 6;
 
@@ -405,14 +405,19 @@ inline std::size_t get_varint(std::span<const std::uint8_t>& in) {
     throw std::runtime_error("данные не разобрать");
 }
 
-// Дописывает в out разницу now с before: длина now, затем пары «сколько байтов не изменилось»,
+// Дописывает в out разницу now с before. Ничего не изменилось: один нулевой байт, так бывает чаще всего.
+// Иначе длина now плюс один, затем пары «сколько байтов не изменилось»,
 // «сколько изменилось» и сами изменившиеся байты, сложенные с прежними по XOR.
 // Чего в before нет, то считается нулём.
 inline void pack(const Bytes& before, const Bytes& now, Bytes& out) {
     const auto changed = [&](std::size_t i) -> std::uint8_t {
         return static_cast<std::uint8_t>(now[i] ^ (i < before.size() ? before[i] : 0u));
     };
-    put_varint(out, now.size());
+    if (now == before) {
+        out.push_back(0);
+        return;
+    }
+    put_varint(out, now.size() + 1);
     std::size_t at = 0;
     while (at < now.size()) {
         std::size_t start = at;
@@ -431,7 +436,9 @@ inline void pack(const Bytes& before, const Bytes& now, Bytes& out) {
 
 // Обратное к pack: превращает прежний блок в новый и сдвигает in за прочитанное.
 inline void unpack(std::span<const std::uint8_t>& in, Bytes& block) {
-    const std::size_t size = get_varint(in);
+    const std::size_t size_plus_one = get_varint(in);
+    if (size_plus_one == 0) return;
+    const std::size_t size = size_plus_one - 1;
     block.resize(size);
     std::size_t at = 0;
     while (at < size) {

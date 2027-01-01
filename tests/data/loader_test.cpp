@@ -5,39 +5,12 @@
 #include <string>
 
 #include "doctest/doctest.h"
+#include "temp_dir.hpp"
 
 using namespace callsign;
 namespace fs = std::filesystem;
 
 namespace {
-
-// Своя папка на каждую проверку: их могут запускать одновременно.
-class TempDir {
-public:
-    TempDir() {
-        for (int i = 0;; ++i) {
-            path_ = fs::temp_directory_path() / ("callsign_data_test_" + std::to_string(i));
-            if (fs::create_directory(path_)) return;
-        }
-    }
-    ~TempDir() {
-        std::error_code ignored;
-        fs::remove_all(path_, ignored);
-    }
-    TempDir(const TempDir&) = delete;
-    TempDir& operator=(const TempDir&) = delete;
-
-    fs::path write(const std::string& name, const std::string& text) const {
-        const fs::path file = path_ / name;
-        fs::create_directories(file.parent_path());
-        std::ofstream(file, std::ios::binary) << text;
-        return file;
-    }
-    const fs::path& path() const { return path_; }
-
-private:
-    fs::path path_;
-};
 
 template <class Load>
 void check_error(const fs::path& file, int line, const std::string& part_of_message, Load load) {
@@ -321,6 +294,8 @@ TEST_CASE("каталог: ошибки") {
     check_error(part, 1, "нет в common", load);
     dir.write("state/weapons.toml", "[[weapon]]\nname = \"Автомат\"\n[weapon.numbers]\nfear = 1\n");
     check_error(part, 4, "нет диапазона и пометки", load);
+    dir.write("state/weapons.toml", "[[weapon]]\nname = \"Автомат\"\n[weapon.numbers]\nfear = { value = 1, min = 0, max = 1 }\n");
+    check_error(part, 4, "ровно одна пометка", load);
     fs::remove(part);
 
     fs::remove(common);
