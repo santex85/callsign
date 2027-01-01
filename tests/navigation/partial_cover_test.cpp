@@ -38,7 +38,7 @@ TEST_CASE("стрелки с двух сторон: по просьбе каме
     CHECK(ask.covers().empty());  // не просили: как раньше
     bool near_side = false, far_side = false;
     Ask all = partial(ask);
-    all.familiar = {{{50, 52, 0}, 3}};
+    all.familiar.push_back({{50, 52, 0}, 3});
     for (const CoverSpot& spot : all.covers()) {
         CHECK(gives(spot, Protection::Parapet));
         if (spot.position.y < 52) {
@@ -55,7 +55,7 @@ TEST_CASE("стрелки с двух сторон: по просьбе каме
     CHECK(far_side);
     SUBCASE("угроза, от которой не прячутся, номера не сдвигает") {
         Threat tripwire;
-        tripwire.saved_by = {Protection::GoAround};
+        tripwire.saved_by.push_back(Protection::GoAround);
         Ask shifted = ask;
         shifted.threats.insert(shifted.threats.begin(), tripwire);
         const auto covers = partial(shifted).covers();
