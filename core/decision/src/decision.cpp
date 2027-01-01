@@ -563,9 +563,9 @@ const Tick since = in_.clock.tick - running_ticks();
             const float r = risk(stance, false, here_);
             if (r < least - n_.comfort) best = stance, least = r;  // без нужды не ложится
         }
-        // Последняя ушла из руки: дело ещё идёт, но осталось только спрятаться.
+        // Граната уже улетела: дело ещё идёт, но осталось только спрятаться.
         const bool thrown = in_.activity.action.kind == ActionKind::ThrowGrenade &&
-                            (in_.activity.phase == ActionPhase::Done || (running_ && self_.loadout.grenades <= 0));
+                            (in_.activity.phase == ActionPhase::Done || (running_ && in_.activity.grenade == GrenadeIn::Air));
         // Ждёт взрыва: не возится, пока укрыт и так.
         if ((thrown || awaits_burst()) && !self_.pose.exposed && is_covered()) best = self_.pose.stance;
         const bool settled = best == self_.pose.stance && !self_.pose.exposed;
@@ -836,17 +836,18 @@ const Tick since = in_.clock.tick - running_ticks();
         if (!empty && !is_covered()) option.add(Argument::Cover, -n_.unsafe_weight * risk(self_.pose.stance, false, here_), "не на виду же");
     }
 
-    // Уже встал на бросок и взялся за гранату: кольцо выдернуто, назад её не положишь. Бросает туда, куда решил,
-    // даже если врага стало видно, не видно вовсе или рядом бьют. Передумает, только если
-    // к месту взрыва вышел свой или неопознанный. И пока ещё лежит, не взявшись за гранату.
+    // Граната в руке, кольцо выдернуто, назад её не положишь. Бросает туда, куда решил, даже если врага стало видно,
+    // не видно вовсе или рядом бьют. Передумает, только если к месту взрыва вышел свой или неопознанный.
+    // Пока поднимается или достаёт гранату, чека на месте: решает как обычно.
     bool is_throwing() const {
         const Vec3 burst = in_.activity.action.target;
-        return doing(ActionKind::ThrowGrenade) && self_.loadout.grenades > 0 && self_.pose.stance != Stance::Prone && !friend_near(burst) &&
+        return doing(ActionKind::ThrowGrenade) && in_.activity.grenade == GrenadeIn::Hand && !friend_near(burst) &&
                unknown_near(nullptr, burst) <= 0.0f;
     }
 
     void throw_grenade() {
         if (!grenade_ || self_.loadout.grenades <= 0) return;
+        if (doing(ActionKind::ThrowGrenade) && in_.activity.grenade == GrenadeIn::Air) return;  // сначала спрятаться от этой
         if (is_throwing()) {
             Option& option = make(Intent::Grenade, in_.activity.action);
             option.started = true;
@@ -862,7 +863,8 @@ const Tick since = in_.clock.tick - running_ticks();
             },
             [&](Vec3 place) { return friend_near(place); }, [&](const Contact& c) { return unknown_near(&c, c.last_position); });
         if (!target) return;
-        Option& option = make(Intent::Grenade, {ActionKind::ThrowGrenade, target->last_position, rising_stance()});
+        // Лёжа не бросают: опасность считает сразу для той позы, до которой придётся подняться, а не узнаёт о ней на полпути.
+        Option& option = make(Intent::Grenade, {ActionKind::ThrowGrenade, target->last_position, std::min(rising_stance(), Stance::Crouching)});
         weigh_rising(option);
         option.add(Argument::State, -n_.fear_weight * state_.fear, "страшно");
         option.add(Argument::Knowledge, n_.grenade_weight * best, is_seen(*target) ? "враг близко" : "враг рядом, пулей не достать");

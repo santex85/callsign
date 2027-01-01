@@ -30,6 +30,9 @@ struct Action {
 
 enum class ActionPhase : std::uint8_t { Running, Done, Failed, Interrupted };
 
+// Где граната при броске: ещё не достал, в руке без чеки, улетела.
+enum class GrenadeIn : std::uint8_t { Pouch, Hand, Air };
+
 // Ход выполнения. Всё, что нужно запомнить между шагами, лежит здесь, а не внутри части.
 struct ActionProgress {
     Action action;
@@ -38,6 +41,7 @@ struct ActionProgress {
     std::vector<Vec3> route;
     std::uint32_t route_step = 0;
     float blocked_s = 0.0f;  // сколько времени пройти мешают другие люди
+    GrenadeIn grenade = GrenadeIn::Pouch;  // только у броска
 };
 
 // Доводы, из которых складывается решение.
