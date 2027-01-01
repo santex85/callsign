@@ -321,6 +321,8 @@ private:
                     const std::size_t heard = unnamed_at(seen.position, seen.position_error_m);
                     if (heard != nobody) {
                         for (std::size_t k = 0; k < m_.persons_.size(); ++k) people_[who].danger[k] = std::max(people_[who].danger[k], people_[heard].danger[k]);
+                        std::optional<Tick>& fired = people_[who].contact.fired_at_me;
+                        fired = std::max(fired, people_[heard].contact.fired_at_me);  // пусто меньше любого шага
                         people_.erase(people_.begin() + static_cast<std::ptrdiff_t>(heard));
                         if (heard < who) --who;
                     }
@@ -410,6 +412,7 @@ private:
                         if (person.contact.side == in_.side) continue;  // это стрелял свой
                         const auto k = static_cast<std::size_t>(std::find_if(m_.persons_.begin(), m_.persons_.end(), [&](std::size_t i) { return &m_.kinds_[i] == &kind; }) - m_.persons_.begin());
                         person.danger[k] = std::max(person.danger[k], kind.danger_at(cue, distance));
+                        if (cue == Bullet) person.contact.fired_at_me = in_.clock.tick;
                         notice_again(person, sure, false);
                         continue;
                     }

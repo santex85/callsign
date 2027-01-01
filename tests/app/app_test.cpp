@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <set>
 #include <utility>
 
@@ -27,6 +28,31 @@ TEST_CASE("пустой бой на 60 секунд повторяется в о
     CHECK(empty_battle(8, 1, 60.0) == expected);
     CHECK(empty_battle(8, 4, 60.0) == expected);
     CHECK(empty_battle(8, 4, 60.0) == expected);
+}
+
+TEST_CASE("к началу боя каждый знает своё отделение, и только его") {
+    const BattleSetup setup = make_empty_battle(20, 10, 1);
+    for (std::uint32_t me = 0; me < setup.fighters.size(); ++me) {
+        const FighterSpec& fighter = setup.fighters[me];
+        const std::uint32_t first_of_side = me < 20 ? 0 : 20, last_of_side = me < 20 ? 20 : 30;
+        const std::uint32_t first = first_of_side + (me - first_of_side) / 8 * 8, last = std::min(first + 8, last_of_side);
+        std::set<std::uint32_t> known;
+        for (const Contact& contact : fighter.knowledge.contacts) {
+            REQUIRE(contact.subject.has_value());
+            known.insert(contact.subject->value);
+            CHECK(contact.side == fighter.side);
+            CHECK(contact.last_position == setup.fighters[contact.subject->value].pose.position);
+        }
+        CHECK(known.size() == last - first - 1);
+        CHECK(known.size() == fighter.knowledge.contacts.size());
+        CHECK_FALSE(known.contains(me));
+        CHECK((known.empty() || (*known.begin() >= first && *known.rbegin() < last)));
+    }
+
+    // Повторный вызов никого не удваивает.
+    BattleSetup again = setup;
+    introduce_squads(again);
+    CHECK(again.fighters[0].knowledge.contacts.size() == setup.fighters[0].knowledge.contacts.size());
 }
 
 TEST_CASE("число бойцов задаётся настройкой, все стоят на карте в разных местах") {
