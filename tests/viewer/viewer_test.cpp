@@ -211,7 +211,7 @@ TEST_CASE("ошибочные числа и ошибки бойца доходя
     mind.knowledge.contacts.push_back(contact);
     Threat threat;
     threat.time_to_react_s = 2.5f;
-    threat.saved_by.push_back(Protection::Trench);
+    threat.saved_by = std::vector<Protection>(1, Protection::Trench);
     mind.knowledge.threats.push_back(threat);
     Decision decision;
     decision.score = nan;
