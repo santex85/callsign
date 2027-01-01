@@ -3,7 +3,7 @@
 #include <string>
 
 #include "callsign/actions/stub.hpp"
-#include "callsign/ballistics/stub.hpp"
+#include "callsign/ballistics/ballistics.hpp"
 #include "callsign/data/loader.hpp"
 #include "callsign/decision/stub.hpp"
 #include "callsign/journal/journal.hpp"
@@ -29,6 +29,12 @@ void add_group(BattleSetup& setup, std::uint32_t count, Side side, float first_r
     }
 }
 
+// Числа одной части: data/<часть>/numbers.toml. Без папки данных таблица пустая.
+ParameterTable part_numbers(const AssemblyInput& input, const char* part) {
+    if (input.data_dir.empty()) return {};
+    return make_data()->load_parameters(input.data_dir / part / "numbers.toml");
+}
+
 }  // namespace
 
 // Приняли часть: заменить её строку на настоящую, остальные не трогать.
@@ -43,7 +49,7 @@ Parts assemble_parts(const AssemblyInput& input) {
     parts.state = make_stub_state();
     parts.decision = make_stub_decision();
     parts.actions = make_stub_actions();
-    parts.ballistics = make_stub_ballistics();
+    parts.ballistics = make_ballistics(*parts.terrain, input.catalog, part_numbers(input, "ballistics"));
     parts.journal = make_journal(input.record_file);
     return parts;
 }
