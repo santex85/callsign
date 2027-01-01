@@ -26,7 +26,7 @@ struct Numbers {
     float fear_answerable, fear_unanswered, answer_rarely, answer_sometimes, fear_crowd, fear_step, fear_step_jitter, fear_step_wound;
     float fear_rise_s, fear_fall_s, fear_noise;
     float fear_composure, fear_experience, fear_initiative, fear_speed_composure, doubt_observation;
-    float fear_stress, fear_fatigue, trust_relief, busy_relief, company_relief, company_care;
+    float fear_stress, fear_fatigue, trust_relief, busy_relief, busy_window_s, company_relief, company_care;
     float self_focused_from, self_focused_until, self_focused_discipline;
     float apathetic_from, apathetic_until, apathetic_stress;
     float freshness_per_day, fatigue_effort, fatigue_rest_s, fatigue_endurance;
@@ -69,6 +69,7 @@ struct Numbers {
         gain("fear_fatigue", fear_fatigue);
         part("trust_relief", trust_relief);
         part("busy_relief", busy_relief);
+        time("busy_window_s", busy_window_s);
         part("company_relief", company_relief);
         spread("company_care", company_care);
 
@@ -174,7 +175,8 @@ private:
     }
 
     // Насколько сильно пугает именно этого бойца и именно сейчас. Множитель к опасности.
-    float fearfulness(const StateInput& in) const {
+    // occupied: какую долю последнего времени он занят делом. Дело отвлекает и тогда, когда он на миг пригнулся.
+    float fearfulness(const StateInput& in, float occupied) const {
         const Character& c = in.character;
         const FighterState& s = in.previous;
         float company = 0.0f;  // помнит ли, что рядом свои. Расстояние до них сюда не приходит
@@ -187,7 +189,7 @@ private:
         result *= 1.0f + n_.fear_fatigue * s.fatigue;
         result *= 1.0f - n_.trust_relief * s.trust_in_commander;
         result *= 1.0f - unit(n_.company_relief * factor(c.care, n_.company_care)) * company;
-        if (is_busy(in.activity)) result *= 1.0f - n_.busy_relief;
+        result *= 1.0f - n_.busy_relief * occupied;
         return result;
     }
 
@@ -204,6 +206,8 @@ private:
                            factor(state.experience, 1.0f / n_.suppression_experience);
         state.suppression -= state.suppression * share(dt, n_.suppression_fall_s * hold);
 
+        state.occupied += ((is_busy(in.activity) ? 1.0f : 0.0f) - state.occupied) * share(dt, n_.busy_window_s);
+
         // Сильнее всего пугает худшая угроза, остальные добавляют часть.
         float worst = 0.0f, sum = 0.0f;
         for (const Threat& threat : in.knowledge.threats) {
@@ -213,7 +217,7 @@ private:
             worst = std::max(worst, fear);
             sum += fear;
         }
-        const float target = unit((worst + n_.fear_crowd * (sum - worst)) * fearfulness(in));
+        const float target = unit((worst + n_.fear_crowd * (sum - worst)) * fearfulness(in, state.occupied));
         const float speed = factor(c.composure, n_.fear_speed_composure);
         const float tau = target > state.fear ? n_.fear_rise_s * speed : n_.fear_fall_s / speed;
         state.fear += (target - state.fear) * share(dt, tau);
@@ -256,7 +260,7 @@ private:
         const float push = closeness * n_.suppression_step * random.between(1.0f - n_.suppression_jitter, 1.0f + n_.suppression_jitter);
         state.suppression += (1.0f - state.suppression) * unit(push);
         const float step = n_.fear_step * random.between(1.0f - n_.fear_step_jitter, 1.0f + n_.fear_step_jitter);
-        frighten(state, unit(scare(in.character, closeness, weapon.unanswered) * fearfulness(in)), step);
+        frighten(state, unit(scare(in.character, closeness, weapon.unanswered) * fearfulness(in, state.occupied)), step);
     }
 
     // Событие подталкивает страх к уровню, но выше этого уровня не поднимает.
@@ -277,7 +281,7 @@ private:
             state.wounds.push_back(wound);
             if (state.condition == Condition::Active) {
                 // На рану огнём не ответишь, и чем она тяжелее, тем резче испуг.
-                frighten(state, unit(scare(in.character, 1.0f, 1.0f) * fearfulness(in)), n_.fear_step_wound + wound.severity);
+                frighten(state, unit(scare(in.character, 1.0f, 1.0f) * fearfulness(in, state.occupied)), n_.fear_step_wound + wound.severity);
             }
             const bool vital = wound.region == BodyRegion::Head || wound.region == BodyRegion::Torso;
             if (vital && wound.severity >= n_.fatal_severity) state.condition = Condition::Dead;
