@@ -1,0 +1,545 @@
+#include "callsign/decision/decision.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <filesystem>
+#include <functional>
+#include <numeric>
+#include <set>
+#include <string>
+
+#include "callsign/data/loader.hpp"
+#include "doctest/doctest.h"
+
+using namespace callsign;
+
+namespace {
+
+const std::filesystem::path data_dir = CALLSIGN_DATA_DIR;
+
+const Catalog& catalog() {
+    static const Catalog all = make_data()->load_catalog(data_dir);
+    return all;
+}
+
+const ParameterTable& numbers() {
+    static const ParameterTable table = make_data()->load_parameters(data_dir / "decision" / "numbers.toml");
+    return table;
+}
+
+const DecisionPart& brain() {
+    static const auto part = make_decision(catalog(), numbers());
+    return *part;
+}
+
+WeaponId weapon(const std::string& name) {
+    for (std::uint32_t i = 0; i < catalog().weapons.size(); ++i) {
+        if (catalog().weapons[i].name == name) return {i};
+    }
+    throw std::invalid_argument(name);
+}
+
+// Обстановка, заданная вручную. Боец стоит в точке (50, 20), враг на севере.
+struct Situation {
+    Body self;
+    Character character;
+    FighterState state;
+    Knowledge knowledge;
+    Order order;
+    ActionProgress activity;
+    std::vector<CoverSpot> covers;
+    std::uint64_t seed = 1;
+    Tick tick = 1000;
+
+    Situation() {
+        self.pose = {{50.0f, 20.0f, 0.0f}, 1.57f, Stance::Standing, false};
+        self.loadout = {weapon("АК-74"), 30, 120, weapon("РГД-5"), 0, 2};
+    }
+    Decision decide() const {
+        return brain().decide({{tick, 20}, {seed, 7}, self, character, state, knowledge, order, activity, covers, {seed / 1000, 3}});
+    }
+
+    Situation& as(const std::string& name) {
+        static const auto all = make_data()->load_fighters(data_dir / "common" / "fighters.toml", catalog());
+        const auto found = std::find_if(all.begin(), all.end(), [&](const FighterSpec& f) { return f.name == name; });
+        REQUIRE(found != all.end());
+        character = found->character;
+        state = found->state;
+        return *this;
+    }
+    // Чужой и угроза от него. seen: видит прямо сейчас.
+    Situation& enemy(float metres, bool seen = true, float confidence = 1.0f, float danger = 0.7f) {
+        Contact c;
+        c.id = knowledge.next_contact_id++;
+        c.side = Side::Theirs;
+        c.last_position = self.pose.position + Vec3{0.0f, metres, 0.0f};
+        c.position_error_m = 1.0f;
+        c.confidence = confidence;
+        c.last_noticed = seen ? tick : tick - 200;
+        knowledge.contacts.push_back(c);
+        Threat t;
+        t.direction = {0.0f, 1.0f, 0.0f};
+        t.source = c.last_position;
+        t.confidence = confidence;
+        t.danger = danger;
+        t.saved_by = {Protection::Parapet, Protection::Smoke};
+        t.can_respond = CanRespond::Yes;
+        knowledge.threats.push_back(t);
+        return *this;
+    }
+    Situation& shelling(bool incoming = false) {
+        Threat t;
+        t.direction = {0.0f, 1.0f, 0.0f};
+        t.confidence = 1.0f;
+        t.danger = 0.8f;
+        t.saved_by = {Protection::Trench, Protection::Overhead};
+        t.can_respond = CanRespond::No;
+        if (incoming) t.time_to_react_s = 2.0f;
+        knowledge.threats.push_back(t);
+        return *this;
+    }
+    Situation& in_trench() {
+        covers.push_back({self.pose.position, Stance::Standing, {Protection::Parapet, Protection::Trench}, 0.0f, true, true});
+        return *this;
+    }
+    Situation& trench_at(Vec3 place) {
+        covers.push_back({place, Stance::Standing, {Protection::Parapet, Protection::Trench}, length(place - self.pose.position), false, true});
+        return *this;
+    }
+    Situation& way_back() {
+        for (float y = 18.0f; y > 0.0f; y -= 1.0f) knowledge.familiar.push_back({{50.0f, y, 0.0f}, 1.2f});
+        return *this;
+    }
+    Situation& doing(ActionKind kind, float elapsed_s, Vec3 target = {}, Stance stance = Stance::Standing, ActionPhase phase = ActionPhase::Running) {
+        activity = {{kind, target, stance}, phase, elapsed_s, {}, 0};
+        return *this;
+    }
+};
+
+bool has_argument(const Reason& reason, Argument argument) {
+    return std::any_of(reason.arguments.begin(), reason.arguments.end(), [&](const WeighedArgument& a) { return a.argument == argument; });
+}
+
+float weight(const Reason& reason, Argument argument) {
+    for (const WeighedArgument& a : reason.arguments) {
+        if (a.argument == argument) return a.weight;
+    }
+    return 0.0f;
+}
+
+const RejectedOption* rejected(const Decision& decision, ActionKind kind) {
+    const auto found = std::find_if(decision.rejected.begin(), decision.rejected.end(), [&](const RejectedOption& r) { return r.action.kind == kind; });
+    return found == decision.rejected.end() ? nullptr : &*found;
+}
+
+// В какой доле из ста зёрен решение такое.
+double share(Situation s, const std::function<bool(const Decision&)>& test) {
+    int yes = 0;
+    for (s.seed = 1; s.seed <= 100; ++s.seed) yes += test(s.decide()) ? 1 : 0;
+    return yes / 100.0;
+}
+
+double share(const Situation& s, ActionKind kind) {
+    return share(s, [&](const Decision& d) { return d.action.kind == kind; });
+}
+
+bool goes_back(const Decision& d) { return d.action.kind == ActionKind::MoveTo && d.action.target.y < 15.0f; }
+
+// Одна пуля, дальше тихо. Через сколько секунд выглянет. Подавление спадает одинаково у всех: здесь сравниваем только решение.
+double hidden_for(const std::string& name, std::uint64_t seed) {
+    Situation s;
+    s.as(name).in_trench().enemy(70.0f, false, 0.7f);
+    for (int i = 0; i < 300; ++i) {
+        const float t = 0.35f * static_cast<float>(i);
+        s.state.suppression = 0.8f * std::exp(-t / 12.5f);
+        s.tick = 1000 + 7 * i;
+        s.doing(ActionKind::Wait, t);
+        s.seed = seed * 1000 + static_cast<std::uint64_t>(i);
+        if (s.decide().action.kind != ActionKind::Wait) return t;
+    }
+    return 105.0;
+}
+
+double mean_hidden(const std::string& name) {
+    double sum = 0.0;
+    for (std::uint64_t seed = 1; seed <= 20; ++seed) sum += hidden_for(name, seed);
+    return sum / 20.0;
+}
+
+}  // namespace
+
+TEST_CASE("в любой обстановке есть причина, отвергнутые варианты и честный счёт") {
+    Random random(5, 5);
+    const auto pick = [&](int count) { return static_cast<int>(random.next() % static_cast<std::uint32_t>(count)); };
+    for (int i = 0; i < 20000; ++i) {
+        CAPTURE(i);
+        Situation s;
+        s.seed = random.next();
+        for (float* trait : {&s.character.composure, &s.character.discipline, &s.character.initiative, &s.character.care,
+                             &s.character.observation, &s.character.endurance, &s.state.suppression, &s.state.fear, &s.state.fatigue,
+                             &s.state.trust_in_commander, &s.state.experience}) {
+            *trait = random.unit();
+        }
+        s.state.fear_stage = static_cast<FearStage>(pick(3));
+        s.self.pose.stance = static_cast<Stance>(pick(3));
+        s.self.pose.exposed = pick(3) == 0;
+        s.self.loadout.rounds_loaded = pick(3) * 15;
+        s.self.loadout.rounds_spare = pick(3) * 30;
+        s.self.loadout.grenades = pick(3);
+        s.self.loadout.grenade = weapon(pick(2) ? "Ф-1" : "РГД-5");
+        for (int k = pick(3); k > 0; --k) s.enemy(random.between(3.0f, 120.0f), pick(2) == 0, random.unit(), random.unit());
+        if (pick(4) == 0) s.shelling(pick(2) == 0);
+        if (pick(2)) s.in_trench();
+        if (pick(2)) s.trench_at({random.between(20.0f, 80.0f), random.between(5.0f, 35.0f), 0.0f});
+        if (pick(2)) s.way_back();
+        if (pick(4) == 0) s.state.wounds.push_back({BodyRegion::Arm, 0.2f, random.unit()});
+        s.order = {static_cast<OrderKind>(pick(7)), {random.between(0.0f, 100.0f), random.between(0.0f, 100.0f), 0.0f}, 5.0f, static_cast<RiskLimit>(pick(3))};
+        s.doing(static_cast<ActionKind>(pick(8)), random.between(0.0f, 10.0f), {random.between(0.0f, 100.0f), 10.0f, 0.0f},
+                static_cast<Stance>(pick(3)), static_cast<ActionPhase>(pick(4)));
+
+        const Decision d = s.decide();
+        CHECK_FALSE(d.reason.text.empty());
+        CHECK(d.reason.text.back() != ' ');
+        REQUIRE_FALSE(d.rejected.empty());
+        CHECK(d.rejected.size() <= 5);
+        const auto honest = [](float score, const Reason& reason) {
+            const float sum = std::accumulate(reason.arguments.begin(), reason.arguments.end(), 0.0f,
+                                              [](float total, const WeighedArgument& a) { return total + a.weight; });
+            return std::isfinite(score) && std::abs(score - sum) < 1e-3f;
+        };
+        CHECK(honest(d.score, d.reason));
+        float above = d.score;
+        for (const RejectedOption& r : d.rejected) {
+            CHECK(honest(r.score, r.reason));
+            CHECK(r.score <= above);
+            CHECK_FALSE(r.reason.text.empty());
+            above = r.score;
+        }
+        if (d.keep_current) {
+            CHECK(s.activity.phase == ActionPhase::Running);
+            CHECK(d.action.kind == s.activity.action.kind);
+        }
+        // Невозможное не выбирает.
+        if (d.action.kind == ActionKind::Shoot) CHECK(s.self.loadout.rounds_loaded > 0);
+        if (d.action.kind == ActionKind::Reload) CHECK(s.self.loadout.rounds_spare > 0);
+        if (d.action.kind == ActionKind::ThrowGrenade) CHECK(s.self.loadout.grenades > 0);
+        if (d.action.kind == ActionKind::BandageSelf) CHECK_FALSE(s.state.wounds.empty());
+        if (s.state.fear_stage == FearStage::Apathetic) CHECK(has_argument(d.reason, Argument::State));
+        // Одинаковый вход даёт одинаковый ответ, а чужая сторона решает по тем же правилам.
+        if (i % 20 == 0) {
+            const Decision again = s.decide();
+            CHECK(again.score == d.score);
+            CHECK(again.reason.text == d.reason.text);
+            s.self.side = Side::Theirs;
+            for (Contact& c : s.knowledge.contacts) c.side = Side::Ours;
+            CHECK(s.decide().score == d.score);
+        }
+    }
+}
+
+TEST_CASE("одна и та же пуля: новичок лежит дольше, но не каждый раз") {
+    const double veteran = mean_hidden("Мастер"), novice = mean_hidden("Малёк");
+    MESSAGE("Мастер ", veteran, " с, Малёк ", novice, " с");
+    CHECK(novice > 1.5 * veteran);
+    std::set<double> veterans, novices;
+    for (std::uint64_t seed = 1; seed <= 40; ++seed) {
+        veterans.insert(hidden_for("Мастер", seed));
+        novices.insert(hidden_for("Малёк", seed));
+    }
+    CHECK(*novices.begin() < *veterans.rbegin());  // иногда новичок держится лучше опытного
+}
+
+TEST_CASE("каждая из шести черт что-то меняет") {
+    Situation s;
+    s.in_trench().way_back().enemy(40.0f, false);
+    s.order = {OrderKind::Hold, s.self.pose.position, 5.0f, RiskLimit::Normal};
+    s.state.fear = 0.5f;
+    s.state.fatigue = 0.5f;
+    s.state.wounds.push_back({BodyRegion::Arm, 0.2f, 0.6f});
+    Contact friendly;
+    friendly.side = Side::Ours;
+    friendly.confidence = 1.0f;
+    s.knowledge.contacts.push_back(friendly);
+    s.doing(ActionKind::Wait, 10.0f);
+    const auto scores = [](const Situation& situation) {
+        const Decision d = situation.decide();
+        float sum = d.score;
+        for (const RejectedOption& r : d.rejected) sum += r.score;
+        return sum;
+    };
+    for (float Character::* trait : {&Character::composure, &Character::discipline, &Character::initiative, &Character::care,
+                                     &Character::observation, &Character::endurance}) {
+        Situation low = s, high = s;
+        low.character.*trait = 0.0f;
+        high.character.*trait = 1.0f;
+        CHECK(std::abs(scores(low) - scores(high)) > 0.02f);
+    }
+}
+
+TEST_CASE("приказ это один из доводов: держит, но не любой ценой") {
+    Situation s;
+    s.in_trench().way_back().enemy(25.0f, false, 1.0f, 0.9f);
+    s.state.fear = 0.6f;
+    s.state.fear_stage = FearStage::SelfFocused;
+    s.doing(ActionKind::Wait, 1.0f);
+    CHECK(share(s, goes_back) > 0.9);
+
+    s.order = {OrderKind::Hold, s.self.pose.position, 5.0f, RiskLimit::Normal};
+    CHECK(share(s, goes_back) < 0.1);
+    const Decision stays = s.decide();
+    const RejectedOption* leaving = rejected(stays, ActionKind::MoveTo);
+    REQUIRE(leaving);
+    CHECK(weight(leaving->reason, Argument::Order) < 0.0f);
+    CHECK(leaving->reason.text == "Не отхожу: приказано держать место");
+
+    s.state.fear = 0.84f;
+    const Decision leaves = s.decide();
+    CHECK(goes_back(leaves));
+    CHECK(weight(leaves.reason, Argument::Order) < 0.0f);  // о приказе помнит и всё равно уходит
+
+    SUBCASE("дисциплинированного держит сильнее") {
+        s.state.fear = 0.7f;
+        Situation loose = s;
+        s.character.discipline = 1.0f;
+        loose.character.discipline = 0.0f;
+        CHECK(share(s, goes_back) < 0.1);
+        CHECK(share(loose, goes_back) > 0.9);
+    }
+    SUBCASE("доверие и предел риска это отдельные доводы") {
+        s.state.trust_in_commander = 1.0f;
+        s.order.risk = RiskLimit::SparePeople;
+        const Decision d = s.decide();
+        std::set<Argument> seen;
+        for (const WeighedArgument& a : d.reason.arguments) seen.insert(a.argument);
+        for (const RejectedOption& r : d.rejected) {
+            for (const WeighedArgument& a : r.reason.arguments) seen.insert(a.argument);
+        }
+        CHECK(seen.contains(Argument::Trust));
+        CHECK(seen.contains(Argument::RiskLimit));
+    }
+}
+
+TEST_CASE("без опасности идёт, куда приказано, а под пулями прыгает в ближний окоп") {
+    Situation s;
+    s.order = {OrderKind::Take, {70.0f, 20.0f, 0.0f}, 2.0f, RiskLimit::Normal};
+    Decision d = s.decide();
+    CHECK(d.action.kind == ActionKind::MoveTo);
+    CHECK(d.action.target == s.order.place);
+
+    s.enemy(60.0f).trench_at({50.0f, 3.0f, 0.0f}).trench_at({50.0f, 22.0f, 0.0f});
+    s.state.suppression = 0.9f;
+    for (const char* name : {"Мастер", "Кремень", "Лис", "Малёк"}) {
+        CAPTURE(name);
+        const float suppression = s.state.suppression;
+        s.as(name);
+        s.state.suppression = suppression;
+        CHECK(share(s, [](const Decision& each) { return each.action.kind == ActionKind::MoveTo && each.action.target.y == 22.0f; }) > 0.9);
+    }
+}
+
+TEST_CASE("в чистом поле под огнём падает, а рывок не длиннее пяти секунд") {
+    Situation s;
+    s.enemy(60.0f);
+    s.state.suppression = 0.9f;
+    // Просто падает или падает и сразу отвечает лёжа.
+    CHECK(share(s, [](const Decision& d) { return d.action.kind != ActionKind::MoveTo && d.action.stance == Stance::Prone; }) > 0.9);
+
+    s.knowledge = {};
+    s.enemy(60.0f, false);
+    s.state.suppression = 0.1f;
+    s.order = {OrderKind::Take, {90.0f, 20.0f, 0.0f}, 2.0f, RiskLimit::AtAnyCost};
+    s.character.discipline = 1.0f;
+    s.state.trust_in_commander = 1.0f;
+    s.doing(ActionKind::MoveTo, 2.0f, s.order.place);
+    CHECK(s.decide().keep_current);
+    s.doing(ActionKind::MoveTo, 4.6f, s.order.place);
+    CHECK(share(s, [](const Decision& d) { return d.action.kind == ActionKind::MoveTo; }) < 0.1);
+}
+
+TEST_CASE("стреляет только по чужому, который ещё в строю") {
+    Situation s;
+    s.in_trench().enemy(50.0f);
+    s.doing(ActionKind::Peek, 1.0f, {50.0f, 70.0f, 0.0f});
+    CHECK(share(s, ActionKind::Shoot) > 0.9);
+    Contact& c = s.knowledge.contacts.front();
+    SUBCASE("свой") { c.side = Side::Ours; }
+    SUBCASE("не понял, чей") { c.side.reset(); }
+    SUBCASE("убит") { c.condition = Condition::Dead; }
+    SUBCASE("выбыл") { c.condition = Condition::Incapacitated; }
+    s.knowledge.threats.clear();
+    CHECK(share(s, ActionKind::Shoot) == 0.0);
+}
+
+TEST_CASE("у противника свои и чужие наоборот") {
+    Situation s;
+    s.self.side = Side::Theirs;
+    s.in_trench().enemy(50.0f);
+    s.knowledge.contacts.front().side = Side::Ours;
+    s.doing(ActionKind::Peek, 1.0f, {50.0f, 70.0f, 0.0f});
+    CHECK(share(s, ActionKind::Shoot) > 0.9);
+    s.knowledge.contacts.front().side = Side::Theirs;
+    s.knowledge.threats.clear();
+    CHECK(share(s, ActionKind::Shoot) == 0.0);
+}
+
+TEST_CASE("по миномёту не стреляет, под подлёт не поднимается, на дно ложится") {
+    Situation s;
+    s.in_trench().shelling(true);
+    s.covers.front().stance = Stance::Prone;
+    s.doing(ActionKind::Wait, 30.0f);
+    CHECK(share(s, [](const Decision& d) { return d.action.kind == ActionKind::ChangeStance && d.action.stance == Stance::Prone; }) > 0.9);
+    CHECK(share(s, ActionKind::Shoot) == 0.0);
+    s.self.pose.stance = Stance::Prone;
+    CHECK(share(s, ActionKind::Peek) == 0.0);
+    // Мина упала, тихо: в паузе выглядывает.
+    s.knowledge.threats.front().time_to_react_s.reset();
+    CHECK(share(s, ActionKind::Peek) > 0.5);
+}
+
+TEST_CASE("граната: из окопа бросает и ждёт взрыва внизу, без укрытия не бросает") {
+    Situation s;
+    s.enemy(20.0f, false);
+    s.self.loadout.grenades = 2;
+    s.doing(ActionKind::Peek, 3.0f, {50.0f, 40.0f, 0.0f}, Stance::Standing, ActionPhase::Done);
+    for (const char* name : {"РГД-5", "Ф-1"}) {
+        CAPTURE(name);
+        s.self.loadout.grenade = weapon(name);
+        Situation trench = s;
+        trench.in_trench();
+        CHECK(share(trench, ActionKind::ThrowGrenade) > 0.9);
+        CHECK(share(s, ActionKind::ThrowGrenade) == 0.0);
+        // Бугор, за которым можно только лежать, не укрытие от осколков.
+        Situation bump = trench;
+        bump.covers.front() = {s.self.pose.position, Stance::Prone, {Protection::Parapet}, 0.0f, true, false};
+        CHECK(share(bump, ActionKind::ThrowGrenade) == 0.0);
+        // Рядом с целью свой.
+        Contact friendly;
+        friendly.side = Side::Ours;
+        friendly.confidence = 1.0f;
+        friendly.last_position = {55.0f, 38.0f, 0.0f};
+        trench.knowledge.contacts.push_back(friendly);
+        CHECK(share(trench, ActionKind::ThrowGrenade) == 0.0);
+    }
+    SUBCASE("после броска") {
+        s.in_trench();
+        const Vec3 burst{50.0f, 40.0f, 0.0f};
+        s.doing(ActionKind::ThrowGrenade, 1.2f, burst, Stance::Standing, ActionPhase::Done);
+        const Decision d = s.decide();
+        REQUIRE(d.action.kind == ActionKind::Wait);
+        CHECK(d.action.target == burst);
+        for (const float t : {0.5f, 2.0f, 4.2f}) {
+            s.doing(ActionKind::Wait, t, burst);
+            CHECK(share(s, [](const Decision& each) { return each.keep_current; }) == 1.0);
+        }
+        // Если всё-таки высунут, ложится и не забывает, чего ждёт.
+        s.self.pose.exposed = true;
+        s.doing(ActionKind::ThrowGrenade, 1.2f, burst, Stance::Standing, ActionPhase::Done);
+        const Decision down = s.decide();
+        CHECK(down.action.kind == ActionKind::ChangeStance);
+        CHECK(down.action.target == burst);
+        s.self.pose.exposed = false;
+        s.doing(ActionKind::ChangeStance, 0.4f, burst, down.action.stance, ActionPhase::Done);
+        CHECK(s.decide().action.target == burst);
+        CHECK(s.decide().action.kind == ActionKind::Wait);
+    }
+}
+
+TEST_CASE("слабую рану лечит, когда стихло, сильную сразу, но только в укрытии") {
+    Situation s;
+    s.enemy(60.0f, false);
+    s.doing(ActionKind::Wait, 0.5f);
+    s.state.suppression = 0.8f;
+    s.state.wounds.push_back({BodyRegion::Arm, 0.15f, 0.15f});
+    Situation trench = s;
+    trench.in_trench();
+    CHECK(share(trench, ActionKind::BandageSelf) < 0.1);
+    CHECK(share(s, ActionKind::BandageSelf) == 0.0);
+
+    Situation quiet = trench;
+    quiet.state.suppression = 0.0f;
+    quiet.knowledge.threats.front().confidence = quiet.knowledge.contacts.front().confidence = 0.2f;
+    CHECK(share(quiet, ActionKind::BandageSelf) > 0.9);
+
+    trench.state.wounds.front().bleeding = s.state.wounds.front().bleeding = 0.9f;
+    CHECK(share(trench, ActionKind::BandageSelf) > 0.9);
+    CHECK(share(s, ActionKind::BandageSelf) == 0.0);
+}
+
+TEST_CASE("на последних магазинах стреляет реже, с пустым перезаряжается") {
+    Situation s;
+    s.in_trench().enemy(50.0f);
+    const auto pause = [](Situation now) {
+        for (float t = 0.0f; t < 30.0f; t += 0.25f) {
+            now.doing(ActionKind::Peek, t, {50.0f, 70.0f, 0.0f});
+            if (now.decide().action.kind == ActionKind::Shoot) return t;
+        }
+        return 30.0f;
+    };
+    const float plenty = pause(s);
+    s.self.loadout.rounds_spare = 0;
+    const float last = pause(s);
+    CHECK(last > 2.0f * plenty);
+
+    // Кто бережёт раньше: за остаток отвечают дисциплина и хладнокровие.
+    s.self.loadout.rounds_spare = 30;
+    Situation master = s, match = s;
+    master.as("Мастер");
+    match.as("Спичка");
+    CHECK(pause(master) > pause(match));
+
+    s.self.loadout.rounds_loaded = 0;
+    CHECK(share(s, ActionKind::Reload) > 0.9);
+    CHECK(share(s, ActionKind::Shoot) == 0.0);
+}
+
+TEST_CASE("сорвавшийся замирает или бежит, причина это состояние") {
+    Situation s;
+    s.in_trench().way_back().enemy(40.0f);
+    s.state.fear = 0.95f;
+    s.state.fear_stage = FearStage::Apathetic;
+    s.order = {OrderKind::Hold, s.self.pose.position, 5.0f, RiskLimit::Normal};
+    Situation quiet = s, hasty = s;
+    quiet.character = {0.5f, 1.0f, 0.0f, 0.5f, 0.5f, 0.5f};
+    hasty.character = {0.5f, 0.0f, 1.0f, 0.5f, 0.5f, 0.5f};
+    CHECK(share(quiet, ActionKind::Wait) > 0.9);
+    CHECK(share(hasty, goes_back) > 0.9);
+    CHECK(quiet.decide().reason.text.find("оцепенел") != std::string::npos);
+    CHECK(weight(hasty.decide().reason, Argument::State) > 2.0f);
+}
+
+TEST_CASE("что только что не вышло, сразу не повторяет") {
+    Situation s;
+    s.in_trench().enemy(50.0f);
+    s.doing(ActionKind::Peek, 2.0f, {50.0f, 70.0f, 0.0f});
+    REQUIRE(s.decide().action.kind == ActionKind::Shoot);
+    s.doing(ActionKind::Shoot, 0.5f, {50.0f, 70.0f, 0.0f}, Stance::Standing, ActionPhase::Failed);
+    CHECK(share(s, ActionKind::Shoot) == 0.0);
+}
+
+TEST_CASE("мина под ногами: ходить не хочет") {
+    Situation s;
+    s.order = {OrderKind::Take, {70.0f, 20.0f, 0.0f}, 2.0f, RiskLimit::Normal};
+    REQUIRE(s.decide().action.kind == ActionKind::MoveTo);
+    Threat t;
+    t.danger = t.confidence = 1.0f;
+    t.saved_by = {Protection::GoAround, Protection::StandStill};
+    t.can_respond = CanRespond::Sometimes;
+    s.knowledge.threats.push_back(t);
+    const Decision d = s.decide();
+    CHECK(d.action.kind != ActionKind::MoveTo);
+    REQUIRE(rejected(d, ActionKind::MoveTo));
+    CHECK(rejected(d, ActionKind::MoveTo)->reason.text == "Не иду, куда приказано: под ногами мина");
+}
+
+TEST_CASE("плохие числа видно при создании") {
+    CHECK_THROWS_AS(make_decision(catalog(), ParameterTable{}), std::out_of_range);
+    ParameterTable broken = numbers();
+    Parameter prone = broken.at("exposure_prone");
+    prone.value = 0.9;
+    broken.set("exposure_prone", prone);
+    CHECK_THROWS_AS(make_decision(catalog(), broken), std::invalid_argument);
+    Catalog unfinished = catalog();
+    unfinished.weapons[weapon("АК-74").value].numbers = {};
+    CHECK_THROWS_AS(make_decision(unfinished, numbers()), std::out_of_range);
+    CHECK_NOTHROW(make_decision(Catalog{}, numbers()));
+}

@@ -1,0 +1,925 @@
+#include "callsign/decision/decision.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace callsign {
+namespace {
+
+constexpr float same_place_m = 1.5f;  // цель бега сдвинулась меньше: это то же самое дело
+
+float unit(float value) { return std::clamp(value, 0.0f, 1.0f); }
+
+// Во сколько раз черта меняет величину: 1 при средней черте, spread при 1, 1/spread при 0.
+float factor(float trait, float spread) { return std::pow(spread, 2.0f * unit(trait) - 1.0f); }
+
+// Черта от -1 до 1, ноль это «средне».
+float lean(float trait) { return 2.0f * unit(trait) - 1.0f; }
+
+float flat_distance(Vec3 a, Vec3 b) { return std::hypot(a.x - b.x, a.y - b.y); }
+
+struct Numbers {
+    float threat_weight, threat_composure, threat_fear, threat_crowd;
+    float exposure_crouching, exposure_prone, exposure_raised, exposure_covered, glance_share, comfort;
+    float run_full_m, crawl_slow, crawl_max_m, incoming_weight;
+    float suppression_weight, fresh_weight, suppression_move, fear_weight, fatigue_move, fatigue_endurance;
+    float impulse, impulse_rare, impulse_strong, impulse_fatigue, nerve_patience, nerve_weight, freeze_weight, panic_run, panic_run_from;
+    float look_weight, patience_s, patience_composure, patience_experience, patience_order, patience_max;
+    float look_order, look_observation;
+    float shoot_weight, answer_weight, guess_share, seen_s, up_weight, shoot_initiative, shoot_discipline;
+    float friends_weight, pause_s, pause_weight;
+    float thrift_magazines, thrift_discipline, thrift_composure, thrift_pause, thrift_patience, thrift_weight;
+    float reload_empty, reload_low, reload_low_share;
+    float grenade_weight, grenade_visible_share, grenade_error_m, grenade_friend_m, grenade_nerve, grenade_margin_s;
+    float forbid_weight, fire_position, unsafe_weight, near_cover_m, dash_s, dash_rest_s, dash_weight;
+    float retreat_weight, retreat_experience, retreat_fear_from, retreat_threat, retreat_cost, retreat_initiative;
+    float retreat_gain_m, retreat_max_m, no_ammo_retreat;
+    float order_weight, order_discipline, order_fear, order_trust, risk_spare, risk_any_cost;
+    float bandage_weight, bandage_base, bandage_later, bandage_endurance;
+    float commit_weight, commit_discipline, commit_first, commit_first_s, failed_weight;
+    std::size_t rejected_max;
+
+    explicit Numbers(const ParameterTable& table) {
+        const auto read = [&](const char* name, float& into, float min, float max) {
+            into = static_cast<float>(table.at(name).value);
+            if (!(into >= min && into <= max)) throw std::invalid_argument(std::string("решение: не подходит ") + name);
+        };
+        const auto part = [&](const char* name, float& into) { read(name, into, 0.0f, 1.0f); };
+        const auto weight = [&](const char* name, float& into) { read(name, into, 0.0f, 20.0f); };
+        const auto spread = [&](const char* name, float& into) { read(name, into, 1.0f, 10.0f); };
+        const auto size = [&](const char* name, float& into) { read(name, into, 0.05f, 1e4f); };  // секунды и метры: на них делим
+
+        weight("threat_weight", threat_weight);
+        spread("threat_composure", threat_composure);
+        weight("threat_fear", threat_fear);
+        part("threat_crowd", threat_crowd);
+        part("exposure_crouching", exposure_crouching);
+        part("exposure_prone", exposure_prone);
+        part("exposure_raised", exposure_raised);
+        part("exposure_covered", exposure_covered);
+        part("glance_share", glance_share);
+        part("comfort", comfort);
+        size("run_full_m", run_full_m);
+        spread("crawl_slow", crawl_slow);
+        size("crawl_max_m", crawl_max_m);
+        weight("incoming_weight", incoming_weight);
+
+        weight("suppression_weight", suppression_weight);
+        weight("fresh_weight", fresh_weight);
+        weight("suppression_move", suppression_move);
+        weight("fear_weight", fear_weight);
+        weight("fatigue_move", fatigue_move);
+        spread("fatigue_endurance", fatigue_endurance);
+        part("impulse", impulse);
+        part("impulse_rare", impulse_rare);
+        weight("impulse_strong", impulse_strong);
+        weight("impulse_fatigue", impulse_fatigue);
+        spread("nerve_patience", nerve_patience);
+        weight("nerve_weight", nerve_weight);
+        weight("freeze_weight", freeze_weight);
+        weight("panic_run", panic_run);
+        weight("panic_run_from", panic_run_from);
+
+        weight("look_weight", look_weight);
+        size("patience_s", patience_s);
+        spread("patience_composure", patience_composure);
+        spread("patience_experience", patience_experience);
+        read("patience_order", patience_order, 0.05f, 1.0f);
+        spread("patience_max", patience_max);
+        weight("look_order", look_order);
+        weight("look_observation", look_observation);
+
+        weight("shoot_weight", shoot_weight);
+        weight("answer_weight", answer_weight);
+        part("guess_share", guess_share);
+        size("seen_s", seen_s);
+        weight("up_weight", up_weight);
+        weight("shoot_initiative", shoot_initiative);
+        weight("shoot_discipline", shoot_discipline);
+        weight("friends_weight", friends_weight);
+        size("pause_s", pause_s);
+        weight("pause_weight", pause_weight);
+
+        size("thrift_magazines", thrift_magazines);
+        spread("thrift_discipline", thrift_discipline);
+        spread("thrift_composure", thrift_composure);
+        weight("thrift_pause", thrift_pause);
+        weight("thrift_patience", thrift_patience);
+        weight("thrift_weight", thrift_weight);
+        weight("reload_empty", reload_empty);
+        weight("reload_low", reload_low);
+        part("reload_low_share", reload_low_share);
+
+        weight("grenade_weight", grenade_weight);
+        part("grenade_visible_share", grenade_visible_share);
+        size("grenade_error_m", grenade_error_m);
+        size("grenade_friend_m", grenade_friend_m);
+        weight("grenade_nerve", grenade_nerve);
+        size("grenade_margin_s", grenade_margin_s);
+        weight("forbid_weight", forbid_weight);
+
+        weight("fire_position", fire_position);
+        weight("unsafe_weight", unsafe_weight);
+        size("near_cover_m", near_cover_m);
+        size("dash_s", dash_s);
+        size("dash_rest_s", dash_rest_s);
+        weight("dash_weight", dash_weight);
+        weight("retreat_weight", retreat_weight);
+        spread("retreat_experience", retreat_experience);
+        read("retreat_fear_from", retreat_fear_from, 0.0f, 0.95f);
+        weight("retreat_threat", retreat_threat);
+        weight("retreat_cost", retreat_cost);
+        weight("retreat_initiative", retreat_initiative);
+        size("retreat_gain_m", retreat_gain_m);
+        size("retreat_max_m", retreat_max_m);
+        weight("no_ammo_retreat", no_ammo_retreat);
+
+        weight("order_weight", order_weight);
+        spread("order_discipline", order_discipline);
+        part("order_fear", order_fear);
+        read("order_trust", order_trust, 0.0f, 2.0f);
+        part("risk_spare", risk_spare);
+        part("risk_any_cost", risk_any_cost);
+
+        weight("bandage_weight", bandage_weight);
+        weight("bandage_base", bandage_base);
+        weight("bandage_later", bandage_later);
+        weight("bandage_endurance", bandage_endurance);
+
+        weight("commit_weight", commit_weight);
+        spread("commit_discipline", commit_discipline);
+        weight("commit_first", commit_first);
+        size("commit_first_s", commit_first_s);
+        weight("failed_weight", failed_weight);
+
+        float count = 0.0f;
+        read("rejected_max", count, 1.0f, 50.0f);
+        rejected_max = static_cast<std::size_t>(count);
+
+        // Иначе лежать в поле оказалось бы опаснее, чем стоять.
+        if (!(exposure_covered <= exposure_prone && exposure_prone <= exposure_crouching && exposure_covered <= exposure_raised)) {
+            throw std::invalid_argument("решение: опасность поз должна идти по порядку");
+        }
+    }
+};
+
+struct WeaponNumbers {
+    WeaponKind kind = WeaponKind::SmallArm;
+    int magazine = 0;
+    float range_m = 0.0f;
+    float fragments_m = 0.0f;
+    float fuze_s = 0.0f;
+};
+
+WeaponNumbers weapon_numbers(const WeaponType& weapon) {
+    WeaponNumbers result{weapon.kind};
+    const auto read = [&](const char* name) {
+        const auto value = static_cast<float>(weapon.numbers.at(name).value);
+        if (!(value > 0.0f)) throw std::invalid_argument("решение: у оружия " + weapon.name + " не подходит " + name);
+        return value;
+    };
+    if (weapon.kind == WeaponKind::SmallArm) {
+        result.magazine = static_cast<int>(read("magazine_rounds"));
+        // У СВД в источнике есть только прицельная дальность.
+        result.range_m = read(weapon.numbers.contains("effective_range_m") ? "effective_range_m" : "sighting_range_m");
+    } else if (weapon.kind == WeaponKind::Grenade) {
+        result.range_m = read("throw_distance_m");
+        result.fragments_m = read("fragment_range_m");
+        // Самый долгий запал: верхняя граница, а не середина.
+        result.fuze_s = std::max(read("fuze_delay_s"), static_cast<float>(weapon.numbers.at("fuze_delay_s").max));
+    }
+    return result;
+}
+
+enum class Intent : std::uint8_t { Hide, Look, Shoot, Reload, Grenade, Bandage, TakeCover, FollowOrder, Retreat, GoOn };
+
+struct Phrases {
+    const char* chosen;
+    const char* rejected;
+};
+
+Phrases phrases(Intent intent, const Action& action) {
+    switch (intent) {
+        case Intent::Hide:
+            if (action.kind == ActionKind::Wait) return {"Не высовываюсь", "Не остаюсь внизу"};
+            return action.stance == Stance::Prone ? Phrases{"Ложусь", "Не ложусь"} : Phrases{"Пригибаюсь", "Не пригибаюсь"};
+        case Intent::Look: return {"Смотрю", "Не выглядываю"};
+        case Intent::Shoot: return {"Стреляю", "Не стреляю"};
+        case Intent::Reload: return {"Перезаряжаюсь", "Не перезаряжаюсь"};
+        case Intent::Grenade: return {"Бросаю гранату", "Не бросаю гранату"};
+        case Intent::Bandage: return {"Перевязываюсь", "Не перевязываюсь"};
+        case Intent::TakeCover:
+            return action.stance == Stance::Prone ? Phrases{"Ползу в укрытие", "Не ползу в укрытие"}
+                                                  : Phrases{"Бегу в укрытие", "Не бегу в укрытие"};
+        case Intent::FollowOrder: return {"Иду, куда приказано", "Не иду, куда приказано"};
+        case Intent::Retreat: return {"Отхожу", "Не отхожу"};
+        case Intent::GoOn: return {"Двигаюсь дальше", "Не двигаюсь дальше"};
+    }
+    return {"", ""};
+}
+
+constexpr std::size_t argument_count = static_cast<std::size_t>(Argument::Cover) + 1;
+
+// Один довод: общий вес и слова о самой весомой его части, отдельно за и против.
+struct Weight {
+    float sum = 0.0f;
+    float best_for = 0.0f, best_against = 0.0f;
+    const char* why = "";
+    const char* why_not = "";
+};
+
+struct Option {
+    Intent intent = Intent::Hide;
+    Action action;
+    bool current = false;  // это уже начатое дело
+    std::array<Weight, argument_count> weights{};
+
+    // note увидит игрок. nullptr: сказать об этом нечего.
+    void add(Argument argument, float value, const char* note) {
+        Weight& w = weights[static_cast<std::size_t>(argument)];
+        w.sum += value;
+        if (!note) return;
+        if (value > w.best_for) {
+            w.best_for = value;
+            w.why = note;
+        } else if (value < w.best_against) {
+            w.best_against = value;
+            w.why_not = note;
+        }
+    }
+    float score() const {
+        float total = 0.0f;
+        for (const Weight& w : weights) total += w.sum;
+        return total;
+    }
+    std::vector<WeighedArgument> arguments() const {
+        std::vector<WeighedArgument> result;
+        for (std::size_t i = 0; i < weights.size(); ++i) {
+            if (weights[i].sum != 0.0f) result.push_back({static_cast<Argument>(i), weights[i].sum});
+        }
+        return result;
+    }
+};
+
+// Чем better лучше, чем worse: самый весомый перевес и слова о нём.
+const char* advantage(const Option& better, const Option& worse) {
+    float most = 0.0f;
+    const char* note = "";
+    for (std::size_t i = 0; i < argument_count; ++i) {
+        const Weight &a = better.weights[i], &b = worse.weights[i];
+        const float gain = a.best_for - b.best_for, spared = a.best_against - b.best_against;
+        if (gain > most) most = gain, note = a.why;
+        if (spared > most) most = spared, note = b.why_not;
+    }
+    return *note ? note : "всё равно, что делать";
+}
+
+bool has(const std::vector<Protection>& list, Protection what) { return std::find(list.begin(), list.end(), what) != list.end(); }
+
+bool saves(const std::vector<Protection>& gives, const Threat& threat) {
+    return std::any_of(gives.begin(), gives.end(), [&](Protection p) { return has(threat.saved_by, p); });
+}
+
+// Мина под ногами: от неё не прячутся, её обходят.
+bool is_underfoot(const Threat& threat) { return has(threat.saved_by, Protection::GoAround); }
+
+// Свет осветительной мины: видно того, кто движется. Прячутся от него как от взгляда, но отвечать некому.
+bool is_light(const Threat& threat) { return has(threat.saved_by, Protection::StandStill) && !is_underfoot(threat); }
+
+float belief(const Threat& threat) { return unit(threat.danger) * unit(threat.confidence); }
+
+bool can_answer(const Threat& threat) { return threat.can_respond == CanRespond::Yes || threat.can_respond == CanRespond::Sometimes; }
+
+bool is_raised(ActionKind kind) { return kind == ActionKind::Peek || kind == ActionKind::Shoot || kind == ActionKind::ThrowGrenade; }
+
+bool out_of_action(const Contact& contact) { return contact.condition && *contact.condition != Condition::Active; }
+
+// Одно решение одного бойца.
+class Mindset {
+public:
+    Mindset(const Numbers& numbers, const std::vector<WeaponNumbers>& weapons, const DecisionInput& input)
+        : n_(numbers), weapons_(weapons), in_(input), self_(input.self), traits_(input.character), state_(input.state) {
+        running_ = in_.activity.phase == ActionPhase::Running;
+        for (const CoverSpot& spot : in_.covers) {
+            if (spot.is_current) here_ = &spot;
+        }
+        for (const Threat& threat : in_.knowledge.threats) {
+            const float b = belief(threat);
+            if (is_underfoot(threat)) {
+                underfoot_ = std::max(underfoot_, b);
+                continue;
+            }
+            if (is_light(threat)) {
+                lit_ = std::max(lit_, b);
+                continue;
+            }
+            if (!worst_ || b > belief(*worst_)) worst_ = &threat;
+            if (can_answer(threat)) answerable_ = std::max(answerable_, b);
+            if (threat.can_respond == CanRespond::No && threat.time_to_react_s) incoming_ = true;
+        }
+        for (const Contact& c : in_.knowledge.contacts) {
+            if (is_friend(c)) friends_ = std::max(friends_, unit(c.confidence));
+        }
+        care_ = n_.threat_weight * factor(traits_.composure, 1.0f / n_.threat_composure) * (1.0f + n_.threat_fear * state_.fear);
+        if (in_.order.kind != OrderKind::None) {
+            order_ = n_.order_weight * factor(traits_.discipline, n_.order_discipline) * (1.0f - n_.order_fear * state_.fear);
+            trust_ = order_ * n_.order_trust * (unit(state_.trust_in_commander) - 0.5f);
+            if (in_.order.risk == RiskLimit::SparePeople) risk_limit_ = n_.risk_spare;
+            if (in_.order.risk == RiskLimit::AtAnyCost) risk_limit_ = -n_.risk_any_cost;
+        }
+        if (self_.loadout.weapon.value < weapons_.size() && weapons_[self_.loadout.weapon.value].kind == WeaponKind::SmallArm) {
+            gun_ = &weapons_[self_.loadout.weapon.value];
+            const float from = n_.thrift_magazines * static_cast<float>(gun_->magazine) *
+                               factor(traits_.discipline, n_.thrift_discipline) * factor(traits_.composure, n_.thrift_composure);
+            const auto rounds = static_cast<float>(self_.loadout.rounds_loaded + self_.loadout.rounds_spare);
+            if (rounds < from) thrift_ = 1.0f - 0.5f * rounds / from;  // порог виден сразу, дальше плавно до 1
+        }
+        if (self_.loadout.grenade.value < weapons_.size() && weapons_[self_.loadout.grenade.value].kind == WeaponKind::Grenade) {
+            grenade_ = &weapons_[self_.loadout.grenade.value];
+        }
+    }
+
+    Decision decide() {
+        hide();
+        look();
+        shoot();
+        reload();
+        throw_grenade();
+        bandage();
+        take_cover();
+        follow_order();
+        retreat();
+        go_on();
+        commit();
+        learn_from_failure();
+        break_down();
+        act_on_impulse();
+        return choose();
+    }
+
+private:
+    // Свой это с той же стороны, что и он сам. Не понял, чей: ни свой, ни чужой.
+    bool is_friend(const Contact& c) const { return c.side && *c.side == self_.side; }
+    bool is_foe(const Contact& c) const { return c.side && *c.side != self_.side; }
+
+    // --- Опасность ---
+
+    bool covered_from(const Threat& threat, Stance stance, const CoverSpot* spot) const {
+        return spot && stance >= spot->stance && saves(spot->gives, threat);
+    }
+
+    float stance_exposure(Stance stance) const {
+        return stance == Stance::Standing ? 1.0f : stance == Stance::Crouching ? n_.exposure_crouching : n_.exposure_prone;
+    }
+
+    float exposure(const Threat& threat, Stance stance, bool raised, const CoverSpot* spot) const {
+        // Поднимается он из укрытия, а не из той позы, в которой оно закрывает: в окопе под минами это разные позы.
+        if (!covered_from(threat, raised && spot ? spot->stance : stance, spot)) return stance_exposure(stance);
+        // Внизу тоже лучше лежать, чем стоять: укрытие закрывает не всё.
+        // Не знает, что из этой позы видно поверх: встанет в рост, и укрытие почти не поможет.
+        if (raised && !spot->can_return_fire && !has(spot->gives, Protection::Trench)) return 1.0f;
+        return raised ? n_.exposure_raised : n_.exposure_covered * stance_exposure(stance);
+    }
+
+    // 0..1: насколько опасно быть в этой позе в этом месте.
+    float risk(Stance stance, bool raised, const CoverSpot* spot) const {
+        float most = 0.0f, sum = 0.0f;
+        for (const Threat& threat : in_.knowledge.threats) {
+            if (is_underfoot(threat)) continue;
+            const float r = belief(threat) * exposure(threat, stance, raised, spot);
+            most = std::max(most, r);
+            sum += r;
+        }
+        return unit(most + n_.threat_crowd * (sum - most));
+    }
+
+    // Худшая угроза не достаёт, пока он внизу.
+    bool is_covered() const { return !worst_ || covered_from(*worst_, self_.pose.stance, here_); }
+
+    bool in_danger() const { return worst_ && belief(*worst_) > 0.05f; }
+
+    void weigh_risk(Option& option, float amount, const char* note) const {
+        option.add(Argument::Threat, -care_ * amount, note);
+        if (risk_limit_ != 0.0f) {
+            option.add(Argument::RiskLimit, -care_ * amount * risk_limit_, risk_limit_ > 0.0f ? "велено беречь людей" : "велено любой ценой");
+        }
+    }
+
+    // Подняться над укрытием: общее для «выглянуть», «стрелять» и «бросить».
+    void weigh_rising(Option& option) const {
+        weigh_risk(option, risk(option.action.stance, true, here_) * n_.glance_share, "высунуться опасно");
+        option.add(Argument::State, -n_.suppression_weight * state_.suppression, "прижат огнём");
+        option.add(Argument::State, -n_.fresh_weight * unit((state_.suppression - 0.9f) / 0.1f), "пуля только что прошла рядом");
+        if (incoming_) option.add(Argument::Threat, -n_.incoming_weight, "летит мина");
+    }
+
+    // --- Приказ ---
+
+    void weigh_order(Option& option, float share, const char* note) const {
+        option.add(Argument::Order, order_ * share, note);
+        const char* trust = (trust_ > 0.0f) == (share > 0.0f) ? "командиру верит" : "командиру не верит";
+        option.add(Argument::Trust, trust_ * share, trust);
+    }
+
+    bool inside_order(Vec3 place) const { return flat_distance(place, in_.order.place) <= std::max(in_.order.radius_m, same_place_m); }
+
+    bool must_go() const {
+        switch (in_.order.kind) {
+            case OrderKind::None:
+            case OrderKind::Cover: return false;  // место это сектор, идти туда не надо
+            default: return !inside_order(self_.pose.position);
+        }
+    }
+
+    bool must_watch() const {
+        return in_.order.kind == OrderKind::Hold || in_.order.kind == OrderKind::Cover || in_.order.kind == OrderKind::Scout;
+    }
+
+    // Уйти с места, которое приказано держать.
+    void weigh_leaving(Option& option) const {
+        if (in_.order.kind == OrderKind::Hold && !inside_order(option.action.target) && inside_order(self_.pose.position)) {
+            weigh_order(option, -1.0f, "приказано держать место");
+        }
+    }
+
+    // --- Время ---
+
+    bool doing(ActionKind kind) const { return running_ && in_.activity.action.kind == kind; }
+
+    // Сколько уже сидит внизу и ничего не делает.
+    float waited_s() const { return doing(ActionKind::Wait) ? in_.activity.elapsed_s : 0.0f; }
+
+    // Насколько он собран в этот раз, от -1 до 1. Выпадает один раз на каждое «залёг и жду» и держится, пока ждёт.
+    float nerve() const {
+        if (!doing(ActionKind::Wait)) return 0.0f;
+        const Tick since = in_.clock.tick - std::llround(in_.activity.elapsed_s * static_cast<float>(in_.clock.ticks_per_second));
+        Random steady = in_.steady;
+        const std::uint64_t seed = (static_cast<std::uint64_t>(steady.next()) << 32u) | steady.next();
+        Random episode(seed, static_cast<std::uint64_t>(since));
+        return episode.between(-1.0f, 1.0f);
+    }
+
+    // Бросил гранату и ждёт взрыва. Если перед этим ложился, точка броска перешла из того действия.
+    bool awaits_burst() const {
+        const ActionKind kind = in_.activity.action.kind;
+        return (doing(ActionKind::Wait) || kind == ActionKind::ChangeStance) && in_.activity.action.target != Vec3{};
+    }
+
+    // --- Варианты ---
+
+    Option& make(Intent intent, Action action) {
+        Option option;
+        option.intent = intent;
+        option.action = action;
+        options_.push_back(option);
+        return options_.back();
+    }
+
+    void hide() {
+        Stance best = self_.pose.stance;
+        float least = risk(best, false, here_);
+        for (const Stance stance : {Stance::Crouching, Stance::Prone}) {
+            const float r = risk(stance, false, here_);
+            if (r < least - n_.comfort) best = stance, least = r;  // без нужды не ложится
+        }
+        const bool thrown = in_.activity.phase == ActionPhase::Done && in_.activity.action.kind == ActionKind::ThrowGrenade;
+        // Ждёт взрыва: не возится, пока укрыт и так.
+        if ((thrown || awaits_burst()) && !self_.pose.exposed && is_covered()) best = self_.pose.stance;
+        const bool settled = best == self_.pose.stance && !self_.pose.exposed;
+        Action action{settled ? ActionKind::Wait : ActionKind::ChangeStance, {}, best};
+        const float fuze = grenade_ ? grenade_->fuze_s + n_.grenade_margin_s : 0.0f;
+        const bool burst_ahead = thrown || (awaits_burst() && waited_s() < fuze);
+        if (burst_ahead) action.target = in_.activity.action.target;
+        Option& option = make(Intent::Hide, action);
+        weigh_risk(option, least, is_covered() ? "и здесь достанут" : "место открытое");
+        weigh_answering(option, here_);
+        if (burst_ahead) option.add(Argument::Threat, n_.forbid_weight, "сейчас рванёт граната");
+    }
+
+    // Из одного укрытия можно отвечать, в другом только лежать.
+    void weigh_answering(Option& option, const CoverSpot* spot) const {
+        if (spot && answerable_ > 0.0f) {
+            option.add(Argument::Cover, spot->can_return_fire ? n_.fire_position : -n_.fire_position,
+                       spot->can_return_fire ? "отсюда можно отвечать" : "отсюда не ответить");
+        }
+    }
+
+    Vec3 towards(const Threat& threat) const { return threat.source ? *threat.source : self_.pose.position + threat.direction * 50.0f; }
+
+    Vec3 where_to_look() const {
+        if (worst_ && (can_answer(*worst_) || in_.order.kind != OrderKind::Cover)) return towards(*worst_);
+        if (in_.order.kind == OrderKind::Cover) return in_.order.place;
+        const Contact* best = nullptr;
+        for (const Contact& c : in_.knowledge.contacts) {
+            if (!is_friend(c) && !out_of_action(c) && (!best || c.confidence > best->confidence)) best = &c;
+        }
+        if (best) return best->last_position;
+        return self_.pose.position + Vec3{std::cos(self_.pose.facing_rad), std::sin(self_.pose.facing_rad), 0.0f} * 50.0f;
+    }
+
+    // Поза, из которой он поднимается.
+    Stance rising_stance() const {
+        if (here_) return here_->can_return_fire ? here_->stance : Stance::Standing;
+        return in_danger() ? Stance::Prone : self_.pose.stance == Stance::Prone ? Stance::Crouching : self_.pose.stance;
+    }
+
+    void look() {
+        Option& option = make(Intent::Look, {ActionKind::Peek, where_to_look(), rising_stance()});
+        weigh_rising(option);
+        option.add(Argument::State, -n_.fear_weight * state_.fear, "страшно");
+
+        const bool has_job = must_watch();
+        const float patience = n_.patience_s * factor(traits_.composure, 1.0f / n_.patience_composure) *
+                               factor(state_.experience, 1.0f / n_.patience_experience) * (has_job ? n_.patience_order : 1.0f) *
+                               (1.0f + n_.thrift_patience * thrift_) * std::pow(n_.nerve_patience, -nerve());
+        float urge = std::min(waited_s() / patience, n_.patience_max);
+        // Сколько смотреть, решает часть «действия». Кому приказано наблюдать, тот смотрит снова и снова.
+        const bool just_looked = in_.activity.action.kind == ActionKind::Peek && in_.activity.phase == ActionPhase::Done;
+        // После очереди не прячется сразу, если ничто не гонит вниз: смотрит, попал ли.
+        const bool just_shot = in_.activity.action.kind == ActionKind::Shoot && in_.activity.phase == ActionPhase::Done && self_.pose.exposed;
+        if (doing(ActionKind::Peek) || just_shot || (just_looked && in_.order.kind == OrderKind::Cover)) urge = 1.0f;
+        option.add(Argument::Knowledge, n_.look_weight * urge, "надо понять, что там");
+        option.add(Argument::State, n_.nerve_weight * nerve(), nerve() > 0.0f ? "собрался с духом" : "не по себе");
+        option.add(Argument::Character, n_.look_observation * lean(traits_.observation) * std::min(urge, 1.0f),
+                   traits_.observation > 0.5f ? "привык всё замечать" : "наблюдать не привык");
+        if (has_job) option.add(Argument::Order, n_.look_order * std::min(urge, 1.0f), "приказано смотреть");
+        // Ничего не ждёт и ничего не знает: смотреть незачем.
+        if (!worst_ && in_.knowledge.contacts.empty() && !has_job) option.add(Argument::Knowledge, -n_.look_weight, "вокруг тихо");
+    }
+
+    bool is_seen(const Contact& c) const {
+        return static_cast<float>(in_.clock.tick - c.last_noticed) * in_.clock.dt() <= n_.seen_s;
+    }
+
+    // Со времени последней очереди, если помнит. Сидел или смотрел: пауза идёт.
+    float since_shot_s() const {
+        const ActionKind last = in_.activity.action.kind;
+        if (last == ActionKind::Shoot) return 0.0f;
+        if (last == ActionKind::Wait && !running_) return n_.pause_s * (1.0f + n_.thrift_pause);  // ещё ничего не делал
+        return last == ActionKind::Peek || last == ActionKind::Wait || last == ActionKind::ChangeStance ? in_.activity.elapsed_s : n_.pause_s * (1.0f + n_.thrift_pause);
+    }
+
+    void shoot() {
+        if (!gun_ || self_.loadout.rounds_loaded <= 0) return;
+        const Contact* target = nullptr;
+        float best = 0.0f;
+        for (const Contact& c : in_.knowledge.contacts) {
+            if (!is_foe(c) || out_of_action(c)) continue;
+            const float far = flat_distance(c.last_position, self_.pose.position) / gun_->range_m;
+            const float worth = unit(c.confidence) * (is_seen(c) ? 1.0f : n_.guess_share) / (1.0f + far * far);
+            if (worth > best) best = worth, target = &c;
+        }
+        const Threat* guess = nullptr;  // стреляют оттуда, но кто, он не видел
+        if (!target && worst_ && worst_->can_respond == CanRespond::Yes && worst_->source) {
+            guess = worst_;
+            best = n_.guess_share * unit(worst_->confidence);
+        }
+        if (!target && !guess) return;
+
+        const bool seen = target && is_seen(*target);
+        Option& option = make(Intent::Shoot, {ActionKind::Shoot, target ? target->last_position : *guess->source, rising_stance()});
+        weigh_rising(option);
+        option.add(Argument::State, -n_.fear_weight * state_.fear, "страшно");
+        option.add(Argument::Knowledge, n_.shoot_weight * best, seen ? "вижу врага" : "враг где-то там");
+        if (!seen) option.add(Argument::Knowledge, -n_.shoot_weight * (1.0f - n_.guess_share) * 0.5f, "цели не видно");
+        option.add(Argument::Threat, n_.answer_weight * answerable_, "надо ответить огнём");
+        option.add(Argument::Character, n_.shoot_initiative * lean(traits_.initiative),
+                   traits_.initiative > 0.5f ? "не любит ждать" : "сам не начинает");
+        if (!seen) {
+            option.add(Argument::Character, -n_.shoot_discipline * lean(traits_.discipline),
+                       traits_.discipline > 0.5f ? "наугад не стреляет" : "стреляет не раздумывая");
+        }
+        if (friends_ > 0.0f) option.add(Argument::Character, n_.friends_weight * traits_.care * friends_, "прикрывает своих");
+        if (doing(ActionKind::Peek)) option.add(Argument::Cover, n_.up_weight, "уже поднялся");
+        const float pause = n_.pause_s * (1.0f + n_.thrift_pause * thrift_);
+        if (!doing(ActionKind::Shoot)) {
+            option.add(Argument::Supplies, -n_.pause_weight * (1.0f - unit(since_shot_s() / pause)), "только что стрелял");
+        }
+        if (in_danger() && !here_) {
+            float near = 0.0f;
+            for (const CoverSpot& spot : in_.covers) {
+                if (!spot.is_current && saves(spot.gives, *worst_)) near = std::max(near, 1.0f - unit(spot.path_length_m / n_.near_cover_m));
+            }
+            if (near > 0.0f) option.add(Argument::Cover, -n_.unsafe_weight * near, "сначала в укрытие, оно рядом");
+        }
+        if (thrift_ > 0.0f) option.add(Argument::Supplies, -n_.thrift_weight * thrift_, "берегу патроны");
+    }
+
+    // Возиться с чем-то, сидя здесь.
+    void weigh_staying_busy(Option& option) const {
+        weigh_risk(option, risk(self_.pose.stance, false, here_), "здесь опасно");
+        option.add(Argument::State, -0.5f * n_.suppression_weight * state_.suppression * (is_covered() ? 0.3f : 1.0f), "прижат огнём");
+    }
+
+    void reload() {
+        if (!gun_ || self_.loadout.rounds_spare <= 0 || self_.loadout.rounds_loaded >= gun_->magazine) return;
+        const bool empty = self_.loadout.rounds_loaded <= 0;
+        const bool low = static_cast<float>(self_.loadout.rounds_loaded) < n_.reload_low_share * static_cast<float>(gun_->magazine);
+        if (!empty && !low) return;
+        Option& option = make(Intent::Reload, {ActionKind::Reload, {}, self_.pose.stance});
+        weigh_staying_busy(option);
+        option.add(Argument::Supplies, empty ? n_.reload_empty : n_.reload_low, empty ? "магазин пуст" : "магазин почти пуст");
+        if (!is_covered()) option.add(Argument::Cover, -n_.unsafe_weight * risk(self_.pose.stance, false, here_), "не на виду же");
+    }
+
+    void throw_grenade() {
+        if (!grenade_ || self_.loadout.grenades <= 0) return;
+        const Contact* target = nullptr;
+        float best = 0.0f;
+        for (const Contact& c : in_.knowledge.contacts) {
+            if (!is_foe(c) || out_of_action(c)) continue;
+            if (flat_distance(c.last_position, self_.pose.position) > grenade_->range_m) continue;
+            const float worth = unit(c.confidence) * (1.0f - unit(c.position_error_m / n_.grenade_error_m)) *
+                                (is_seen(c) ? n_.grenade_visible_share : 1.0f);
+            if (worth > best) best = worth, target = &c;
+        }
+        if (!target) return;
+        Option& option = make(Intent::Grenade, {ActionKind::ThrowGrenade, target->last_position, rising_stance()});
+        weigh_rising(option);
+        option.add(Argument::State, -n_.fear_weight * state_.fear, "страшно");
+        option.add(Argument::Knowledge, n_.grenade_weight * best, is_seen(*target) ? "враг близко" : "враг рядом, пулей не достать");
+        const float nerve = 0.5f * (lean(traits_.composure) + lean(state_.experience));
+        option.add(Argument::Character, n_.grenade_nerve * nerve, nerve > 0.0f ? "рука не дрогнет" : "не решается");
+        // Без укрытия, которое спасает от осколков, бросать нельзя ближе их разлёта.
+        // Бугор, за которым укрыт только лёжа, от осколков не убежище.
+        const bool shelter = here_ && (has(here_->gives, Protection::Trench) ||
+                                       (has(here_->gives, Protection::Parapet) && here_->stance != Stance::Prone));
+        if (!shelter && flat_distance(target->last_position, self_.pose.position) < grenade_->fragments_m) {
+            option.add(Argument::Cover, -n_.forbid_weight, "укрыться от осколков негде");
+        }
+        for (const Contact& c : in_.knowledge.contacts) {
+            if (is_friend(c) && flat_distance(c.last_position, target->last_position) < n_.grenade_friend_m + c.position_error_m) {
+                option.add(Argument::Knowledge, -n_.forbid_weight, "там свои");
+                break;
+            }
+        }
+    }
+
+    void bandage() {
+        if (self_.loadout.bandages <= 0) return;
+        float bleeding = 0.0f;
+        for (const Wound& wound : state_.wounds) bleeding = std::max(bleeding, unit(wound.bleeding));
+        if (bleeding <= 0.0f) return;
+        Option& option = make(Intent::Bandage, {ActionKind::BandageSelf, {}, self_.pose.stance});
+        weigh_staying_busy(option);
+        option.add(Argument::State, n_.bandage_base + n_.bandage_weight * bleeding, "идёт кровь");
+        option.add(Argument::Character, -n_.bandage_endurance * lean(traits_.endurance), traits_.endurance > 0.5f ? "потерпит" : "боль терпит плохо");
+        const float heat = std::max(state_.suppression, worst_ ? belief(*worst_) : 0.0f);
+        option.add(Argument::Threat, -n_.bandage_later * heat * (1.0f - bleeding) * (doing(ActionKind::BandageSelf) ? 0.3f : 1.0f), "кровь слабая, сейчас не до неё");
+        if (in_danger() && !is_covered()) option.add(Argument::Cover, -n_.forbid_weight, "сначала в укрытие");
+    }
+
+    // --- Движение ---
+
+    // Бежать metres по открытому и оказаться в позе stance на месте there.
+    void weigh_move(Option& option, float metres, bool open, float risk_there) const {
+        const bool crawl = option.action.stance == Stance::Prone;
+        const float time = unit(metres * (crawl ? n_.crawl_slow : 1.0f) / n_.run_full_m);
+        weigh_risk(option, risk(option.action.stance, false, open ? nullptr : here_) * time + risk_there * (1.0f - time),
+                   open ? "бежать по открытому опасно" : "двигаться опасно");
+        // В укрытие и под огнём бежать легче, чем по делу.
+        const bool errand = option.intent == Intent::FollowOrder || option.intent == Intent::GoOn;
+        // Прыгнуть на два шага легче, чем бежать двадцать метров. По окопу можно и под огнём.
+        const float effort = (0.3f + 0.7f * time) * (crawl ? 0.5f : 1.0f) * (open ? 1.0f : 0.3f);
+        option.add(Argument::State, -(errand ? n_.suppression_weight : n_.suppression_move) * state_.suppression * effort, "прижат огнём");
+        option.add(Argument::State, -n_.fatigue_move * state_.fatigue * time * factor(traits_.endurance, 1.0f / n_.fatigue_endurance), "нет сил");
+        if (underfoot_ > 0.0f) weigh_risk(option, underfoot_, "под ногами мина");
+        if (lit_ > 0.0f) weigh_risk(option, lit_, "светло, двигаться нельзя");
+        if (crawl || !open || !in_danger()) return;
+        if (doing(ActionKind::MoveTo) && in_.activity.action.stance != Stance::Prone) {
+            if (in_.activity.elapsed_s >= n_.dash_s) option.add(Argument::Threat, -n_.dash_weight, "рывок затянулся");
+        } else if (self_.pose.stance == Stance::Prone) {
+            const ActionKind last = in_.activity.action.kind;
+            const float rested = last == ActionKind::ChangeStance ? 0.0f : last == ActionKind::Wait ? unit(waited_s() / n_.dash_rest_s) : 1.0f;
+            option.add(Argument::State, -n_.dash_weight * (1.0f - rested), "надо отдышаться");
+        }
+    }
+
+    void take_cover() {
+        if (!in_danger()) return;
+        const CoverSpot* best = nullptr;
+        float least = 0.0f;
+        for (const CoverSpot& spot : in_.covers) {
+            if (spot.is_current) continue;
+            const float time = unit(spot.path_length_m / n_.run_full_m);
+            float cost = risk(Stance::Standing, false, nullptr) * time + risk(std::max(spot.stance, Stance::Crouching), false, &spot) +
+                         0.002f * spot.path_length_m + (spot.can_return_fire ? 0.0f : 2.0f * n_.fire_position / care_);
+            // Раз уж бежит, не перескакивает между похожими местами.
+            if (doing(ActionKind::MoveTo) && flat_distance(spot.position, in_.activity.action.target) < same_place_m) cost -= 0.1f;
+            if (!best || cost < least) best = &spot, least = cost;
+        }
+        if (!best) return;
+        const float there = risk(std::max(best->stance, Stance::Crouching), false, best);
+        const bool from_cover = here_ && is_covered();
+        for (const Stance gait : {Stance::Standing, Stance::Prone}) {
+            if (gait == Stance::Prone && best->path_length_m > n_.crawl_max_m) continue;
+            // Из укрытия в соседнее: пригнувшись.
+            const Stance stance = gait == Stance::Standing && from_cover ? Stance::Crouching : gait;
+            Option& option = make(Intent::TakeCover, {ActionKind::MoveTo, best->position, stance});
+            weigh_move(option, best->path_length_m, true, there);
+            if (from_cover) option.add(Argument::Cover, -0.1f, "здесь уже укрыт");
+            else option.add(Argument::Cover, 0.1f, "рядом есть укрытие");
+            weigh_answering(option, best);
+            weigh_leaving(option);
+        }
+    }
+
+    void follow_order() {
+        if (!must_go()) return;
+        const float metres = flat_distance(in_.order.place, self_.pose.position);
+        Option& option = make(Intent::FollowOrder, {ActionKind::MoveTo, in_.order.place, in_danger() ? Stance::Standing : Stance::Crouching});
+        weigh_move(option, metres, true, risk(Stance::Crouching, false, nullptr));
+        weigh_order(option, 1.0f, "приказ");
+    }
+
+    // Насколько дальше от врага окажется.
+    float gain_m(Vec3 place) const {
+        if (worst_->source) return flat_distance(place, *worst_->source) - flat_distance(self_.pose.position, *worst_->source);
+        const Vec3 step = place - self_.pose.position;
+        return -(step.x * worst_->direction.x + step.y * worst_->direction.y);
+    }
+
+    void retreat() {
+        if (!in_danger()) return;
+        std::optional<Vec3> best;
+        if (doing(ActionKind::MoveTo) && gain_m(in_.activity.action.target) > 0.0f) {
+            best = in_.activity.action.target;  // уже отходит: идёт туда, куда решил
+        } else {
+            float most = n_.retreat_gain_m;
+            for (const FamiliarArea& area : in_.knowledge.familiar) {
+                if (flat_distance(area.center, self_.pose.position) > n_.retreat_max_m) continue;
+                const float gain = gain_m(area.center);
+                if (gain > most) best = area.center, most = gain;
+            }
+        }
+        if (!best) return;
+        const Vec3 place = *best;
+        const bool open = !is_covered();
+        const bool panic = state_.fear_stage == FearStage::Apathetic;
+        const Stance gait = panic || open ? Stance::Standing : Stance::Crouching;
+        Option& option = make(Intent::Retreat, {ActionKind::MoveTo, place, gait});
+        weigh_move(option, flat_distance(place, self_.pose.position), open, risk(Stance::Crouching, false, here_));
+        const float fear = std::max(0.0f, state_.fear - n_.retreat_fear_from) / (1.0f - n_.retreat_fear_from);
+        option.add(Argument::State, n_.retreat_weight * fear * factor(state_.experience, 1.0f / n_.retreat_experience), "страшно оставаться");
+        option.add(Argument::Threat, n_.retreat_threat * belief(*worst_), "враг слишком близко");
+        option.add(Argument::Cover, -n_.retreat_cost, "место бросать нельзя");
+        option.add(Argument::Character, n_.retreat_initiative * lean(traits_.initiative),
+                   traits_.initiative > 0.5f ? "легко меняет место" : "с места сам не уйдёт");
+        if (friends_ > 0.0f) option.add(Argument::Character, -2.0f * n_.friends_weight * traits_.care * friends_, "своих не бросит");
+        if (gun_ && self_.loadout.rounds_loaded + self_.loadout.rounds_spare <= 0) {
+            option.add(Argument::Supplies, n_.no_ammo_retreat, "патронов нет");
+        }
+        weigh_leaving(option);
+    }
+
+    bool matches(const Option& option) const {
+        const Action &a = option.action, &b = in_.activity.action;
+        if (!running_ || a.kind != b.kind) return false;
+        switch (a.kind) {
+            case ActionKind::MoveTo:  // пригнувшись или в рост, он всё равно уже бежит
+                return (a.stance == Stance::Prone) == (b.stance == Stance::Prone) && flat_distance(a.target, b.target) < same_place_m;
+            case ActionKind::ChangeStance: return a.stance == b.stance;
+            case ActionKind::Wait: return a.target == b.target || a.target == Vec3{};  // дождался взрыва и лежит дальше
+            case ActionKind::Peek:   // повернуть голову это не новое дело, а оглянуться новое
+                return flat_distance(a.target, b.target) < 10.0f;
+            default: return true;
+        }
+    }
+
+    // Бежит туда, чего в списке вариантов сейчас нет: например, навигация перестала отдавать это место.
+    void go_on() {
+        if (!doing(ActionKind::MoveTo)) return;
+        if (std::any_of(options_.begin(), options_.end(), [&](const Option& o) { return matches(o); })) return;
+        // Приказное место он уже достиг, а отход без опасности окончен.
+        if (!in_danger() || (in_.order.kind != OrderKind::None && inside_order(in_.activity.action.target) && inside_order(self_.pose.position))) return;
+        Option& option = make(Intent::GoOn, in_.activity.action);
+        weigh_move(option, flat_distance(in_.activity.action.target, self_.pose.position), !is_covered(), risk(Stance::Prone, false, nullptr));
+        weigh_leaving(option);
+    }
+
+    void commit() {
+        // Поднялся только что: сразу вниз не прячется, а смотреть, стрелять или бросать, ещё решает.
+        const bool just_up = running_ && is_raised(in_.activity.action.kind) && in_.activity.elapsed_s < n_.commit_first_s && !incoming_;
+        for (Option& option : options_) {
+            option.current = matches(option);
+            if (just_up && is_raised(option.action.kind) && (option.current || doing(ActionKind::Peek))) {
+                option.add(Argument::State, n_.commit_first, "только что поднялся");
+            }
+            if (!option.current || option.action.kind == ActionKind::Wait) continue;
+            option.add(Argument::Character, n_.commit_weight * factor(traits_.discipline, n_.commit_discipline), "начатое доводит до конца");
+        }
+    }
+
+    // Только что не получилось: сразу то же самое не повторяет.
+    void learn_from_failure() {
+        if (in_.activity.phase != ActionPhase::Failed) return;
+        for (Option& option : options_) {
+            if (option.action.kind == in_.activity.action.kind && option.action.kind != ActionKind::Wait &&
+                option.action.kind != ActionKind::ChangeStance) {
+                option.add(Argument::Knowledge, -n_.failed_weight, "только что не вышло");
+            }
+        }
+    }
+
+    // Третья ступень страха: замереть или бежать. Остальные доводы остаются, но их почти не слышно.
+    void break_down() {
+        if (state_.fear_stage != FearStage::Apathetic) return;
+        for (Option& option : options_) {
+            if (option.intent == Intent::Hide) {
+                option.add(Argument::State, n_.freeze_weight, "оцепенел от страха");
+            } else if (option.intent == Intent::Retreat) {
+                const float legs = 0.5f * (lean(traits_.initiative) - lean(traits_.discipline));
+                option.add(Argument::State, n_.freeze_weight + n_.panic_run * legs - n_.panic_run_from, "паника, бежит");
+            } else {
+                option.add(Argument::State, -n_.freeze_weight, "сорвался от страха");
+            }
+        }
+    }
+
+    void act_on_impulse() {
+        Random random = in_.random;
+        const float size = n_.impulse * (1.0f + n_.impulse_fatigue * state_.fatigue);
+        for (Option& option : options_) {
+            // Изредка порыв сильный.
+            const bool strong = random.chance(n_.impulse_rare);
+            const float swing = random.between(-1.0f, 1.0f);
+            option.add(Argument::State, swing * (strong ? n_.impulse_strong : size), nullptr);
+        }
+    }
+
+    Decision choose() {
+        // Один вариант на намерение: бежать или ползти это один вопрос, в ответе лучший способ.
+        std::stable_sort(options_.begin(), options_.end(), [](const Option& a, const Option& b) { return a.score() > b.score(); });
+        std::vector<const Option*> order;
+        for (const Option& option : options_) {
+            if (std::none_of(order.begin(), order.end(), [&](const Option* o) { return o->intent == option.intent; })) order.push_back(&option);
+        }
+        const Option& chosen = *order.front();
+        // «Затаиться» и «выглянуть» есть всегда. Почему прячется, понятнее всего в сравнении с тем, чтобы подняться.
+        const auto other = std::find_if(order.begin() + 1, order.end(),
+                                        [&](const Option* o) { return chosen.intent != Intent::Hide || is_raised(o->action.kind); });
+        const Option& second = **other;
+
+        Decision decision;
+        decision.keep_current = chosen.current;
+        decision.action = chosen.current ? in_.activity.action : chosen.action;
+        decision.score = chosen.score();
+        decision.reason = {text(phrases(chosen.intent, chosen.action).chosen, advantage(chosen, second)), chosen.arguments()};
+        for (std::size_t i = 1; i < order.size() && decision.rejected.size() < n_.rejected_max; ++i) {
+            const Option& option = *order[i];
+            decision.rejected.push_back({option.action, option.score(),
+                                         {text(phrases(option.intent, option.action).rejected, advantage(chosen, option)), option.arguments()}});
+        }
+        return decision;
+    }
+
+    static std::string text(const char* what, const char* why) { return std::string(what) + ": " + why; }
+
+    const Numbers& n_;
+    const std::vector<WeaponNumbers>& weapons_;
+    const DecisionInput& in_;
+    const Body& self_;
+    const Character& traits_;
+    const FighterState& state_;
+
+    bool running_ = false;
+    const CoverSpot* here_ = nullptr;  // укрытие под ним, даже если сейчас он из него поднялся
+    const Threat* worst_ = nullptr;
+    float answerable_ = 0.0f;
+    float underfoot_ = 0.0f;
+    float lit_ = 0.0f;
+    bool incoming_ = false;
+    float friends_ = 0.0f;  // насколько уверен, что свои рядом
+    float care_ = 0.0f;     // сколько весит полная опасность
+    float order_ = 0.0f, trust_ = 0.0f, risk_limit_ = 0.0f;
+    const WeaponNumbers* gun_ = nullptr;
+    const WeaponNumbers* grenade_ = nullptr;
+    float thrift_ = 0.0f;  // 0: патронов хватает, 1: последние
+    std::vector<Option> options_;
+};
+
+class DecisionMaker final : public DecisionPart {
+public:
+    DecisionMaker(const Catalog& catalog, const ParameterTable& numbers) : numbers_(numbers) {
+        for (const WeaponType& weapon : catalog.weapons) weapons_.push_back(weapon_numbers(weapon));
+    }
+    Decision decide(const DecisionInput& input) const override { return Mindset(numbers_, weapons_, input).decide(); }
+
+private:
+    Numbers numbers_;
+    std::vector<WeaponNumbers> weapons_;
+};
+
+}  // namespace
+
+std::unique_ptr<DecisionPart> make_decision(const Catalog& catalog, const ParameterTable& numbers) {
+    return std::make_unique<DecisionMaker>(catalog, numbers);
+}
+
+}  // namespace callsign
