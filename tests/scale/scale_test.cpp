@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <memory>
 #include <set>
 #include <utility>
 
@@ -59,6 +60,30 @@ TEST_CASE("залп задевает почти всех в один шаг, и 
         CHECK(most >= 38);
         CHECK(std::all_of(battle.bodies().begin(), battle.bodies().end(), [](const Body& b) { return b.condition == Condition::Active; }));
     }
+}
+
+TEST_CASE("секундомер передаёт и вопросы, на которые у части есть ответ по умолчанию") {
+    struct Eager final : Actions {
+        ActionResult advance(const ActionInput&) const override { return {}; }
+        PathNeed path_need(const ActionInput&) const override { return PathNeed::Now; }
+    };
+    struct Halfway final : Navigation {
+        std::optional<std::vector<Vec3>> find_path(const PathQuery&) const override { return std::nullopt; }
+        std::optional<std::vector<Vec3>> find_path_start(const PathQuery& query) const override { return std::vector<Vec3>{query.to}; }
+        std::vector<CoverSpot> find_cover(const CoverQuery&) const override { return {}; }
+    };
+    PartTimes times;
+    Parts parts;
+    parts.actions = std::make_unique<Eager>();
+    parts.navigation = std::make_unique<Halfway>();
+    parts = with_timers(std::move(parts), times);
+
+    const Body body;
+    const Character character;
+    const FighterState state;
+    const ActionProgress progress;
+    CHECK(parts.actions->path_need({{}, RandomSource(1, 1).stream(RandomUse::Actions, {}), body, character, state, progress}) == PathNeed::Now);
+    CHECK(parts.navigation->find_path_start({}).has_value());
 }
 
 TEST_CASE("разошедшиеся бои названы по секунде") {
