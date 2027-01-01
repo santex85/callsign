@@ -1,0 +1,2337 @@
+# Карта прототипа 100×100 м: убранное поле, посадка слева, окопы двух позиций, лощина с севера.
+#
+# X растёт на восток, Y на север, тыл обороны внизу. Ноль высоты это уровень поля.
+# Места сняты с рисунка местности, размеры и глубины, которых на нём нет, назначены нами.
+# Формат: data/common/README.md. Высота в клетке 25 см действует на всю клетку.
+#
+# Порядок полос важен: сначала насыпи, потом выемки, от глубоких ходов к окопам.
+# Так окоп прорезает бруствер, а его дно остаётся ровным там, где в него входят ходы.
+#
+# Чего формат карты не умеет, поэтому в игре этого пока нет:
+#   растяжки: две линии поперёк посадки, от (5.5, 65) до (16.5, 66) и от (5.5, 60) до (16.5, 61);
+#   покрытие: дорога и стерня отличаются от поля только высотой.
+
+size_m = [100, 100]
+base_height_m = 0
+
+[marks]
+size_m        = { min = 100, max = 100, design = "размер карты прототипа" }
+base_height_m = { min = 0, max = 0, design = "уровень поля" }
+from_m        = { min = 0, max = 100, design = "место снято с рисунка местности" }
+to_m          = { min = 0, max = 100, design = "место снято с рисунка местности" }
+width_m       = { min = 0.25, max = 5, design = "ширина дна или верха, снята с рисунка или назначена нами" }
+height_m      = { min = -2.5, max = 2, design = "окопы 1.1, 0.6 и 1.5 м, брустверы 0.55, 0.45 и 0.4 м по разрезу на рисунке, остальное назначено нами" }
+slope_m       = { min = 0, max = 5, design = "ширина скатов назначена нами" }
+min_m         = { min = -2.5, max = 100, design = "место снято с рисунка, деревья расставлены нами" }
+max_m         = { min = -2.5, max = 100, design = "место снято с рисунка, деревья расставлены нами" }
+
+# --- Дорога вдоль посадки, x от 0 до 4: две колеи
+
+[[strip]]
+from_m = [1.25, 0]
+to_m = [1.25, 100]
+width_m = 0.5
+height_m = -0.1
+slope_m = 0.25
+
+[[strip]]
+from_m = [3, 0]
+to_m = [3, 100]
+width_m = 0.5
+height_m = -0.1
+slope_m = 0.25
+
+# --- Старые воронки, оплывшие: глубина 0.5 м
+
+[[strip]]
+from_m = [28, 68]
+to_m = [28, 68]
+width_m = 1.6
+height_m = -0.5
+slope_m = 0.8
+
+[[strip]]
+from_m = [33, 58]
+to_m = [33, 58]
+width_m = 1.4
+height_m = -0.5
+slope_m = 0.7
+
+[[strip]]
+from_m = [44, 47]
+to_m = [44, 47]
+width_m = 1.5
+height_m = -0.5
+slope_m = 0.75
+
+[[strip]]
+from_m = [47, 40]
+to_m = [47, 40]
+width_m = 1.4
+height_m = -0.5
+slope_m = 0.7
+
+[[strip]]
+from_m = [54, 25]
+to_m = [54, 25]
+width_m = 1.6
+height_m = -0.5
+slope_m = 0.8
+
+[[strip]]
+from_m = [38, 22]
+to_m = [38, 22]
+width_m = 1.2
+height_m = -0.5
+slope_m = 0.6
+
+[[strip]]
+from_m = [64, 43]
+to_m = [64, 43]
+width_m = 1.3
+height_m = -0.5
+slope_m = 0.65
+
+[[strip]]
+from_m = [70, 52]
+to_m = [70, 52]
+width_m = 1.2
+height_m = -0.5
+slope_m = 0.6
+
+[[strip]]
+from_m = [78, 62]
+to_m = [78, 62]
+width_m = 1.5
+height_m = -0.5
+slope_m = 0.75
+
+[[strip]]
+from_m = [88, 40]
+to_m = [88, 40]
+width_m = 1.1
+height_m = -0.5
+slope_m = 0.55
+
+# --- Лощина: глубина 2.5 м, дно 4 м, скаты по 4 м. Южный край дна в 40 м от недорытого хода
+
+[[strip]]
+from_m = [63, 100]
+to_m = [58, 90]
+width_m = 4
+height_m = -2.5
+slope_m = 4
+
+[[strip]]
+from_m = [58, 90]
+to_m = [60, 80]
+width_m = 4
+height_m = -2.5
+slope_m = 4
+
+[[strip]]
+from_m = [60, 80]
+to_m = [54.5, 74]
+width_m = 4
+height_m = -2.5
+slope_m = 4
+
+# --- Куча камней и земли: высота 1.5 м, закрывает правую ячейку от пулемёта в посадке
+
+[[strip]]
+from_m = [44, 61.4]
+to_m = [44, 61.4]
+width_m = 2.5
+height_m = 1.5
+slope_m = 0.8
+
+# --- Пустой окоп для техники: глубина 1.2 м
+
+[[strip]]
+from_m = [90, 19.3]
+to_m = [90, 20.7]
+width_m = 3.1
+height_m = -1.2
+slope_m = 0.25
+
+# --- Бруствер хода в тыл, 0.4 м, с западной стороны
+
+[[strip]]
+from_m = [67.8, 30.76]
+to_m = [64.6, 23.95]
+width_m = 0.5
+height_m = 0.4
+slope_m = 0.25
+
+[[strip]]
+from_m = [64.6, 23.95]
+to_m = [69.48, 15.16]
+width_m = 0.5
+height_m = 0.4
+slope_m = 0.25
+
+[[strip]]
+from_m = [69.48, 15.16]
+to_m = [62.54, 7.23]
+width_m = 0.5
+height_m = 0.4
+slope_m = 0.25
+
+[[strip]]
+from_m = [62.54, 7.23]
+to_m = [65.64, 0]
+width_m = 0.5
+height_m = 0.4
+slope_m = 0.25
+
+# --- Бруствер хода к посту слухача, 0.45 м, с запада и севера
+
+[[strip]]
+from_m = [23.31, 33.5]
+to_m = [21.18, 38.02]
+width_m = 0.5
+height_m = 0.45
+slope_m = 0.25
+
+[[strip]]
+from_m = [21.18, 38.02]
+to_m = [24.24, 46.6]
+width_m = 0.5
+height_m = 0.45
+slope_m = 0.25
+
+[[strip]]
+from_m = [24.24, 46.6]
+to_m = [26.6, 45.76]
+width_m = 0.5
+height_m = 0.45
+slope_m = 0.25
+
+# --- Бруствер недорытого хода, 0.45 м, с севера
+
+[[strip]]
+from_m = [40.56, 32.17]
+to_m = [49, 35.34]
+width_m = 0.5
+height_m = 0.45
+slope_m = 0.25
+
+[[strip]]
+from_m = [49, 35.34]
+to_m = [57.44, 32.17]
+width_m = 0.5
+height_m = 0.45
+slope_m = 0.25
+
+# --- Брустверы окопов, 0.55 м, с севера: вторая позиция, затем первая
+
+[[strip]]
+from_m = [18.56, 36.12]
+to_m = [26.03, 32.38]
+width_m = 0.5
+height_m = 0.55
+slope_m = 0.25
+
+[[strip]]
+from_m = [26.03, 32.38]
+to_m = [35.12, 36.42]
+width_m = 0.5
+height_m = 0.55
+slope_m = 0.25
+
+[[strip]]
+from_m = [35.12, 36.42]
+to_m = [41.69, 32.04]
+width_m = 0.5
+height_m = 0.55
+slope_m = 0.25
+
+[[strip]]
+from_m = [56.6, 32.19]
+to_m = [66.02, 35.33]
+width_m = 0.5
+height_m = 0.55
+slope_m = 0.25
+
+[[strip]]
+from_m = [66.02, 35.33]
+to_m = [73.99, 32.34]
+width_m = 0.5
+height_m = 0.55
+slope_m = 0.25
+
+[[strip]]
+from_m = [73.99, 32.34]
+to_m = [83.54, 36.16]
+width_m = 0.5
+height_m = 0.55
+slope_m = 0.25
+
+# --- Перекрытые щели: глубина 1.75 м, стоящий помещается под перекрытием. Спуски к ним из окопов 1.5 м
+
+[[strip]]
+from_m = [30.3, 33]
+to_m = [31, 27]
+width_m = 1
+height_m = -1.5
+slope_m = 0
+
+[[strip]]
+from_m = [31, 27]
+to_m = [31, 26]
+width_m = 1
+height_m = -1.5
+slope_m = 0
+
+[[strip]]
+from_m = [31, 26]
+to_m = [31, 25]
+width_m = 1
+height_m = -1.75
+slope_m = 0
+
+[[strip]]
+from_m = [29.75, 25]
+to_m = [32.25, 25]
+width_m = 1.5
+height_m = -1.75
+slope_m = 0
+
+[[strip]]
+from_m = [79, 33]
+to_m = [79, 26]
+width_m = 1
+height_m = -1.5
+slope_m = 0
+
+[[strip]]
+from_m = [79, 26]
+to_m = [79, 25]
+width_m = 1
+height_m = -1.75
+slope_m = 0
+
+[[strip]]
+from_m = [77.75, 25]
+to_m = [80.25, 25]
+width_m = 1.5
+height_m = -1.75
+slope_m = 0
+
+# --- Ход в тыл, 1.5 м, и вход в блиндаж
+
+[[strip]]
+from_m = [70, 32.5]
+to_m = [66, 24]
+width_m = 1
+height_m = -1.5
+slope_m = 0
+
+[[strip]]
+from_m = [66, 24]
+to_m = [71, 15]
+width_m = 1
+height_m = -1.5
+slope_m = 0
+
+[[strip]]
+from_m = [71, 15]
+to_m = [64, 7]
+width_m = 1
+height_m = -1.5
+slope_m = 0
+
+[[strip]]
+from_m = [64, 7]
+to_m = [67, 0]
+width_m = 1
+height_m = -1.5
+slope_m = 0
+
+[[strip]]
+from_m = [71, 15]
+to_m = [74, 14]
+width_m = 1
+height_m = -1.5
+slope_m = 0
+
+# --- Блиндаж: пол на глубине 2 м, ступень вниз у самого края перекрытия
+
+[[strip]]
+from_m = [72.2, 14.6]
+to_m = [74, 14]
+width_m = 1
+height_m = -2
+slope_m = 0
+
+[[strip]]
+from_m = [73.75, 14]
+to_m = [75.25, 14]
+width_m = 3
+height_m = -2
+slope_m = 0
+
+# --- Ход к посту слухача и недорытый ход, 0.6 м
+
+[[strip]]
+from_m = [24.5, 31.7]
+to_m = [22.5, 38]
+width_m = 1
+height_m = -0.6
+slope_m = 0
+
+[[strip]]
+from_m = [22.5, 38]
+to_m = [25, 45]
+width_m = 1
+height_m = -0.6
+slope_m = 0
+
+[[strip]]
+from_m = [41, 31]
+to_m = [49, 34]
+width_m = 1
+height_m = -0.6
+slope_m = 0
+
+[[strip]]
+from_m = [49, 34]
+to_m = [57, 31]
+width_m = 1
+height_m = -0.6
+slope_m = 0
+
+# --- Окопы, 1.1 м: вторая позиция слева, первая справа
+
+[[strip]]
+from_m = [18, 35]
+to_m = [26, 31]
+width_m = 1
+height_m = -1.1
+slope_m = 0
+
+[[strip]]
+from_m = [26, 31]
+to_m = [35, 35]
+width_m = 1
+height_m = -1.1
+slope_m = 0
+
+[[strip]]
+from_m = [35, 35]
+to_m = [41, 31]
+width_m = 1
+height_m = -1.1
+slope_m = 0
+
+[[strip]]
+from_m = [57, 31]
+to_m = [66, 34]
+width_m = 1
+height_m = -1.1
+slope_m = 0
+
+[[strip]]
+from_m = [66, 34]
+to_m = [74, 31]
+width_m = 1
+height_m = -1.1
+slope_m = 0
+
+[[strip]]
+from_m = [74, 31]
+to_m = [84, 35]
+width_m = 1
+height_m = -1.1
+slope_m = 0
+
+# --- Перекрытия двух щелей и блиндажа, 0.5 м над землёй. У блиндажа не заходит на ход в тыл
+
+[[obstacle]]
+min_m = [28.8, 23.8, 0]
+max_m = [33.2, 26.2, 0.5]
+material = "wood"
+
+[[obstacle]]
+min_m = [76.8, 23.8, 0]
+max_m = [81.2, 26.2, 0.5]
+material = "wood"
+
+[[obstacle]]
+min_m = [71.75, 11.8, 0]
+max_m = [77, 16.2, 0.5]
+material = "wood"
+
+# --- Высокая сухая трава: 1.2 м, стоящий смотрит поверх
+
+[[obstacle]]
+min_m = [85, 49, 0]
+max_m = [100, 97, 1.2]
+material = "foliage"
+
+# --- Посадка: 12 м, пять рядов
+#
+# Каждое дерево это ствол (пулю держит) и листва с подлеском от земли (пулю не держит, взгляд закрывает).
+# Деревья расставлены с разбросом, чтобы сквозь посадку не было прямых просветов.
+# У места пулемёта (14, 88) и трёх мест рядом деревья на линии огня к окопам убраны:
+# листва непрозрачна целиком, и без просвета стрелок сам ничего не увидит.
+# Просвет смотрит на юго-восток. С левого края второй позиции, до x = 33.5, группу огня закрывает листва:
+# оттуда по пулемёту можно бить только вслепую, часть пуль задержат стволы,
+# а от самого края, (18, 35), все. Видно его с x = 34.2 и правее.
+
+# ряд 1
+
+[[obstacle]]
+min_m = [6.25, 1.35, 0]
+max_m = [6.55, 1.65, 6.3]
+material = "wood"
+
+[[obstacle]]
+min_m = [5.1, 0.3, 0]
+max_m = [7.6, 2.7, 6.3]
+material = "foliage"
+
+[[obstacle]]
+min_m = [6.05, 3.65, 0]
+max_m = [6.35, 3.95, 5]
+material = "wood"
+
+[[obstacle]]
+min_m = [5.1, 2.7, 0]
+max_m = [7.2, 4.8, 5]
+material = "foliage"
+
+[[obstacle]]
+min_m = [6.35, 6.45, 0]
+max_m = [6.65, 6.75, 5.2]
+material = "wood"
+
+[[obstacle]]
+min_m = [5.5, 5.6, 0]
+max_m = [7.5, 7.6, 5.2]
+material = "foliage"
+
+[[obstacle]]
+min_m = [6.25, 9.05, 0]
+max_m = [6.55, 9.35, 4.6]
+material = "wood"
+
+[[obstacle]]
+min_m = [5.2, 8, 0]
+max_m = [7.6, 10.3, 4.6]
+material = "foliage"
+
+[[obstacle]]
+min_m = [5.95, 11.75, 0]
+max_m = [6.25, 12.05, 4.7]
+material = "wood"
+
+[[obstacle]]
+min_m = [5.2, 11, 0]
+max_m = [7, 12.8, 4.7]
+material = "foliage"
+
+[[obstacle]]
+min_m = [5.85, 14.35, 0]
+max_m = [6.15, 14.65, 5.6]
+material = "wood"
+
+[[obstacle]]
+min_m = [5.1, 13.6, 0]
+max_m = [6.9, 15.4, 5.6]
+material = "foliage"
+
+[[obstacle]]
+min_m = [6.05, 16.85, 0]
+max_m = [6.35, 17.15, 5.9]
+material = "wood"
+
+[[obstacle]]
+min_m = [5.2, 15.9, 0]
+max_m = [7.3, 18.1, 5.9]
+material = "foliage"
+
+[[obstacle]]
+min_m = [6.15, 19.65, 0]
+max_m = [6.45, 19.95, 5.8]
+material = "wood"
+
+[[obstacle]]
+min_m = [5, 18.6, 0]
+max_m = [7.5, 21.1, 5.8]
+material = "foliage"
+
+[[obstacle]]
+min_m = [6.25, 22.25, 0]
+max_m = [6.55, 22.55, 4.7]
+material = "wood"
+
+[[obstacle]]
+min_m = [5.4, 21.4, 0]
+max_m = [7.4, 23.4, 4.7]
+material = "foliage"
+
+[[obstacle]]
+min_m = [6.25, 25.15, 0]
+max_m = [6.55, 25.45, 5.9]
+material = "wood"
+
+[[obstacle]]
+min_m = [5.3, 24.3, 0]
+max_m = [7.4, 26.3, 5.9]
+material = "foliage"
+
+[[obstacle]]
+min_m = [5.95, 27.35, 0]
+max_m = [6.25, 27.65, 4.7]
+material = "wood"
+
+[[obstacle]]
+min_m = [5.1, 26.5, 0]
+max_m = [7.1, 28.6, 4.7]
+material = "foliage"
+
+[[obstacle]]
+min_m = [6.15, 30.15, 0]
+max_m = [6.45, 30.45, 4.6]
+material = "wood"
+
+[[obstacle]]
+min_m = [5.3, 29.2, 0]
+max_m = [7.3, 31.3, 4.6]
+material = "foliage"
+
+[[obstacle]]
+min_m = [6.25, 32.95, 0]
+max_m = [6.55, 33.25, 6]
+material = "wood"
+
+[[obstacle]]
+min_m = [5.4, 32.1, 0]
+max_m = [7.4, 34.1, 6]
+material = "foliage"
+
+[[obstacle]]
+min_m = [6.15, 35.25, 0]
+max_m = [6.45, 35.55, 6.1]
+material = "wood"
+
+[[obstacle]]
+min_m = [5.2, 34.2, 0]
+max_m = [7.5, 36.5, 6.1]
+material = "foliage"
+
+[[obstacle]]
+min_m = [6.15, 37.95, 0]
+max_m = [6.45, 38.25, 6.4]
+material = "wood"
+
+[[obstacle]]
+min_m = [5.3, 37.2, 0]
+max_m = [7.2, 39.1, 6.4]
+material = "foliage"
+
+[[obstacle]]
+min_m = [6.05, 40.35, 0]
+max_m = [6.35, 40.65, 5.6]
+material = "wood"
+
+[[obstacle]]
+min_m = [5.2, 39.5, 0]
+max_m = [7.2, 41.5, 5.6]
+material = "foliage"
+
+[[obstacle]]
+min_m = [6.15, 43.05, 0]
+max_m = [6.45, 43.35, 6.2]
+material = "wood"
+
+[[obstacle]]
+min_m = [5.3, 42.2, 0]
+max_m = [7.3, 44.2, 6.2]
+material = "foliage"
+
+[[obstacle]]
+min_m = [5.95, 45.35, 0]
+max_m = [6.25, 45.65, 6.2]
+material = "wood"
+
+[[obstacle]]
+min_m = [5, 44.4, 0]
+max_m = [7.1, 46.5, 6.2]
+material = "foliage"
+
+[[obstacle]]
+min_m = [6.25, 47.95, 0]
+max_m = [6.55, 48.25, 4.9]
+material = "wood"
+
+[[obstacle]]
+min_m = [5.5, 47.1, 0]
+max_m = [7.4, 49, 4.9]
+material = "foliage"
+
+[[obstacle]]
+min_m = [6.15, 50.35, 0]
+max_m = [6.45, 50.65, 6.1]
+material = "wood"
+
+[[obstacle]]
+min_m = [5.1, 49.3, 0]
+max_m = [7.5, 51.7, 6.1]
+material = "foliage"
+
+[[obstacle]]
+min_m = [6.25, 52.55, 0]
+max_m = [6.55, 52.85, 6.4]
+material = "wood"
+
+[[obstacle]]
+min_m = [5.4, 51.8, 0]
+max_m = [7.4, 53.7, 6.4]
+material = "foliage"
+
+[[obstacle]]
+min_m = [6.15, 55.05, 0]
+max_m = [6.45, 55.35, 5.4]
+material = "wood"
+
+[[obstacle]]
+min_m = [5.3, 54.2, 0]
+max_m = [7.2, 56.2, 5.4]
+material = "foliage"
+
+[[obstacle]]
+min_m = [6.35, 57.65, 0]
+max_m = [6.65, 57.95, 4.7]
+material = "wood"
+
+[[obstacle]]
+min_m = [5.3, 56.6, 0]
+max_m = [7.6, 58.9, 4.7]
+material = "foliage"
+
+[[obstacle]]
+min_m = [5.85, 59.95, 0]
+max_m = [6.15, 60.25, 6]
+material = "wood"
+
+[[obstacle]]
+min_m = [5, 59.1, 0]
+max_m = [7, 61.2, 6]
+material = "foliage"
+
+[[obstacle]]
+min_m = [6.05, 62.35, 0]
+max_m = [6.35, 62.65, 5.9]
+material = "wood"
+
+[[obstacle]]
+min_m = [5, 61.3, 0]
+max_m = [7.3, 63.7, 5.9]
+material = "foliage"
+
+[[obstacle]]
+min_m = [6.05, 64.95, 0]
+max_m = [6.35, 65.25, 6.2]
+material = "wood"
+
+[[obstacle]]
+min_m = [5.2, 64.1, 0]
+max_m = [7.2, 66.1, 6.2]
+material = "foliage"
+
+[[obstacle]]
+min_m = [6.15, 67.85, 0]
+max_m = [6.45, 68.15, 6.4]
+material = "wood"
+
+[[obstacle]]
+min_m = [5.3, 67, 0]
+max_m = [7.3, 69, 6.4]
+material = "foliage"
+
+[[obstacle]]
+min_m = [6.05, 70.15, 0]
+max_m = [6.35, 70.45, 5]
+material = "wood"
+
+[[obstacle]]
+min_m = [5, 69.2, 0]
+max_m = [7.3, 71.5, 5]
+material = "foliage"
+
+[[obstacle]]
+min_m = [6.35, 72.55, 0]
+max_m = [6.65, 72.85, 4.7]
+material = "wood"
+
+[[obstacle]]
+min_m = [5.6, 71.7, 0]
+max_m = [7.5, 73.7, 4.7]
+material = "foliage"
+
+[[obstacle]]
+min_m = [6.05, 74.75, 0]
+max_m = [6.35, 75.05, 5.7]
+material = "wood"
+
+[[obstacle]]
+min_m = [5.1, 73.8, 0]
+max_m = [7.3, 76.1, 5.7]
+material = "foliage"
+
+[[obstacle]]
+min_m = [6.25, 77.35, 0]
+max_m = [6.55, 77.65, 6.3]
+material = "wood"
+
+[[obstacle]]
+min_m = [5.5, 76.6, 0]
+max_m = [7.4, 78.5, 6.3]
+material = "foliage"
+
+[[obstacle]]
+min_m = [6.25, 80.25, 0]
+max_m = [6.55, 80.55, 6.2]
+material = "wood"
+
+[[obstacle]]
+min_m = [5.4, 79.4, 0]
+max_m = [7.4, 81.3, 6.2]
+material = "foliage"
+
+[[obstacle]]
+min_m = [6.05, 82.55, 0]
+max_m = [6.35, 82.85, 5.2]
+material = "wood"
+
+[[obstacle]]
+min_m = [5.1, 81.6, 0]
+max_m = [7.3, 83.7, 5.2]
+material = "foliage"
+
+[[obstacle]]
+min_m = [5.95, 84.95, 0]
+max_m = [6.25, 85.25, 5.7]
+material = "wood"
+
+[[obstacle]]
+min_m = [5, 83.9, 0]
+max_m = [7.3, 86.2, 5.7]
+material = "foliage"
+
+[[obstacle]]
+min_m = [6.05, 87.25, 0]
+max_m = [6.35, 87.55, 4.6]
+material = "wood"
+
+[[obstacle]]
+min_m = [5, 86.2, 0]
+max_m = [7.3, 88.5, 4.6]
+material = "foliage"
+
+[[obstacle]]
+min_m = [6.05, 89.75, 0]
+max_m = [6.35, 90.05, 6.4]
+material = "wood"
+
+[[obstacle]]
+min_m = [5.2, 88.9, 0]
+max_m = [7.1, 90.9, 6.4]
+material = "foliage"
+
+[[obstacle]]
+min_m = [6.35, 92.05, 0]
+max_m = [6.65, 92.35, 5.9]
+material = "wood"
+
+[[obstacle]]
+min_m = [5.6, 91.3, 0]
+max_m = [7.4, 93.1, 5.9]
+material = "foliage"
+
+[[obstacle]]
+min_m = [5.95, 94.65, 0]
+max_m = [6.25, 94.95, 6.4]
+material = "wood"
+
+[[obstacle]]
+min_m = [5.1, 93.9, 0]
+max_m = [7.1, 95.8, 6.4]
+material = "foliage"
+
+[[obstacle]]
+min_m = [6.05, 97.35, 0]
+max_m = [6.35, 97.65, 6.2]
+material = "wood"
+
+[[obstacle]]
+min_m = [5, 96.3, 0]
+max_m = [7.4, 98.7, 6.2]
+material = "foliage"
+
+# ряд 2
+
+[[obstacle]]
+min_m = [8.45, 0.85, 0]
+max_m = [8.75, 1.15, 4.9]
+material = "wood"
+
+[[obstacle]]
+min_m = [7.7, 0.1, 0]
+max_m = [9.5, 1.9, 4.9]
+material = "foliage"
+
+[[obstacle]]
+min_m = [8.25, 3.25, 0]
+max_m = [8.55, 3.55, 4.6]
+material = "wood"
+
+[[obstacle]]
+min_m = [7.4, 2.3, 0]
+max_m = [9.5, 4.4, 4.6]
+material = "foliage"
+
+[[obstacle]]
+min_m = [8.15, 6.05, 0]
+max_m = [8.45, 6.35, 4.9]
+material = "wood"
+
+[[obstacle]]
+min_m = [7.2, 5, 0]
+max_m = [9.4, 7.3, 4.9]
+material = "foliage"
+
+[[obstacle]]
+min_m = [8.15, 8.65, 0]
+max_m = [8.45, 8.95, 5.9]
+material = "wood"
+
+[[obstacle]]
+min_m = [7.2, 7.7, 0]
+max_m = [9.3, 9.9, 5.9]
+material = "foliage"
+
+[[obstacle]]
+min_m = [8.35, 10.95, 0]
+max_m = [8.65, 11.25, 6.3]
+material = "wood"
+
+[[obstacle]]
+min_m = [7.4, 9.9, 0]
+max_m = [9.7, 12.2, 6.3]
+material = "foliage"
+
+[[obstacle]]
+min_m = [8.65, 13.45, 0]
+max_m = [8.95, 13.75, 5.5]
+material = "wood"
+
+[[obstacle]]
+min_m = [7.8, 12.6, 0]
+max_m = [9.8, 14.7, 5.5]
+material = "foliage"
+
+[[obstacle]]
+min_m = [8.45, 16.15, 0]
+max_m = [8.75, 16.45, 6.4]
+material = "wood"
+
+[[obstacle]]
+min_m = [7.6, 15.3, 0]
+max_m = [9.7, 17.4, 6.4]
+material = "foliage"
+
+[[obstacle]]
+min_m = [8.65, 18.75, 0]
+max_m = [8.95, 19.05, 5.5]
+material = "wood"
+
+[[obstacle]]
+min_m = [7.9, 18, 0]
+max_m = [9.8, 19.9, 5.5]
+material = "foliage"
+
+[[obstacle]]
+min_m = [8.75, 21.25, 0]
+max_m = [9.05, 21.55, 5.2]
+material = "wood"
+
+[[obstacle]]
+min_m = [7.8, 20.3, 0]
+max_m = [9.9, 22.5, 5.2]
+material = "foliage"
+
+[[obstacle]]
+min_m = [8.35, 24.05, 0]
+max_m = [8.65, 24.35, 5.3]
+material = "wood"
+
+[[obstacle]]
+min_m = [7.4, 23.1, 0]
+max_m = [9.6, 25.3, 5.3]
+material = "foliage"
+
+[[obstacle]]
+min_m = [8.65, 26.45, 0]
+max_m = [8.95, 26.75, 4.9]
+material = "wood"
+
+[[obstacle]]
+min_m = [7.9, 25.7, 0]
+max_m = [9.7, 27.4, 4.9]
+material = "foliage"
+
+[[obstacle]]
+min_m = [8.15, 29.25, 0]
+max_m = [8.45, 29.55, 6.1]
+material = "wood"
+
+[[obstacle]]
+min_m = [7.1, 28.2, 0]
+max_m = [9.5, 30.6, 6.1]
+material = "foliage"
+
+[[obstacle]]
+min_m = [8.25, 32.05, 0]
+max_m = [8.55, 32.35, 4.8]
+material = "wood"
+
+[[obstacle]]
+min_m = [7.3, 31.1, 0]
+max_m = [9.5, 33.3, 4.8]
+material = "foliage"
+
+[[obstacle]]
+min_m = [8.25, 34.75, 0]
+max_m = [8.55, 35.05, 4.8]
+material = "wood"
+
+[[obstacle]]
+min_m = [7.4, 33.9, 0]
+max_m = [9.5, 36, 4.8]
+material = "foliage"
+
+[[obstacle]]
+min_m = [8.55, 37.25, 0]
+max_m = [8.85, 37.55, 4.6]
+material = "wood"
+
+[[obstacle]]
+min_m = [7.8, 36.6, 0]
+max_m = [9.6, 38.3, 4.6]
+material = "foliage"
+
+[[obstacle]]
+min_m = [8.15, 39.85, 0]
+max_m = [8.45, 40.15, 5.9]
+material = "wood"
+
+[[obstacle]]
+min_m = [7.1, 38.8, 0]
+max_m = [9.5, 41.1, 5.9]
+material = "foliage"
+
+[[obstacle]]
+min_m = [8.55, 42.05, 0]
+max_m = [8.85, 42.35, 5]
+material = "wood"
+
+[[obstacle]]
+min_m = [7.5, 41, 0]
+max_m = [9.9, 43.4, 5]
+material = "foliage"
+
+[[obstacle]]
+min_m = [8.15, 44.85, 0]
+max_m = [8.45, 45.15, 5.7]
+material = "wood"
+
+[[obstacle]]
+min_m = [7.2, 43.9, 0]
+max_m = [9.3, 46, 5.7]
+material = "foliage"
+
+[[obstacle]]
+min_m = [8.65, 47.65, 0]
+max_m = [8.95, 47.95, 4.8]
+material = "wood"
+
+[[obstacle]]
+min_m = [7.7, 46.7, 0]
+max_m = [9.9, 48.9, 4.8]
+material = "foliage"
+
+[[obstacle]]
+min_m = [8.75, 50.25, 0]
+max_m = [9.05, 50.55, 5.3]
+material = "wood"
+
+[[obstacle]]
+min_m = [8, 49.5, 0]
+max_m = [9.7, 51.3, 5.3]
+material = "foliage"
+
+[[obstacle]]
+min_m = [8.25, 53.15, 0]
+max_m = [8.55, 53.45, 5.4]
+material = "wood"
+
+[[obstacle]]
+min_m = [7.6, 52.4, 0]
+max_m = [9.3, 54.2, 5.4]
+material = "foliage"
+
+[[obstacle]]
+min_m = [8.75, 55.65, 0]
+max_m = [9.05, 55.95, 4.7]
+material = "wood"
+
+[[obstacle]]
+min_m = [7.9, 54.7, 0]
+max_m = [10, 56.9, 4.7]
+material = "foliage"
+
+[[obstacle]]
+min_m = [8.65, 58.45, 0]
+max_m = [8.95, 58.75, 5.9]
+material = "wood"
+
+[[obstacle]]
+min_m = [7.9, 57.8, 0]
+max_m = [9.6, 59.5, 5.9]
+material = "foliage"
+
+[[obstacle]]
+min_m = [8.25, 61.15, 0]
+max_m = [8.55, 61.45, 4.8]
+material = "wood"
+
+[[obstacle]]
+min_m = [7.5, 60.4, 0]
+max_m = [9.3, 62.2, 4.8]
+material = "foliage"
+
+[[obstacle]]
+min_m = [8.25, 64.05, 0]
+max_m = [8.55, 64.35, 6.4]
+material = "wood"
+
+[[obstacle]]
+min_m = [7.3, 63.1, 0]
+max_m = [9.4, 65.2, 6.4]
+material = "foliage"
+
+[[obstacle]]
+min_m = [8.45, 66.25, 0]
+max_m = [8.75, 66.55, 5.6]
+material = "wood"
+
+[[obstacle]]
+min_m = [7.7, 65.5, 0]
+max_m = [9.5, 67.4, 5.6]
+material = "foliage"
+
+[[obstacle]]
+min_m = [8.45, 69.05, 0]
+max_m = [8.75, 69.35, 4.5]
+material = "wood"
+
+[[obstacle]]
+min_m = [7.4, 68, 0]
+max_m = [9.8, 70.4, 4.5]
+material = "foliage"
+
+[[obstacle]]
+min_m = [8.45, 71.95, 0]
+max_m = [8.75, 72.25, 6.1]
+material = "wood"
+
+[[obstacle]]
+min_m = [7.5, 71, 0]
+max_m = [9.7, 73.2, 6.1]
+material = "foliage"
+
+[[obstacle]]
+min_m = [8.45, 74.65, 0]
+max_m = [8.75, 74.95, 6]
+material = "wood"
+
+[[obstacle]]
+min_m = [7.7, 73.9, 0]
+max_m = [9.5, 75.7, 6]
+material = "foliage"
+
+[[obstacle]]
+min_m = [8.35, 77.25, 0]
+max_m = [8.65, 77.55, 5.1]
+material = "wood"
+
+[[obstacle]]
+min_m = [7.4, 76.3, 0]
+max_m = [9.7, 78.6, 5.1]
+material = "foliage"
+
+[[obstacle]]
+min_m = [8.45, 79.55, 0]
+max_m = [8.75, 79.85, 5.5]
+material = "wood"
+
+[[obstacle]]
+min_m = [7.8, 78.9, 0]
+max_m = [9.5, 80.6, 5.5]
+material = "foliage"
+
+[[obstacle]]
+min_m = [8.25, 81.85, 0]
+max_m = [8.55, 82.15, 6.3]
+material = "wood"
+
+[[obstacle]]
+min_m = [7.5, 81.1, 0]
+max_m = [9.4, 83, 6.3]
+material = "foliage"
+
+[[obstacle]]
+min_m = [8.75, 84.15, 0]
+max_m = [9.05, 84.45, 4.6]
+material = "wood"
+
+[[obstacle]]
+min_m = [7.7, 83, 0]
+max_m = [10.2, 85.5, 4.6]
+material = "foliage"
+
+[[obstacle]]
+min_m = [8.35, 86.45, 0]
+max_m = [8.65, 86.75, 4.9]
+material = "wood"
+
+[[obstacle]]
+min_m = [7.6, 85.6, 0]
+max_m = [9.4, 87.5, 4.9]
+material = "foliage"
+
+[[obstacle]]
+min_m = [8.45, 88.85, 0]
+max_m = [8.75, 89.15, 4.9]
+material = "wood"
+
+[[obstacle]]
+min_m = [7.4, 87.8, 0]
+max_m = [9.9, 90.3, 4.9]
+material = "foliage"
+
+[[obstacle]]
+min_m = [8.15, 93.85, 0]
+max_m = [8.45, 94.15, 4.9]
+material = "wood"
+
+[[obstacle]]
+min_m = [7.3, 93.1, 0]
+max_m = [9.2, 94.9, 4.9]
+material = "foliage"
+
+[[obstacle]]
+min_m = [8.65, 96.25, 0]
+max_m = [8.95, 96.55, 5.4]
+material = "wood"
+
+[[obstacle]]
+min_m = [7.7, 95.3, 0]
+max_m = [10, 97.6, 5.4]
+material = "foliage"
+
+[[obstacle]]
+min_m = [8.15, 98.75, 0]
+max_m = [8.45, 99.05, 6.5]
+material = "wood"
+
+[[obstacle]]
+min_m = [7.1, 97.7, 0]
+max_m = [9.6, 100, 6.5]
+material = "foliage"
+
+# ряд 3
+
+[[obstacle]]
+min_m = [11.15, 0.75, 0]
+max_m = [11.45, 1.05, 5.6]
+material = "wood"
+
+[[obstacle]]
+min_m = [10.2, 0, 0]
+max_m = [12.4, 2, 5.6]
+material = "foliage"
+
+[[obstacle]]
+min_m = [11.15, 3.05, 0]
+max_m = [11.45, 3.35, 5.6]
+material = "wood"
+
+[[obstacle]]
+min_m = [10.3, 2.3, 0]
+max_m = [12.2, 4.2, 5.6]
+material = "foliage"
+
+[[obstacle]]
+min_m = [11.05, 5.75, 0]
+max_m = [11.35, 6.05, 5.3]
+material = "wood"
+
+[[obstacle]]
+min_m = [10.1, 4.9, 0]
+max_m = [12.2, 7, 5.3]
+material = "foliage"
+
+[[obstacle]]
+min_m = [10.65, 8.05, 0]
+max_m = [10.95, 8.35, 5]
+material = "wood"
+
+[[obstacle]]
+min_m = [9.8, 7.2, 0]
+max_m = [11.8, 9.2, 5]
+material = "foliage"
+
+[[obstacle]]
+min_m = [10.65, 10.75, 0]
+max_m = [10.95, 11.05, 5.4]
+material = "wood"
+
+[[obstacle]]
+min_m = [9.6, 9.6, 0]
+max_m = [12.1, 12.1, 5.4]
+material = "foliage"
+
+[[obstacle]]
+min_m = [10.55, 13.25, 0]
+max_m = [10.85, 13.55, 4.6]
+material = "wood"
+
+[[obstacle]]
+min_m = [9.7, 12.5, 0]
+max_m = [11.6, 14.4, 4.6]
+material = "foliage"
+
+[[obstacle]]
+min_m = [10.65, 15.85, 0]
+max_m = [10.95, 16.15, 5.8]
+material = "wood"
+
+[[obstacle]]
+min_m = [9.9, 15.1, 0]
+max_m = [11.8, 16.9, 5.8]
+material = "foliage"
+
+[[obstacle]]
+min_m = [10.75, 18.25, 0]
+max_m = [11.05, 18.55, 5]
+material = "wood"
+
+[[obstacle]]
+min_m = [9.8, 17.2, 0]
+max_m = [12.1, 19.5, 5]
+material = "foliage"
+
+[[obstacle]]
+min_m = [11.15, 20.75, 0]
+max_m = [11.45, 21.05, 6.5]
+material = "wood"
+
+[[obstacle]]
+min_m = [10.2, 19.8, 0]
+max_m = [12.5, 22, 6.5]
+material = "foliage"
+
+[[obstacle]]
+min_m = [10.75, 23.45, 0]
+max_m = [11.05, 23.75, 4.8]
+material = "wood"
+
+[[obstacle]]
+min_m = [10, 22.6, 0]
+max_m = [11.9, 24.5, 4.8]
+material = "foliage"
+
+[[obstacle]]
+min_m = [10.85, 25.95, 0]
+max_m = [11.15, 26.25, 6]
+material = "wood"
+
+[[obstacle]]
+min_m = [10, 25, 0]
+max_m = [12.1, 27.1, 6]
+material = "foliage"
+
+[[obstacle]]
+min_m = [10.65, 28.55, 0]
+max_m = [10.95, 28.85, 5.8]
+material = "wood"
+
+[[obstacle]]
+min_m = [9.8, 27.7, 0]
+max_m = [11.8, 29.7, 5.8]
+material = "foliage"
+
+[[obstacle]]
+min_m = [10.85, 31.35, 0]
+max_m = [11.15, 31.65, 4.7]
+material = "wood"
+
+[[obstacle]]
+min_m = [9.9, 30.4, 0]
+max_m = [12.1, 32.6, 4.7]
+material = "foliage"
+
+[[obstacle]]
+min_m = [11.05, 33.65, 0]
+max_m = [11.35, 33.95, 5]
+material = "wood"
+
+[[obstacle]]
+min_m = [10.3, 32.9, 0]
+max_m = [12.1, 34.7, 5]
+material = "foliage"
+
+[[obstacle]]
+min_m = [10.55, 36.55, 0]
+max_m = [10.85, 36.85, 6.2]
+material = "wood"
+
+[[obstacle]]
+min_m = [9.8, 35.8, 0]
+max_m = [11.6, 37.5, 6.2]
+material = "foliage"
+
+[[obstacle]]
+min_m = [10.55, 39.05, 0]
+max_m = [10.85, 39.35, 4.7]
+material = "wood"
+
+[[obstacle]]
+min_m = [9.5, 38, 0]
+max_m = [11.9, 40.4, 4.7]
+material = "foliage"
+
+[[obstacle]]
+min_m = [10.85, 41.95, 0]
+max_m = [11.15, 42.25, 5.3]
+material = "wood"
+
+[[obstacle]]
+min_m = [10.1, 41.2, 0]
+max_m = [11.8, 43, 5.3]
+material = "foliage"
+
+[[obstacle]]
+min_m = [10.85, 44.65, 0]
+max_m = [11.15, 44.95, 5.1]
+material = "wood"
+
+[[obstacle]]
+min_m = [10, 43.8, 0]
+max_m = [12, 45.9, 5.1]
+material = "foliage"
+
+[[obstacle]]
+min_m = [10.95, 47.05, 0]
+max_m = [11.25, 47.35, 5.6]
+material = "wood"
+
+[[obstacle]]
+min_m = [9.9, 46.1, 0]
+max_m = [12.3, 48.4, 5.6]
+material = "foliage"
+
+[[obstacle]]
+min_m = [10.65, 49.55, 0]
+max_m = [10.95, 49.85, 5.3]
+material = "wood"
+
+[[obstacle]]
+min_m = [9.7, 48.6, 0]
+max_m = [11.9, 50.8, 5.3]
+material = "foliage"
+
+[[obstacle]]
+min_m = [11.15, 51.95, 0]
+max_m = [11.45, 52.25, 4.8]
+material = "wood"
+
+[[obstacle]]
+min_m = [10.4, 51.2, 0]
+max_m = [12.1, 52.9, 4.8]
+material = "foliage"
+
+[[obstacle]]
+min_m = [11.05, 54.75, 0]
+max_m = [11.35, 55.05, 6.4]
+material = "wood"
+
+[[obstacle]]
+min_m = [10, 53.7, 0]
+max_m = [12.4, 56.1, 6.4]
+material = "foliage"
+
+[[obstacle]]
+min_m = [11.15, 57.35, 0]
+max_m = [11.45, 57.65, 5.4]
+material = "wood"
+
+[[obstacle]]
+min_m = [10.4, 56.6, 0]
+max_m = [12.3, 58.5, 5.4]
+material = "foliage"
+
+[[obstacle]]
+min_m = [10.55, 60.25, 0]
+max_m = [10.85, 60.55, 5.8]
+material = "wood"
+
+[[obstacle]]
+min_m = [9.6, 59.4, 0]
+max_m = [11.7, 61.5, 5.8]
+material = "foliage"
+
+[[obstacle]]
+min_m = [10.55, 62.65, 0]
+max_m = [10.85, 62.95, 6]
+material = "wood"
+
+[[obstacle]]
+min_m = [9.5, 61.6, 0]
+max_m = [11.9, 64, 6]
+material = "foliage"
+
+[[obstacle]]
+min_m = [10.95, 65.35, 0]
+max_m = [11.25, 65.65, 5.3]
+material = "wood"
+
+[[obstacle]]
+min_m = [10.1, 64.4, 0]
+max_m = [12.2, 66.6, 5.3]
+material = "foliage"
+
+[[obstacle]]
+min_m = [11.05, 67.65, 0]
+max_m = [11.35, 67.95, 6.5]
+material = "wood"
+
+[[obstacle]]
+min_m = [10.3, 66.9, 0]
+max_m = [12.1, 68.7, 6.5]
+material = "foliage"
+
+[[obstacle]]
+min_m = [10.95, 70.15, 0]
+max_m = [11.25, 70.45, 5.5]
+material = "wood"
+
+[[obstacle]]
+min_m = [10.1, 69.3, 0]
+max_m = [12, 71.2, 5.5]
+material = "foliage"
+
+[[obstacle]]
+min_m = [10.95, 72.35, 0]
+max_m = [11.25, 72.65, 6.3]
+material = "wood"
+
+[[obstacle]]
+min_m = [10.1, 71.5, 0]
+max_m = [12.2, 73.5, 6.3]
+material = "foliage"
+
+[[obstacle]]
+min_m = [10.55, 74.75, 0]
+max_m = [10.85, 75.05, 6.4]
+material = "wood"
+
+[[obstacle]]
+min_m = [9.7, 73.8, 0]
+max_m = [11.7, 75.9, 6.4]
+material = "foliage"
+
+[[obstacle]]
+min_m = [10.85, 77.25, 0]
+max_m = [11.15, 77.55, 4.9]
+material = "wood"
+
+[[obstacle]]
+min_m = [9.9, 76.3, 0]
+max_m = [12, 78.5, 4.9]
+material = "foliage"
+
+[[obstacle]]
+min_m = [10.55, 79.45, 0]
+max_m = [10.85, 79.75, 5.1]
+material = "wood"
+
+[[obstacle]]
+min_m = [9.5, 78.4, 0]
+max_m = [11.9, 80.8, 5.1]
+material = "foliage"
+
+[[obstacle]]
+min_m = [10.85, 81.85, 0]
+max_m = [11.15, 82.15, 6.4]
+material = "wood"
+
+[[obstacle]]
+min_m = [10.1, 81, 0]
+max_m = [12, 82.9, 6.4]
+material = "foliage"
+
+[[obstacle]]
+min_m = [10.85, 84.55, 0]
+max_m = [11.15, 84.85, 4.8]
+material = "wood"
+
+[[obstacle]]
+min_m = [10, 83.7, 0]
+max_m = [11.9, 85.7, 4.8]
+material = "foliage"
+
+[[obstacle]]
+min_m = [10.85, 87.15, 0]
+max_m = [11.15, 87.45, 6]
+material = "wood"
+
+[[obstacle]]
+min_m = [10.1, 86.5, 0]
+max_m = [11.8, 88.2, 6]
+material = "foliage"
+
+[[obstacle]]
+min_m = [10.75, 95.55, 0]
+max_m = [11.05, 95.85, 6.3]
+material = "wood"
+
+[[obstacle]]
+min_m = [9.8, 94.6, 0]
+max_m = [12, 96.8, 6.3]
+material = "foliage"
+
+[[obstacle]]
+min_m = [11.05, 97.75, 0]
+max_m = [11.35, 98.05, 5.2]
+material = "wood"
+
+[[obstacle]]
+min_m = [10.2, 96.9, 0]
+max_m = [12.2, 99, 5.2]
+material = "foliage"
+
+# ряд 4
+
+[[obstacle]]
+min_m = [12.95, 1.05, 0]
+max_m = [13.25, 1.35, 5.7]
+material = "wood"
+
+[[obstacle]]
+min_m = [12.1, 0.2, 0]
+max_m = [14, 2.2, 5.7]
+material = "foliage"
+
+[[obstacle]]
+min_m = [13.15, 3.55, 0]
+max_m = [13.45, 3.85, 6.4]
+material = "wood"
+
+[[obstacle]]
+min_m = [12.2, 2.5, 0]
+max_m = [14.4, 4.8, 6.4]
+material = "foliage"
+
+[[obstacle]]
+min_m = [13.55, 6.25, 0]
+max_m = [13.85, 6.55, 6]
+material = "wood"
+
+[[obstacle]]
+min_m = [12.7, 5.4, 0]
+max_m = [14.7, 7.4, 6]
+material = "foliage"
+
+[[obstacle]]
+min_m = [13.45, 8.75, 0]
+max_m = [13.75, 9.05, 5.4]
+material = "wood"
+
+[[obstacle]]
+min_m = [12.6, 7.9, 0]
+max_m = [14.6, 9.9, 5.4]
+material = "foliage"
+
+[[obstacle]]
+min_m = [13.05, 11.25, 0]
+max_m = [13.35, 11.55, 6.3]
+material = "wood"
+
+[[obstacle]]
+min_m = [12, 10.2, 0]
+max_m = [14.4, 12.7, 6.3]
+material = "foliage"
+
+[[obstacle]]
+min_m = [13.35, 14.05, 0]
+max_m = [13.65, 14.35, 4.8]
+material = "wood"
+
+[[obstacle]]
+min_m = [12.4, 13.2, 0]
+max_m = [14.5, 15.3, 4.8]
+material = "foliage"
+
+[[obstacle]]
+min_m = [13.15, 16.35, 0]
+max_m = [13.45, 16.65, 6.5]
+material = "wood"
+
+[[obstacle]]
+min_m = [12.1, 15.3, 0]
+max_m = [14.6, 17.7, 6.5]
+material = "foliage"
+
+[[obstacle]]
+min_m = [13.55, 19.15, 0]
+max_m = [13.85, 19.45, 5.3]
+material = "wood"
+
+[[obstacle]]
+min_m = [12.7, 18.3, 0]
+max_m = [14.7, 20.4, 5.3]
+material = "foliage"
+
+[[obstacle]]
+min_m = [13.25, 21.75, 0]
+max_m = [13.55, 22.05, 4.6]
+material = "wood"
+
+[[obstacle]]
+min_m = [12.2, 20.7, 0]
+max_m = [14.7, 23.2, 4.6]
+material = "foliage"
+
+[[obstacle]]
+min_m = [12.95, 24.15, 0]
+max_m = [13.25, 24.45, 4.8]
+material = "wood"
+
+[[obstacle]]
+min_m = [12.1, 23.3, 0]
+max_m = [14, 25.2, 4.8]
+material = "foliage"
+
+[[obstacle]]
+min_m = [13.05, 26.75, 0]
+max_m = [13.35, 27.05, 6.1]
+material = "wood"
+
+[[obstacle]]
+min_m = [11.9, 25.7, 0]
+max_m = [14.4, 28.2, 6.1]
+material = "foliage"
+
+[[obstacle]]
+min_m = [13.25, 29.65, 0]
+max_m = [13.55, 29.95, 5.1]
+material = "wood"
+
+[[obstacle]]
+min_m = [12.4, 28.8, 0]
+max_m = [14.4, 30.8, 5.1]
+material = "foliage"
+
+[[obstacle]]
+min_m = [13.45, 31.95, 0]
+max_m = [13.75, 32.25, 5.4]
+material = "wood"
+
+[[obstacle]]
+min_m = [12.6, 31.1, 0]
+max_m = [14.6, 33.1, 5.4]
+material = "foliage"
+
+[[obstacle]]
+min_m = [13.35, 34.75, 0]
+max_m = [13.65, 35.05, 5.5]
+material = "wood"
+
+[[obstacle]]
+min_m = [12.3, 33.7, 0]
+max_m = [14.7, 36.1, 5.5]
+material = "foliage"
+
+[[obstacle]]
+min_m = [13.15, 37.15, 0]
+max_m = [13.45, 37.45, 6.3]
+material = "wood"
+
+[[obstacle]]
+min_m = [12.5, 36.4, 0]
+max_m = [14.2, 38.2, 6.3]
+material = "foliage"
+
+[[obstacle]]
+min_m = [13.55, 39.95, 0]
+max_m = [13.85, 40.25, 5.6]
+material = "wood"
+
+[[obstacle]]
+min_m = [12.7, 39.1, 0]
+max_m = [14.7, 41.1, 5.6]
+material = "foliage"
+
+[[obstacle]]
+min_m = [13.15, 42.35, 0]
+max_m = [13.45, 42.65, 6.2]
+material = "wood"
+
+[[obstacle]]
+min_m = [12.2, 41.4, 0]
+max_m = [14.4, 43.6, 6.2]
+material = "foliage"
+
+[[obstacle]]
+min_m = [13.35, 44.65, 0]
+max_m = [13.65, 44.95, 5.3]
+material = "wood"
+
+[[obstacle]]
+min_m = [12.3, 43.6, 0]
+max_m = [14.7, 46, 5.3]
+material = "foliage"
+
+[[obstacle]]
+min_m = [13.15, 47.25, 0]
+max_m = [13.45, 47.55, 5.7]
+material = "wood"
+
+[[obstacle]]
+min_m = [12.3, 46.3, 0]
+max_m = [14.4, 48.5, 5.7]
+material = "foliage"
+
+[[obstacle]]
+min_m = [13.45, 50.05, 0]
+max_m = [13.75, 50.35, 4.8]
+material = "wood"
+
+[[obstacle]]
+min_m = [12.7, 49.3, 0]
+max_m = [14.5, 51.1, 4.8]
+material = "foliage"
+
+[[obstacle]]
+min_m = [13.25, 52.55, 0]
+max_m = [13.55, 52.85, 6.4]
+material = "wood"
+
+[[obstacle]]
+min_m = [12.4, 51.7, 0]
+max_m = [14.4, 53.7, 6.4]
+material = "foliage"
+
+[[obstacle]]
+min_m = [13.15, 55.25, 0]
+max_m = [13.45, 55.55, 4.7]
+material = "wood"
+
+[[obstacle]]
+min_m = [12.3, 54.4, 0]
+max_m = [14.2, 56.4, 4.7]
+material = "foliage"
+
+[[obstacle]]
+min_m = [13.45, 57.55, 0]
+max_m = [13.75, 57.85, 5.9]
+material = "wood"
+
+[[obstacle]]
+min_m = [12.7, 56.9, 0]
+max_m = [14.4, 58.6, 5.9]
+material = "foliage"
+
+[[obstacle]]
+min_m = [13.45, 60.05, 0]
+max_m = [13.75, 60.35, 5.7]
+material = "wood"
+
+[[obstacle]]
+min_m = [12.4, 59, 0]
+max_m = [14.7, 61.4, 5.7]
+material = "foliage"
+
+[[obstacle]]
+min_m = [12.95, 62.85, 0]
+max_m = [13.25, 63.15, 5.6]
+material = "wood"
+
+[[obstacle]]
+min_m = [12, 61.9, 0]
+max_m = [14.2, 64.1, 5.6]
+material = "foliage"
+
+[[obstacle]]
+min_m = [13.15, 65.75, 0]
+max_m = [13.45, 66.05, 5.7]
+material = "wood"
+
+[[obstacle]]
+min_m = [12.2, 64.7, 0]
+max_m = [14.5, 67, 5.7]
+material = "foliage"
+
+[[obstacle]]
+min_m = [12.95, 68.45, 0]
+max_m = [13.25, 68.75, 5.2]
+material = "wood"
+
+[[obstacle]]
+min_m = [12, 67.5, 0]
+max_m = [14.3, 69.8, 5.2]
+material = "foliage"
+
+[[obstacle]]
+min_m = [13.15, 71.15, 0]
+max_m = [13.45, 71.45, 5.6]
+material = "wood"
+
+[[obstacle]]
+min_m = [12.3, 70.3, 0]
+max_m = [14.2, 72.2, 5.6]
+material = "foliage"
+
+[[obstacle]]
+min_m = [13.25, 73.55, 0]
+max_m = [13.55, 73.85, 4.6]
+material = "wood"
+
+[[obstacle]]
+min_m = [12.4, 72.6, 0]
+max_m = [14.5, 74.7, 4.6]
+material = "foliage"
+
+[[obstacle]]
+min_m = [13.55, 75.75, 0]
+max_m = [13.85, 76.05, 5]
+material = "wood"
+
+[[obstacle]]
+min_m = [12.8, 74.9, 0]
+max_m = [14.7, 76.9, 5]
+material = "foliage"
+
+[[obstacle]]
+min_m = [13.25, 78.25, 0]
+max_m = [13.55, 78.55, 5.3]
+material = "wood"
+
+[[obstacle]]
+min_m = [12.4, 77.5, 0]
+max_m = [14.4, 79.4, 5.3]
+material = "foliage"
+
+[[obstacle]]
+min_m = [12.95, 81.05, 0]
+max_m = [13.25, 81.35, 4.8]
+material = "wood"
+
+[[obstacle]]
+min_m = [11.8, 80, 0]
+max_m = [14.3, 82.5, 4.8]
+material = "foliage"
+
+[[obstacle]]
+min_m = [13.55, 93.65, 0]
+max_m = [13.85, 93.95, 5.4]
+material = "wood"
+
+[[obstacle]]
+min_m = [12.6, 92.7, 0]
+max_m = [14.8, 95, 5.4]
+material = "foliage"
+
+[[obstacle]]
+min_m = [13.25, 96.35, 0]
+max_m = [13.55, 96.65, 5.1]
+material = "wood"
+
+[[obstacle]]
+min_m = [12.2, 95.4, 0]
+max_m = [14.5, 97.6, 5.1]
+material = "foliage"
+
+[[obstacle]]
+min_m = [13.45, 98.95, 0]
+max_m = [13.75, 99.25, 4.7]
+material = "wood"
+
+[[obstacle]]
+min_m = [12.8, 98.3, 0]
+max_m = [14.5, 100, 4.7]
+material = "foliage"
+
+# ряд 5
+
+[[obstacle]]
+min_m = [15.65, 0.55, 0]
+max_m = [15.95, 0.85, 5.1]
+material = "wood"
+
+[[obstacle]]
+min_m = [14.8, 0, 0]
+max_m = [16.9, 1.7, 5.1]
+material = "foliage"
+
+[[obstacle]]
+min_m = [15.75, 2.85, 0]
+max_m = [16.05, 3.15, 5.3]
+material = "wood"
+
+[[obstacle]]
+min_m = [15, 2.1, 0]
+max_m = [16.8, 3.9, 5.3]
+material = "foliage"
+
+[[obstacle]]
+min_m = [15.45, 5.45, 0]
+max_m = [15.75, 5.75, 5.2]
+material = "wood"
+
+[[obstacle]]
+min_m = [14.7, 4.7, 0]
+max_m = [16.5, 6.5, 5.2]
+material = "foliage"
+
+[[obstacle]]
+min_m = [15.45, 8.15, 0]
+max_m = [15.75, 8.45, 4.5]
+material = "wood"
+
+[[obstacle]]
+min_m = [14.7, 7.4, 0]
+max_m = [16.5, 9.3, 4.5]
+material = "foliage"
+
+[[obstacle]]
+min_m = [15.35, 10.85, 0]
+max_m = [15.65, 11.15, 5.9]
+material = "wood"
+
+[[obstacle]]
+min_m = [14.6, 10.1, 0]
+max_m = [16.5, 12, 5.9]
+material = "foliage"
+
+[[obstacle]]
+min_m = [15.35, 13.75, 0]
+max_m = [15.65, 14.05, 6.2]
+material = "wood"
+
+[[obstacle]]
+min_m = [14.6, 13, 0]
+max_m = [16.4, 14.7, 6.2]
+material = "foliage"
+
+[[obstacle]]
+min_m = [15.65, 16.05, 0]
+max_m = [15.95, 16.35, 6]
+material = "wood"
+
+[[obstacle]]
+min_m = [14.6, 15, 0]
+max_m = [17, 17.3, 6]
+material = "foliage"
+
+[[obstacle]]
+min_m = [15.35, 18.45, 0]
+max_m = [15.65, 18.75, 5]
+material = "wood"
+
+[[obstacle]]
+min_m = [14.3, 17.5, 0]
+max_m = [16.6, 19.8, 5]
+material = "foliage"
+
+[[obstacle]]
+min_m = [15.35, 20.75, 0]
+max_m = [15.65, 21.05, 5.2]
+material = "wood"
+
+[[obstacle]]
+min_m = [14.3, 19.7, 0]
+max_m = [16.6, 22, 5.2]
+material = "foliage"
+
+[[obstacle]]
+min_m = [15.35, 23.45, 0]
+max_m = [15.65, 23.75, 6.1]
+material = "wood"
+
+[[obstacle]]
+min_m = [14.6, 22.6, 0]
+max_m = [16.5, 24.6, 6.1]
+material = "foliage"
+
+[[obstacle]]
+min_m = [15.75, 26.05, 0]
+max_m = [16.05, 26.35, 5.1]
+material = "wood"
+
+[[obstacle]]
+min_m = [14.9, 25.3, 0]
+max_m = [16.8, 27.1, 5.1]
+material = "foliage"
+
+[[obstacle]]
+min_m = [15.75, 28.35, 0]
+max_m = [16.05, 28.65, 5.9]
+material = "wood"
+
+[[obstacle]]
+min_m = [14.8, 27.5, 0]
+max_m = [16.9, 29.6, 5.9]
+material = "foliage"
+
+[[obstacle]]
+min_m = [15.35, 30.85, 0]
+max_m = [15.65, 31.15, 4.8]
+material = "wood"
+
+[[obstacle]]
+min_m = [14.4, 29.9, 0]
+max_m = [16.7, 32.2, 4.8]
+material = "foliage"
+
+[[obstacle]]
+min_m = [15.35, 33.35, 0]
+max_m = [15.65, 33.65, 5.1]
+material = "wood"
+
+[[obstacle]]
+min_m = [14.3, 32.3, 0]
+max_m = [16.7, 34.7, 5.1]
+material = "foliage"
+
+[[obstacle]]
+min_m = [15.75, 35.95, 0]
+max_m = [16.05, 36.25, 5.2]
+material = "wood"
+
+[[obstacle]]
+min_m = [14.8, 35, 0]
+max_m = [17, 37.2, 5.2]
+material = "foliage"
+
+[[obstacle]]
+min_m = [15.65, 38.85, 0]
+max_m = [15.95, 39.15, 4.8]
+material = "wood"
+
+[[obstacle]]
+min_m = [14.8, 38.1, 0]
+max_m = [16.7, 40, 4.8]
+material = "foliage"
+
+[[obstacle]]
+min_m = [15.95, 41.45, 0]
+max_m = [16.25, 41.75, 6.2]
+material = "wood"
+
+[[obstacle]]
+min_m = [15.3, 40.8, 0]
+max_m = [17, 42.5, 6.2]
+material = "foliage"
+
+[[obstacle]]
+min_m = [15.65, 43.95, 0]
+max_m = [15.95, 44.25, 4.6]
+material = "wood"
+
+[[obstacle]]
+min_m = [14.5, 42.9, 0]
+max_m = [17, 45.4, 4.6]
+material = "foliage"
+
+[[obstacle]]
+min_m = [15.35, 46.35, 0]
+max_m = [15.65, 46.65, 6.3]
+material = "wood"
+
+[[obstacle]]
+min_m = [14.5, 45.5, 0]
+max_m = [16.5, 47.5, 6.3]
+material = "foliage"
+
+[[obstacle]]
+min_m = [15.35, 48.95, 0]
+max_m = [15.65, 49.25, 6.3]
+material = "wood"
+
+[[obstacle]]
+min_m = [14.4, 48.1, 0]
+max_m = [16.5, 50.2, 6.3]
+material = "foliage"
+
+[[obstacle]]
+min_m = [15.65, 51.65, 0]
+max_m = [15.95, 51.95, 4.5]
+material = "wood"
+
+[[obstacle]]
+min_m = [14.6, 50.6, 0]
+max_m = [17, 53, 4.5]
+material = "foliage"
+
+[[obstacle]]
+min_m = [15.75, 54.35, 0]
+max_m = [16.05, 54.65, 6.2]
+material = "wood"
+
+[[obstacle]]
+min_m = [14.9, 53.4, 0]
+max_m = [17, 55.5, 6.2]
+material = "foliage"
+
+[[obstacle]]
+min_m = [15.65, 57.05, 0]
+max_m = [15.95, 57.35, 4.7]
+material = "wood"
+
+[[obstacle]]
+min_m = [14.6, 56, 0]
+max_m = [17, 58.4, 4.7]
+material = "foliage"
+
+[[obstacle]]
+min_m = [15.85, 59.45, 0]
+max_m = [16.15, 59.75, 4.7]
+material = "wood"
+
+[[obstacle]]
+min_m = [15.1, 58.7, 0]
+max_m = [17, 60.6, 4.7]
+material = "foliage"
+
+[[obstacle]]
+min_m = [15.35, 62.05, 0]
+max_m = [15.65, 62.35, 6.2]
+material = "wood"
+
+[[obstacle]]
+min_m = [14.2, 61, 0]
+max_m = [16.7, 63.4, 6.2]
+material = "foliage"
+
+[[obstacle]]
+min_m = [15.55, 64.45, 0]
+max_m = [15.85, 64.75, 4.9]
+material = "wood"
+
+[[obstacle]]
+min_m = [14.5, 63.4, 0]
+max_m = [16.9, 65.8, 4.9]
+material = "foliage"
+
+[[obstacle]]
+min_m = [15.75, 67.35, 0]
+max_m = [16.05, 67.65, 5.6]
+material = "wood"
+
+[[obstacle]]
+min_m = [14.8, 66.4, 0]
+max_m = [17, 68.6, 5.6]
+material = "foliage"
+
+[[obstacle]]
+min_m = [15.45, 69.85, 0]
+max_m = [15.75, 70.15, 6.3]
+material = "wood"
+
+[[obstacle]]
+min_m = [14.7, 69, 0]
+max_m = [16.6, 70.9, 6.3]
+material = "foliage"
+
+[[obstacle]]
+min_m = [15.35, 72.35, 0]
+max_m = [15.65, 72.65, 5.9]
+material = "wood"
+
+[[obstacle]]
+min_m = [14.4, 71.5, 0]
+max_m = [16.5, 73.5, 5.9]
+material = "foliage"
+
+[[obstacle]]
+min_m = [15.65, 74.85, 0]
+max_m = [15.95, 75.15, 6.2]
+material = "wood"
+
+[[obstacle]]
+min_m = [14.7, 73.9, 0]
+max_m = [17, 76.2, 6.2]
+material = "foliage"
+
+[[obstacle]]
+min_m = [15.65, 77.45, 0]
+max_m = [15.95, 77.75, 5.6]
+material = "wood"
+
+[[obstacle]]
+min_m = [14.8, 76.6, 0]
+max_m = [16.7, 78.6, 5.6]
+material = "foliage"
+
+[[obstacle]]
+min_m = [15.45, 80.25, 0]
+max_m = [15.75, 80.55, 6.2]
+material = "wood"
+
+[[obstacle]]
+min_m = [14.6, 79.3, 0]
+max_m = [16.7, 81.4, 6.2]
+material = "foliage"
+
+[[obstacle]]
+min_m = [15.75, 92.95, 0]
+max_m = [16.05, 93.25, 6.1]
+material = "wood"
+
+[[obstacle]]
+min_m = [14.9, 92.1, 0]
+max_m = [17, 94.2, 6.1]
+material = "foliage"
+
+[[obstacle]]
+min_m = [15.65, 95.35, 0]
+max_m = [15.95, 95.65, 6.4]
+material = "wood"
+
+[[obstacle]]
+min_m = [14.5, 94.3, 0]
+max_m = [17, 96.8, 6.4]
+material = "foliage"
+
+[[obstacle]]
+min_m = [15.35, 98.15, 0]
+max_m = [15.65, 98.45, 5.6]
+material = "wood"
+
+[[obstacle]]
+min_m = [14.5, 97.3, 0]
+max_m = [16.6, 99.4, 5.6]
+material = "foliage"
+
+# куст между постом слухача и группой огня: иначе с поста виден стрелок в просвете
+
+[[obstacle]]
+min_m = [15.85, 86.8, 0]
+max_m = [16.75, 88.4, 2]
+material = "foliage"
