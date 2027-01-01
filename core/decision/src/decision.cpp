@@ -563,7 +563,9 @@ const Tick since = in_.clock.tick - running_ticks();
             const float r = risk(stance, false, here_);
             if (r < least - n_.comfort) best = stance, least = r;  // без нужды не ложится
         }
-        const bool thrown = in_.activity.phase == ActionPhase::Done && in_.activity.action.kind == ActionKind::ThrowGrenade;
+        // Последняя ушла из руки: дело ещё идёт, но осталось только спрятаться.
+        const bool thrown = in_.activity.action.kind == ActionKind::ThrowGrenade &&
+                            (in_.activity.phase == ActionPhase::Done || (running_ && self_.loadout.grenades <= 0));
         // Ждёт взрыва: не возится, пока укрыт и так.
         if ((thrown || awaits_burst()) && !self_.pose.exposed && is_covered()) best = self_.pose.stance;
         const bool settled = best == self_.pose.stance && !self_.pose.exposed;
@@ -834,8 +836,23 @@ const Tick since = in_.clock.tick - running_ticks();
         if (!empty && !is_covered()) option.add(Argument::Cover, -n_.unsafe_weight * risk(self_.pose.stance, false, here_), "не на виду же");
     }
 
+    // Уже встал на бросок и взялся за гранату: кольцо выдернуто, назад её не положишь. Бросает туда, куда решил,
+    // даже если врага стало видно, не видно вовсе или рядом бьют. Передумает, только если
+    // к месту взрыва вышел свой или неопознанный. И пока ещё лежит, не взявшись за гранату.
+    bool is_throwing() const {
+        const Vec3 burst = in_.activity.action.target;
+        return doing(ActionKind::ThrowGrenade) && self_.loadout.grenades > 0 && self_.pose.stance != Stance::Prone && !friend_near(burst) &&
+               unknown_near(nullptr, burst) <= 0.0f;
+    }
+
     void throw_grenade() {
         if (!grenade_ || self_.loadout.grenades <= 0) return;
+        if (is_throwing()) {
+            Option& option = make(Intent::Grenade, in_.activity.action);
+            option.started = true;
+            weigh_rising(option);
+            return;
+        }
         const auto [target, best, doubt, safe, started] = best_target(
             ActionKind::ThrowGrenade, n_.grenade_weight,
             [&](const Contact& c) {
@@ -876,7 +893,11 @@ const Tick since = in_.clock.tick - running_ticks();
         option.add(Argument::Character, -n_.bandage_endurance * lean(traits_.endurance), traits_.endurance > 0.5f ? "потерпит" : "боль терпит плохо");
         const float heat = std::max(state_.suppression, worst_ ? belief(*worst_) : 0.0f);
         option.add(Argument::Threat, -n_.bandage_later * heat * (1.0f - bleeding) * (doing(ActionKind::BandageSelf) ? n_.bandage_started : 1.0f), "кровь слабая, сейчас не до неё");
-        if (in_danger() && !is_covered()) option.add(Argument::Cover, -n_.forbid_weight, "сначала в укрытие");
+        if (!in_danger() || is_covered()) return;
+        // На виду не начинает. А начатое бросает, только если рядом есть место лучше: худшая угроза то и дело другая,
+        // не от каждой это место закрывает, но лежать с бинтом не опаснее, чем лежать тут же без дела.
+        if (doing(ActionKind::BandageSelf)) weigh_near_cover(option);
+        else option.add(Argument::Cover, -n_.forbid_weight, "сначала в укрытие");
     }
 
     // --- Движение ---
@@ -1068,7 +1089,9 @@ const Tick since = in_.clock.tick - running_ticks();
         const bool going_down = doing(ActionKind::ChangeStance) && in_.activity.elapsed_s < n_.commit_first_s;
         // Побежал: первые шаги не раздумывает, даже если стреляют. На полпути опаснее, чем там или тут.
         const bool set_off = doing(ActionKind::MoveTo) && in_.activity.elapsed_s < n_.commit_first_s && !incoming_;
+        const bool throwing = is_throwing();
         for (Option& option : options_) {
+            if (throwing && !option.current) option.add(Argument::State, -n_.forbid_weight, "граната уже в руке", true);
             if (set_off && !option.current) option.add(Argument::State, -n_.commit_first, "начатое доводит до конца", true);
             if (going_down && is_raised(option.action.kind)) option.add(Argument::State, -n_.commit_first, "начатое доводит до конца", true);
             if (just_up && !option.current && can_wait(option)) option.add(Argument::State, -n_.commit_first, "только что поднялся", true);
