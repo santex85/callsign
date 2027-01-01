@@ -26,6 +26,7 @@ struct BigBattle {
 
 // Плотность как у прототипа, 20 человек на гектар: карта растёт вместе с числом бойцов.
 // Стороны стоят рядами на своих половинах, между ними полоса 40 м.
+// К началу боя каждый знает своё отделение, восемь человек подряд, и стоят они рядом.
 // Бойцы взяты из data/common/fighters.toml по кругу, одинаково для обеих сторон.
 BattleSetup make_big_battle(const BigBattle& wanted, const Catalog& catalog, const std::filesystem::path& data_dir);
 
