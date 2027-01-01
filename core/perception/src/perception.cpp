@@ -191,7 +191,13 @@ private:
     }
 
     void hear(const PerceptionInput& in, Vec3 ear, float attention, Random& random, std::vector<Percept>& result) const {
+        // Щелчки за один шаг сливаются в один, ближайший: пуля летит мимо многих, и от одной приходит несколько.
+        const Sound* crack = nullptr;
         for (const Sound& sound : in.sounds) {
+            if (sound.kind == SoundKind::BulletCrack && (!crack || length(sound.origin - ear) < length(crack->origin - ear))) crack = &sound;
+        }
+        for (const Sound& sound : in.sounds) {
+            if (sound.kind == SoundKind::BulletCrack && &sound != crack) continue;
             const Vec3 way = sound.origin - ear;
             const float share = std::hypot(way.x, way.y) / sound.audible_radius_m;
             if (!(share <= 1.0f)) continue;

@@ -486,6 +486,26 @@ TEST_CASE("направление звука неточно, и ошибка н�
     }
 }
 
+TEST_CASE("щелчки одной пули за шаг слышны как один, ближайший, а выстрелы не сливаются") {
+    Stage stage;
+    stage.sounds = {{SoundKind::BulletCrack, {50, 40, 1.5f}, 100.0f}, {SoundKind::BulletCrack, {52, 10, 1.5f}, 100.0f},
+                    {SoundKind::BulletCrack, {50, 70, 1.5f}, 100.0f}, {SoundKind::Shot, {50, 60, 1}, 1000.0f},
+                    {SoundKind::Shot, {50, 90, 1}, 1000.0f}};
+    Vec3 mean;
+    stage.play(500, [&](Tick, const std::vector<Percept>& percepts) {
+        int cracks = 0, shots = 0;
+        for (const Percept& p : percepts) {
+            const auto* heard = std::get_if<HeardSound>(&p);
+            if (!heard) continue;
+            (heard->kind == SoundKind::BulletCrack ? cracks : shots)++;
+            if (heard->kind == SoundKind::BulletCrack) mean = mean + heard->direction;
+        }
+        REQUIRE(cracks == 1);
+        REQUIRE(shots == 2);
+    });
+    CHECK(mean.x > 3 * std::abs(mean.y));  // ближайший щёлкнул на востоке, остальные на севере
+}
+
 TEST_CASE("тихое вдали слышно не всегда, за пределом слышимости никогда") {
     const auto count = [](float distance, float hours_awake) {
         Stage stage;
