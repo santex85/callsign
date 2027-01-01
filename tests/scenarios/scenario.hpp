@@ -1,6 +1,6 @@
 #pragma once
 
-#include <array>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -16,11 +16,13 @@ struct SceneCase {
     bool apart = false;  // срывы здесь считаются отдельно и не разбавляют долю по остальным условиям
 };
 
+// Прогонов на каждого бойца в каждых условиях. При 10 хороший боец мог не пройти по невезению.
+inline constexpr int kRepeats = 80;
+
 struct Scenario {
     int number = 0;
     std::string title;
     std::vector<SceneCase> cases;
-    int repeats = 10;  // прогонов на каждого бойца в каждых условиях
     Scene (*build)(const std::string& scene_case, const std::string& fighter, const Arsenal& arsenal, std::uint64_t seed) = nullptr;
     void (*judge)(const Run& run, Report& report) = nullptr;  // один прогон
     void (*compare)(Report& report) = nullptr;                // все прогоны вместе
@@ -39,21 +41,27 @@ Scenario light_wound();           // 7
 Scenario order_to_hold();         // 8
 Scenario second_night_awake();    // 9
 Scenario grenade_range();         // 10
-std::array<Scenario, 10> all_scenarios();
+std::vector<Scenario> all_scenarios();
 
 // Судит один прогон: общие правила и правила сценария.
 void judge_run(const Scenario& scenario, const Run& run, Report& report);
 void finish_report(const Scenario& scenario, Report& report);
 
-// repeats: 0 берёт число из сценария.
-Report run_scenario(const Scenario& scenario, const Catalog& catalog, const PartsFactory& make_parts, int repeats = 0);
+// Играет прогоны всех сценариев вперемешку в нескольких потоках (0: сколько есть у процессора).
+// Отчёты собираются по порядку и от числа потоков не зависят.
+std::vector<Report> run_scenarios(const std::vector<Scenario>& scenarios, const Catalog& catalog, const PartsFactory& make_parts,
+                                  int repeats = kRepeats, unsigned threads = 0);
+
+// Случайность у каждого бойца своя, иначе восемь прогонов с одним зерном похожи. В разных условиях зерно бойца то же:
+// так их можно сравнивать между собой.
+std::uint64_t seed_of(const std::string& fighter, int repeat);
 
 // Обходит все прогоны сценария: условия, боец, зерно.
 template <class Visit>
 void for_each_run(const Scenario& scenario, int repeats, Visit&& visit) {
     for (const SceneCase& each : scenario.cases) {
         for (const std::string& fighter : each.fighters.empty() ? fighter_names() : each.fighters) {
-            for (int i = 1; i <= repeats; ++i) visit(each.name, fighter, static_cast<std::uint64_t>(i));
+            for (int i = 1; i <= repeats; ++i) visit(each.name, fighter, seed_of(fighter, i));
         }
     }
 }

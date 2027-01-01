@@ -24,6 +24,15 @@ struct LoopSettings {
 
     float cover_search_m = 30.0f;
     std::uint32_t cover_count = 8;
+
+    // Поиск укрытий дорогой, поэтому боец опирается на прежний список, а поиски разнесены по шагам.
+    // Все числа временные, в скобках разумный диапазон.
+    int cover_keep_ticks = 15;             // столько прежний список годится без оговорок (5–20)
+    int cover_max_age_ticks = 20;          // старше: искать срочно, это одна секунда (10–40)
+    float cover_moved_m = 0.5f;            // сдвинулся дальше: список пора обновить (0,2–2)
+    float cover_same_place_m = 0.3f;       // ближе этого к месту боец уже на нём (0,1–0,5)
+    std::uint32_t cover_searches_per_tick = 40;  // столько поисков за шаг, пока никто не ждёт слишком долго (20–80)
+    int cover_wait_ticks = 6;              // дольше этого боец под резкой опасностью поиска не ждёт (2–10)
     float nearby_cell_m = 10.0f;
 
     // Больше путей за один шаг не ищем, остальные бойцы ждут следующих шагов. Поиск занимает около миллисекунды
@@ -34,16 +43,25 @@ struct LoopSettings {
 struct LoopStats {
     std::uint64_t decisions = 0;
     std::uint64_t sharp_reactions = 0;  // решения вне очереди из-за резкой опасности
+    std::uint64_t cover_searches = 0;
+    std::uint64_t cover_reused = 0;     // решения по прежнему списку укрытий
+    std::uint64_t cover_delayed = 0;    // срочные поиски, которым не хватило места в шаге, когда они понадобились
+    std::uint32_t most_cover_searches = 0;  // за один шаг
+    Tick longest_cover_wait = 0;        // сколько шагов ждал самый долгий срочный поиск
 };
 
 // Один бой. Каждый шаг состоит из трёх частей:
 // 1. Думают все сразу, в нескольких потоках, глядя на неизменный мир прошлого шага.
-//    Каждый пишет только в свою ячейку.
+//    Каждый пишет только в свою ячейку. Между «заметил» и «решил» один поток раздаёт поиски укрытий.
 // 2. Решения принимаются в одном потоке, затем все действуют, снова в нескольких: тело каждого зависит только от него самого.
 // 3. Изменения применяются в одном потоке по порядку номеров.
 // Поэтому результат не зависит от числа потоков.
 //
 // События шага доходят до бойцов на следующем шаге, через 50 мс.
+//
+// Укрытия. Найденный список боец помнит и решает по нему до секунды, если почти не сдвинулся.
+// При резкой опасности ищет сразу. Если срочных поисков больше, чем помещается в шаг, первыми ищут те, кому опаснее.
+// Остальные решают тут же по прежнему списку, а когда дойдёт очередь, ищут и решают ещё раз, не позже cover_wait_ticks.
 class Battle {
 public:
     Battle(BattleSetup setup, Parts parts, const Catalog& catalog, LoopSettings settings);
@@ -77,12 +95,28 @@ private:
         std::vector<EventBody> own_events;
         std::vector<Sound> sounds;
     };
+    // Что боец помнит об укрытиях вокруг. Место хранения здесь, а не в Mind: это не знание бойца о мире,
+    // а способ не искать заново то же самое.
+    struct CoverMemory {
+        std::vector<CoverSpot> spots;
+        std::vector<Threat> threats;  // от чего искал: на них указывают номера saves_from
+        Vec3 from;                // откуда искал
+        Tick searched_at = -1;    // -1: списка нет
+        Tick urgent_since = -1;   // ждёт срочного поиска с этого шага, -1: не ждёт
+        bool under_fire = false;  // ждёт, потому что пуля прошла рядом или попала
+    };
+    enum class CoverNeed : std::uint8_t { None, Fresher, Urgent };
     struct Thought {
         Knowledge knowledge;
         FighterState state;
         std::optional<Decision> decision;
         Schedule schedule;
         bool sharp = false;
+        bool decides = false;
+        CoverNeed need = CoverNeed::None;
+        bool under_fire = false;  // пуля рядом или попадание на этом шаге, а если ждёт поиска, то и раньше
+        bool search = false;
+        std::vector<CoverSpot> found;
     };
 
     // Кто на этом шаге действует.
@@ -94,7 +128,11 @@ private:
     };
 
     void deliver_events();
-    Thought think(std::size_t index) const;
+    Thought notice(std::size_t index) const;
+    CoverNeed cover_need(const CoverMemory& memory, const Thought& thought, Vec3 position) const;
+    void share_cover_searches();
+    void decide(std::size_t index);
+    std::vector<CoverSpot> remembered_covers(const CoverMemory& memory, Vec3 position, std::span<const Threat> threats) const;
     void accept_thoughts();
     ActionInput action_input(std::size_t index) const;
     void share_path_searches();
@@ -115,6 +153,7 @@ private:
     std::vector<Body> bodies_;
     std::vector<Mind> minds_;
     std::vector<Schedule> schedules_;
+    std::vector<CoverMemory> cover_memory_;
     Projectiles projectiles_;
     std::vector<Event> events_;
     std::vector<DecisionRecord> decisions_;
@@ -126,6 +165,7 @@ private:
     SpatialIndex nearby_;
     std::vector<Inbox> inboxes_;
     std::vector<Thought> thoughts_;
+    std::vector<std::size_t> deciding_;  // кто решает на этом шаге, сначала те, кто ищет укрытие
     std::vector<Move> moves_;
     LoopStats stats_;
     bool finished_ = false;

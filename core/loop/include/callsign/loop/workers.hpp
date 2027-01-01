@@ -20,8 +20,12 @@ public:
     // Вызывает work(i) для каждого i от 0 до count. Порядок не определён.
     // Возвращается, когда закончены все. Первая ошибка пробрасывается наружу.
     void for_each(std::size_t count, const std::function<void(std::size_t)>& work);
+    // То же, но каждый i раздаётся отдельно: для дорогой и неровной работы.
+    void for_each_single(std::size_t count, const std::function<void(std::size_t)>& work);
 
 private:
+    void split(std::size_t count, std::size_t blocks, const std::function<void(std::size_t)>& work);
+
     struct Pool;
     unsigned threads_;
     std::unique_ptr<Pool> pool_;
