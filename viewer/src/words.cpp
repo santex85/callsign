@@ -1,0 +1,140 @@
+#include "words.hpp"
+
+namespace callsign::viewer {
+
+std::string_view word(ActionKind v) {
+    switch (v) {
+        case ActionKind::Wait: return "ждать";
+        case ActionKind::MoveTo: return "перейти";
+        case ActionKind::ChangeStance: return "сменить позу";
+        case ActionKind::Peek: return "выглянуть";
+        case ActionKind::Shoot: return "стрелять";
+        case ActionKind::Reload: return "перезарядить";
+        case ActionKind::ThrowGrenade: return "бросить гранату";
+        case ActionKind::BandageSelf: return "перевязать себя";
+    }
+    return "?";
+}
+
+std::string_view word(ActionPhase v) {
+    switch (v) {
+        case ActionPhase::Running: return "делает";
+        case ActionPhase::Done: return "закончил";
+        case ActionPhase::Failed: return "не вышло";
+        case ActionPhase::Interrupted: return "прервано";
+    }
+    return "?";
+}
+
+std::string_view word(Argument v) {
+    switch (v) {
+        case Argument::Threat: return "угроза";
+        case Argument::State: return "состояние";
+        case Argument::Character: return "характер";
+        case Argument::Order: return "приказ";
+        case Argument::RiskLimit: return "предел риска";
+        case Argument::Trust: return "доверие к командиру";
+        case Argument::Knowledge: return "что знает";
+        case Argument::Supplies: return "патроны и припасы";
+        case Argument::Cover: return "укрытие";
+    }
+    return "?";
+}
+
+std::string_view word(Stance v) {
+    switch (v) {
+        case Stance::Standing: return "стоит";
+        case Stance::Crouching: return "пригнулся";
+        case Stance::Prone: return "лежит";
+    }
+    return "?";
+}
+
+std::string_view word(Condition v) {
+    switch (v) {
+        case Condition::Active: return "в строю";
+        case Condition::Incapacitated: return "тяжело ранен";
+        case Condition::Dead: return "убит";
+    }
+    return "?";
+}
+
+std::string_view word(FearStage v) {
+    switch (v) {
+        case FearStage::Composed: return "собран";
+        case FearStage::SelfFocused: return "думает о себе";
+        case FearStage::Apathetic: return "апатия";
+    }
+    return "?";
+}
+
+std::string_view word(OrderKind v) {
+    switch (v) {
+        case OrderKind::None: return "нет приказа";
+        case OrderKind::Take: return "занять";
+        case OrderKind::Hold: return "удерживать";
+        case OrderKind::Cover: return "прикрывать";
+        case OrderKind::Scout: return "разведать";
+        case OrderKind::Rescue: return "спасти";
+        case OrderKind::Withdraw: return "отойти";
+    }
+    return "?";
+}
+
+std::string_view word(RiskLimit v) {
+    switch (v) {
+        case RiskLimit::SparePeople: return "беречь людей";
+        case RiskLimit::Normal: return "обычный риск";
+        case RiskLimit::AtAnyCost: return "любой ценой";
+    }
+    return "?";
+}
+
+std::string_view word(BodyRegion v) {
+    switch (v) {
+        case BodyRegion::Head: return "голова";
+        case BodyRegion::Torso: return "туловище";
+        case BodyRegion::Arm: return "рука";
+        case BodyRegion::Leg: return "нога";
+    }
+    return "?";
+}
+
+std::string_view word(Material v) {
+    switch (v) {
+        case Material::Soil: return "земля";
+        case Material::Wood: return "дерево";
+        case Material::Brick: return "кирпич";
+        case Material::Concrete: return "бетон";
+        case Material::Metal: return "металл";
+        case Material::Foliage: return "листва";
+    }
+    return "?";
+}
+
+std::string_view word(Protection v) {
+    switch (v) {
+        case Protection::Parapet: return "бруствер";
+        case Protection::Trench: return "окоп";
+        case Protection::Overhead: return "крыша";
+        case Protection::Concealment: return "маскировка";
+        case Protection::StandStill: return "не двигаться";
+        case Protection::GoAround: return "обойти";
+        case Protection::Smoke: return "дым";
+        case Protection::Net: return "сеть";
+        case Protection::Jamming: return "глушение";
+    }
+    return "?";
+}
+
+std::string_view word(CanRespond v) {
+    switch (v) {
+        case CanRespond::No: return "нельзя";
+        case CanRespond::Rarely: return "редко";
+        case CanRespond::Sometimes: return "иногда";
+        case CanRespond::Yes: return "можно";
+    }
+    return "?";
+}
+
+}  // namespace callsign::viewer
