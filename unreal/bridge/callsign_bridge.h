@@ -12,7 +12,7 @@
 extern "C" {
 #endif
 
-#define CALLSIGN_BRIDGE_VERSION 1
+#define CALLSIGN_BRIDGE_VERSION 2
 
 typedef struct callsign_battle callsign_battle;
 
@@ -20,8 +20,10 @@ typedef struct {
     const char* data_dir;   // папка data/
     uint32_t per_side;      // бойцов на сторону
     uint32_t threads;       // потоков у ядра, 0: сколько есть у процессора
-    uint32_t no_losses;     // 1: тяжёлый проверочный бой, все стреляют по расписанию и никто не выбывает
+    uint32_t kind;          // 0 обычный бой; 1 тяжёлый: все стреляют по расписанию, никто не выбывает;
+                            // 2 залпы: раз в две секунды пуля рядом с каждым в один шаг, никто не выбывает
     double seconds;         // сколько секунд боя, дальше расчёт останавливается
+    uint32_t no_pauses;     // 1: считать без пауз, так быстро, как выходит. 0: 20 шагов в секунду
 } callsign_wish;
 
 typedef struct {

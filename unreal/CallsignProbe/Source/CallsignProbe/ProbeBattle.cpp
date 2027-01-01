@@ -125,6 +125,7 @@ void AProbeBattle::ReadOptions()
 	FParse::Value(Line, TEXT("Battle="), BattleKind);
 	FParse::Value(Line, TEXT("Quality="), Quality);
 	FParse::Value(Line, TEXT("Scene="), Scene);
+	FParse::Value(Line, TEXT("Shadows="), Shadows);
 	FParse::Value(Line, TEXT("Side="), Side);
 	FParse::Value(Line, TEXT("Threads="), Threads);
 	FParse::Value(Line, TEXT("Fps="), FpsLimit);
@@ -135,10 +136,11 @@ void AProbeBattle::ReadOptions()
 
 bool AProbeBattle::OpenBattle()
 {
-	const bool bKnown = BattleKind == TEXT("battle") || BattleKind == TEXT("heavy") || BattleKind == TEXT("still");
-	if (!bKnown || (Quality != TEXT("full") && Quality != TEXT("light")) || (Scene != TEXT("map") && !IsSceneEmpty()) || Side < 1 || Threads < 0)
+	const bool bKnown = BattleKind == TEXT("battle") || BattleKind == TEXT("heavy") || BattleKind == TEXT("volley") || BattleKind == TEXT("still");
+	if (!bKnown || (Quality != TEXT("full") && Quality != TEXT("light")) || (Scene != TEXT("map") && !IsSceneEmpty()) ||
+		(Shadows != TEXT("virtual") && Shadows != TEXT("plain")) || Side < 1 || Threads < 0)
 	{
-		Fail(TEXT("плохое значение -Battle, -Scene, -Quality, -Side или -Threads"));
+		Fail(TEXT("плохое значение -Battle, -Scene, -Shadows, -Quality, -Side или -Threads"));
 		return false;
 	}
 	void* Library = FPlatformProcess::GetDllHandle(*LibPath);
@@ -160,7 +162,7 @@ bool AProbeBattle::OpenBattle()
 	Wish.data_dir = Data.Get();
 	Wish.per_side = static_cast<uint32>(Side);
 	Wish.threads = static_cast<uint32>(Threads);
-	Wish.no_losses = BattleKind == TEXT("heavy") ? 1 : 0;
+	Wish.kind = BattleKind == TEXT("heavy") ? 1 : BattleKind == TEXT("volley") ? 2 : 0;
 	Wish.seconds = CameraCount * (SettleSeconds + MeasureSeconds) + 1.0;
 	Battle = Bridge->open(&Wish);
 	if (!Battle)
@@ -177,7 +179,7 @@ void AProbeBattle::SetQuality()
 	const bool bFull = Quality == TEXT("full");
 	SetVariable(TEXT("r.DynamicGlobalIlluminationMethod"), bFull ? 1 : 0);
 	SetVariable(TEXT("r.ReflectionMethod"), bFull ? 1 : 0);
-	SetVariable(TEXT("r.Shadow.Virtual.Enable"), bFull ? 1 : 0);
+	SetVariable(TEXT("r.Shadow.Virtual.Enable"), bFull && Shadows == TEXT("virtual") ? 1 : 0);
 	SetVariable(TEXT("r.AntiAliasingMethod"), bFull ? 4 : 2);
 	SetVariable(TEXT("r.ScreenPercentage"), 100);
 	SetVariable(TEXT("r.VSync"), 0);

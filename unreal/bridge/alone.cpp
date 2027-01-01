@@ -1,5 +1,6 @@
-// Тот же бой через ту же границу и в том же темпе, но без графики. С этим сравнивается шаг ядра внутри Unreal.
-//   callsign_alone ПАПКА_DATA БОЙЦОВ_НА_СТОРОНУ СЕКУНД ПОТОКОВ battle|heavy ФАЙЛ_ШАГОВ.csv
+// Тот же бой через ту же границу, но без графики и без пауз. С этим сравнивается шаг ядра внутри Unreal.
+// С паузами сравнивать нельзя: на Mac такая программа считала вдвое медленнее, чем бой внутри Unreal.
+//   callsign_alone ПАПКА_DATA БОЙЦОВ_НА_СТОРОНУ СЕКУНД ПОТОКОВ battle|heavy|volley ФАЙЛ_ШАГОВ.csv [pauses]   pauses: с паузами, 20 шагов в секунду
 
 #include <chrono>
 #include <exception>
@@ -12,16 +13,17 @@
 #include "callsign_bridge.h"
 
 int main(int argc, char** argv) {
-    if (argc != 7) {
-        std::cerr << "callsign_alone ПАПКА_DATA БОЙЦОВ_НА_СТОРОНУ СЕКУНД ПОТОКОВ battle|heavy ФАЙЛ_ШАГОВ.csv\n";
+    const bool pauses = argc == 8 && std::string(argv[7]) == "pauses";
+    if (argc != 7 && !pauses) {
+        std::cerr << "callsign_alone ПАПКА_DATA БОЙЦОВ_НА_СТОРОНУ СЕКУНД ПОТОКОВ battle|heavy|volley ФАЙЛ_ШАГОВ.csv [pauses]\n";
         return 2;
     }
     try {
         const std::string kind = argv[5];
-        if (kind != "battle" && kind != "heavy") throw std::invalid_argument("бой бывает battle или heavy");
+        if (kind != "battle" && kind != "heavy" && kind != "volley") throw std::invalid_argument("бой бывает battle, heavy или volley");
         const callsign_bridge& bridge = *callsign_get_bridge();
         const callsign_wish wish{argv[1], static_cast<std::uint32_t>(std::stoul(argv[2])), static_cast<std::uint32_t>(std::stoul(argv[4])),
-                                 kind == "heavy" ? 1u : 0u, std::stod(argv[3])};
+                                 kind == "heavy" ? 1u : kind == "volley" ? 2u : 0u, std::stod(argv[3]), pauses ? 0u : 1u};
         callsign_battle* battle = bridge.open(&wish);
         if (battle == nullptr) throw std::runtime_error(bridge.last_error());
         const double cpu_before = bridge.process_cpu_s();

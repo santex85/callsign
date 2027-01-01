@@ -54,6 +54,7 @@ struct callsign_battle {
 
     // Общее для двух потоков, под mutex.
     std::mutex mutex;
+    bool no_pauses = false;
     Snapshot fresh;
     std::vector<callsign_step> steps;
     std::condition_variable wake;
@@ -115,7 +116,8 @@ struct callsign_battle {
             for (Tick tick = 1; tick <= last_tick; ++tick) {
                 {
                     std::unique_lock lock(mutex);
-                    if (wake.wait_until(lock, began + tick_length * (tick - 1), [this] { return stop; })) break;
+                    const auto due = no_pauses ? began : began + tick_length * (tick - 1);
+                    if (wake.wait_until(lock, due, [this] { return stop; })) break;
                 }
                 const auto started = Time::now();
                 battle->step();
@@ -155,7 +157,8 @@ callsign_battle* open(const callsign_wish* wish) {
         auto b = std::make_unique<callsign_battle>();
         const std::filesystem::path data_dir = wish->data_dir;
         b->catalog = make_data_loader()->load_catalog(data_dir);
-        const bool heavy = wish->no_losses != 0;
+        if (wish->kind > 2) throw std::invalid_argument("неизвестный вид боя");
+        const bool heavy = wish->kind == 1, volleys = wish->kind == 2;
         scale::BigBattle big;  // тот же бой, что у callsign_measure, поэтому отпечатки можно сверять
         big.per_side = wish->per_side;
         big.ground = scale::Ground::Copies;
@@ -163,7 +166,9 @@ callsign_battle* open(const callsign_wish* wish) {
         if (!heavy) big.shots_per_minute = 0;
         b->setup = scale::make_big_battle(big, b->catalog, data_dir);
         Parts parts = assemble_parts({b->setup.map, b->catalog, data_dir, {}});
-        if (heavy) parts = scale::without_losses(std::move(parts));
+        if (volleys) parts = scale::with_volleys(std::move(parts), b->setup.fighters.front().loadout.weapon);
+        if (heavy || volleys) parts = scale::without_losses(std::move(parts));
+        b->no_pauses = wish->no_pauses != 0;
         LoopSettings settings;
         settings.threads = wish->threads;
         b->battle = std::make_unique<Battle>(b->setup, std::move(parts), b->catalog, settings);

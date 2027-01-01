@@ -11,6 +11,7 @@
 #include "callsign/terrain/terrain.hpp"
 #include "callsign_bridge.h"
 #include "doctest/doctest.h"
+#include "timed_parts.hpp"
 
 using namespace callsign;
 
@@ -26,7 +27,7 @@ struct Opened {
     callsign_battle* battle;
 };
 
-callsign_wish small(double seconds, std::uint32_t heavy = 0) { return {CALLSIGN_DATA_DIR, 20, 2, heavy, seconds}; }
+callsign_wish small(double seconds, std::uint32_t kind = 0) { return {CALLSIGN_DATA_DIR, 20, 2, kind, seconds, 0}; }
 
 std::vector<callsign_step> wait_for_end(callsign_battle* battle) {
     bridge.start(battle);
@@ -89,6 +90,31 @@ TEST_CASE("в тяжёлом бою стреляют и никто не выбы
     const Opened opened(small(2.0, 1));
     REQUIRE(opened.battle != nullptr);
     for (const callsign_step& step : wait_for_end(opened.battle)) CHECK(step.active == 40);
+}
+
+TEST_CASE("залпы те же, что в замере ядра, и без пауз бой тот же") {
+    callsign_wish wish = small(5.0, 2);
+    wish.no_pauses = 1;
+    const Opened opened(wish);
+    REQUIRE(opened.battle != nullptr);
+    const auto steps = wait_for_end(opened.battle);
+    REQUIRE(steps.size() == 100);
+    CHECK(steps.back().ended_s < 4.0);
+
+    const Catalog catalog = make_data_loader()->load_catalog(CALLSIGN_DATA_DIR);
+    scale::BigBattle big;
+    big.per_side = 20;
+    big.ground = scale::Ground::Copies;
+    big.shots_per_minute = 0;
+    const BattleSetup setup = scale::make_big_battle(big, catalog, CALLSIGN_DATA_DIR);
+    Parts parts = assemble_parts({setup.map, catalog, CALLSIGN_DATA_DIR, {}});
+    parts = scale::without_losses(scale::with_volleys(std::move(parts), setup.fighters.front().loadout.weapon));
+    Battle plain(setup, std::move(parts), catalog, {});
+    for (const callsign_step& step : steps) {
+        plain.step();
+        CHECK(step.active == 40);
+        if (step.tick % 20 == 0) CHECK(step.digest == plain.digest());
+    }
 }
 
 TEST_CASE("закрыть можно и посреди боя") {
@@ -171,7 +197,7 @@ TEST_CASE("земля: высоты настоящие, края участко�
 }
 
 TEST_CASE("ошибка возвращается текстом") {
-    const callsign_wish wrong{"/нет/такой/папки", 20, 1, 0, 1.0};
+    const callsign_wish wrong{"/нет/такой/папки", 20, 1, 0, 1.0, 0};
     CHECK(bridge.open(&wrong) == nullptr);
     CHECK(std::string(bridge.last_error()) != "");
 }

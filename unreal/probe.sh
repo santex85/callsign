@@ -3,6 +3,7 @@
 #   unreal/probe.sh build                   собрать ядро и проект
 #   unreal/probe.sh quick                   короткий прогон 100 на 100: проверить, что всё работает
 #   unreal/probe.sh measure [100 200 500]   весь замер
+#   unreal/probe.sh recheck                 короткий повтор: залпы на 500, испорченные прогоны, бой без Unreal и рядом с ним
 #   unreal/probe.sh look [100]              просто посмотреть бой, окно закрыть самому
 # UE=папка Unreal, OUT=новая папка для результата, RES=размер экрана, THREADS=потоков ядра (0: сколько есть).
 set -eu
@@ -33,7 +34,7 @@ build_all() {
     fi
 }
 
-# имя, бойцов на сторону, бой, качество, предел кадров, секунд замера, ожидание, сцена (map, если не сказано)
+# имя, бойцов на сторону, бой, качество, предел кадров, секунд замера, ожидание, сцена (map, если не сказано), тени (virtual)
 play() {
     name="$1"
     echo "== $name"
@@ -49,7 +50,7 @@ play() {
     "$UE/Engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor" "$project" -game -Res="$RES" -ForceRes \
         -nosplash -nosound -unattended -abslog="$OUT/$name-log.txt" \
         -CallsignLib="$lib" -CallsignData="$root/data" -Out="$OUT/$name" \
-        -Side="$2" -Battle="$3" -Quality="$4" -Fps="$5" -Threads="$THREADS" -Measure="$6" -Settle="$7" -Scene="${8:-map}" \
+        -Side="$2" -Battle="$3" -Quality="$4" -Fps="$5" -Threads="$THREADS" -Measure="$6" -Settle="$7" -Scene="${8:-map}" -Shadows="${9:-virtual}" \
         > /dev/null 2>&1 || echo "игра закончилась с ошибкой, смотри $OUT/$name-log.txt" >&2
     kill "$sampler" 2>/dev/null || true
     trap - EXIT INT TERM
@@ -117,6 +118,49 @@ measure_runs() {
     done
 }
 
+recheck_runs() {
+    for side in 100 200 500; do plan alone "$side" battle 76; done
+    plan alone 500 volley 76
+    plan play 500-full-volley-60 500 volley full 60 20 5
+    plan play 500-full-battle-max 500 battle full 0 10 4
+    plan play 200-full-battle-max 200 battle full 0 20 5
+    # Повторяются ли 14 мс на 100 против 11 на 500 (порядок обратный прежнему), и не виртуальные ли это тени от движущихся бойцов.
+    plan play 100-full-battle-max 100 battle full 0 10 4
+    plan play 100-full-still-max 100 still full 0 10 4
+    plan play 100-full-battle-max-plain 100 battle full 0 10 4 map plain
+    plan play bare-light-max 1 still light 0 10 3 empty
+}
+
+# Честная пара: один и тот же тяжёлый бой одной и той же программой с паузами, без Unreal и рядом с голым Unreal.
+# Ещё без пауз и рядом с одним занятым потоком: отчего паузы сами меняют время шага.
+paced() {  # имя, бойцов на сторону, pauses или ничего
+    "$build/unreal/bridge/callsign_alone" "$root/data" "$2" 10 "$THREADS" heavy "$OUT/pair-$1-$2.csv" ${3:+"$3"} > /dev/null || failed=1
+}
+
+pair_runs() {
+    echo "== один бой без Unreal и рядом с ним"
+    for side in 100 500; do
+        paced nopauses "$side"
+        paced quiet "$side" pauses
+    done
+    ( while :; do :; done ) &
+    busy=$!
+    paced busythread 100 pauses
+    kill "$busy"
+    play bare-beside 1 still full 60 15 3 empty &
+    unreal=$!
+    sleep 25  # Unreal открывается и начинает рисовать
+    for side in 100 500; do paced unreal "$side" pauses; done
+    kill -0 "$unreal" 2>/dev/null || { echo "Unreal закрылся раньше, чем кончился бой рядом с ним" >&2; failed=1; }
+    wait "$unreal" || failed=1
+    for side in 100 500; do paced quiet-again "$side" pauses; done  # не изменились ли условия за это время
+    for file in "$OUT"/pair-*.csv; do
+        awk -F, -v name="$(basename "$file" .csv)" 'NR > 2 { sum += $2; n++; if ($2 > most) most = $2; if ($6 != 0) mark = $6 }
+            END { printf "%s: шаг в среднем %.2f мс, самый долгий %.1f, отпечаток %s\n", name, sum / n, most, mark }' "$file"
+    done > "$OUT/pair.txt"
+    cat "$OUT/pair.txt"
+}
+
 finish() {
     summary || failed=1
     [ "$failed" -eq 0 ] || { echo "Не всё удалось, смотри выше и в замечаниях сводки" >&2; exit 1; }
@@ -139,6 +183,14 @@ look)
     mkdir -p "$OUT"
     RES=1920x1080w  # w: обычное окно
     play look "${1:-100}" battle full 60 600 5 || true ;;
+recheck)
+    mkdir -p "$OUT"
+    describe
+    mode=plan; recheck_runs; mode=run
+    play warmup-full 100 battle full 0 5 3
+    recheck_runs
+    pair_runs
+    finish ;;
 measure)
     mkdir -p "$OUT"
     [ $# -gt 0 ] || set -- 100 200 500
@@ -150,6 +202,6 @@ measure)
     measure_runs "$@"
     finish ;;
 *)
-    sed -n '2,7p' "$0"
+    sed -n '2,8p' "$0"
     exit 2 ;;
 esac

@@ -16,9 +16,11 @@ class UStaticMesh;
 // Ключи командной строки:
 //   -CallsignLib=   библиотека ядра        -CallsignData=  папка data/      -Out=  начало имён файлов с результатом
 //   -Side=100       бойцов на сторону      -Threads=0      потоков ядра, 0: сколько есть
-//   -Battle=battle  battle обычный бой, heavy без потерь и со стрельбой по расписанию, still бой не считается, только графика
+//   -Battle=battle  battle обычный бой, heavy без потерь и со стрельбой по расписанию, volley без потерь и с залпом по всем раз в две секунды,
+//                   still бой не считается, только графика
 //   -Scene=map      map: карта и бойцы на экране, empty: голый Unreal, только солнце и небо, бой при этом может считаться
 //   -Quality=full   full: Lumen и виртуальные тени, как у нового проекта Unreal. light: без них
+//   -Shadows=virtual  plain: в качестве full обычные тени вместо виртуальных
 //   -Fps=0          предел кадров, 0 без предела
 //   -Measure=20 -Settle=5   секунд замера и ожидания перед ним на каждую камеру
 //   -Hold           после замера не закрываться
@@ -71,7 +73,7 @@ private:
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Rifles;
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Tracers;
 
-	FString LibPath, DataDir, OutPath, BattleKind = TEXT("battle"), Quality = TEXT("full"), Scene = TEXT("map");
+	FString LibPath, DataDir, OutPath, BattleKind = TEXT("battle"), Quality = TEXT("full"), Scene = TEXT("map"), Shadows = TEXT("virtual");
 	int32 Side = 100, Threads = 0;
 	float FpsLimit = 0.0f, MeasureSeconds = 20.0f, SettleSeconds = 5.0f;
 	bool bHold = false;
