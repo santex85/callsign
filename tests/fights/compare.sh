@@ -8,6 +8,7 @@
 #   KEEP=ПАПКА    хранить итоги ещё и там, чтобы их взяли с другого компьютера
 set -eu
 [ $# -ge 1 ] && [ $# -le 2 ] || { sed -n '2,9s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+case "${KEEP:-}" in "" | /*) ;; *) KEEP="$PWD/$KEEP" ;; esac
 cd "$(dirname "$0")/../.."
 count="${FIGHTS:-60}"
 jobs="$(getconf _NPROCESSORS_ONLN)"
@@ -28,14 +29,28 @@ key_of() {
     } | git hash-object --stdin | cut -c 1-16
 }
 
+# Сколько боёв с номерами до $2 посчитано в файле $1. Последняя строка без конца оборвана, она не в счёт.
+ready_in() {
+    [ -f "$1" ] || { echo 0; return; }
+    lines="$(awk -F, -v most="$2" '$1 ~ /^[0-9]+$/ && $1 + 0 <= most + 0' "$1" | wc -l)"
+    [ -z "$(tail -c 1 "$1")" ] || lines=$((lines - 1))
+    echo $((lines))
+}
+
+# Переносит итоги из $1 в $2, только если там боёв меньше: короткая проба не должна стереть полный счёт.
+share() {
+    all=1000000000
+    [ "$(ready_in "$1" $all)" -gt "$(ready_in "$2" $all)" ] || return 0
+    cp "$1" "$2.$$"
+    mv "$2.$$" "$2"
+}
+
 # Имя файла с итогами версии $1. Чего не хватает, досчитывает.
 fights_of() {
     key="$(key_of "$1")"
     file="$store/$key.csv"
-    [ -f "$file" ] || [ -z "${KEEP:-}" ] || [ ! -f "$KEEP/$key.csv" ] || cp "$KEEP/$key.csv" "$file"
-    ready=0
-    # Строка без конца оборвана, её бой посчитает заново программа.
-    [ ! -f "$file" ] || [ -n "$(tail -c 1 "$file")" ] || ready="$(awk -F, -v count="$count" '$1 ~ /^[0-9]+$/ && $1 <= count' "$file" | wc -l)"
+    [ -z "${KEEP:-}" ] || share "$KEEP/$key.csv" "$file"
+    ready="$(ready_in "$file" "$count")"
     if [ "$ready" -lt "$count" ]; then
         work="$store/$key"
         rm -rf "$work/source"
@@ -43,13 +58,13 @@ fights_of() {
         git archive "$1" | tar -x -C "$work/source"
         cmake -S tests/fights/against -B "$work/build" -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCALLSIGN_VERSION_DIR="$work/source" >&2
         cmake --build "$work/build" -j "$jobs" --target callsign_fights_against >&2
-        echo "Версия $(git rev-parse --short "$1"): боёв уже есть $((ready)) из $count" >&2
+        echo "Версия $(git rev-parse --short "$1"): боёв уже есть $ready из $count" >&2
         "$work/build/callsign_fights_against" play "$work/source/data" "$file" "$count" "${THREADS:-$jobs}"
         rm -rf "$work"
     else
         echo "Версия $(git rev-parse --short "$1"): бои уже посчитаны" >&2
     fi
-    [ -z "${KEEP:-}" ] || cp "$file" "$KEEP/$key.csv"
+    [ -z "${KEEP:-}" ] || share "$file" "$KEEP/$key.csv"
     echo "$file"
 }
 
