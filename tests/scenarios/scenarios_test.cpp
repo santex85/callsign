@@ -14,6 +14,7 @@
 #include "callsign/perception/stub.hpp"
 #include "callsign/state/stub.hpp"
 #include "callsign/terrain/stub.hpp"
+#include "callsign/terrain/terrain.hpp"
 #include "doctest/doctest.h"
 #include "samples.hpp"
 #include "scenario.hpp"
@@ -61,7 +62,7 @@ const Rule* find_rule(const Report& report, const std::string& text) {
 
 // Своя простая проверка луча по описанию карты, чтобы не зависеть от проверяемой части «земля».
 bool clear_line(const MapDesc& map, Vec3 from, Vec3 to, bool sight) {
-    const int steps = static_cast<int>(length(to - from) / 0.05f);
+    const int steps = static_cast<int>(length(to - from) / 0.01f);
     for (int i = 1; i < steps; ++i) {
         const Vec3 p = from + (to - from) * (static_cast<float>(i) / static_cast<float>(steps));
         const int column = static_cast<int>(p.x / map.cell_m), row = static_cast<int>(p.y / map.cell_m);
@@ -243,6 +244,37 @@ TEST_CASE("местность сценариев такая, как описан
             }
         }
     }
+}
+
+TEST_CASE("настоящая земля видит местность сценариев так же, как сами сценарии") {
+    int compared = 0;
+    for (const Scenario& scenario : all_scenarios()) {
+        for (std::size_t i = 0; i < scenario.cases.size(); ++i) {
+            const Scene scene = first_scene(scenario, i);
+            const auto terrain = make_terrain(scene.setup.map);
+            const Pose start = scene.setup.fighters[0].pose;
+            CAPTURE(scenario.title);
+            CAPTURE(scenario.cases[i].name);
+            CHECK(terrain->height_at(ground(start.position)) == doctest::Approx(start.position.z));
+            for (const Puppet& puppet : scene.puppets) {
+                for (double t = 0.0; t < scene.seconds; t += 5.3) {
+                    CAPTURE(t);
+                    const Pose pose = puppet.pose(t);
+                    for (const Vec3 to : {top_position(start), eye_position(start)}) {
+                        // Луч, скользящий по самой кромке, не судим: простая проверка идёт шагами и там неточна.
+                        const auto clear = [&](float shift_m) {
+                            return clear_line(scene.setup.map, eye_position(pose), to + Vec3{0.0f, 0.0f, shift_m}, true);
+                        };
+                        if (clear(-0.02f) != clear(0.02f)) continue;
+                        ++compared;
+                        CHECK(terrain->visibility({eye_position(pose), to, RayKind::Sight}).visible == clear(0.0f));
+                    }
+                    if (pose.exposed) CHECK(terrain->visibility({muzzle_position(pose), aim_over(start), RayKind::Bullet}).visible);
+                }
+            }
+        }
+    }
+    CHECK(compared > 3000);
 }
 
 // Сборка игры: по одному прогону, чтобы сценарии не сломались, пока части включают по одной.

@@ -1,3 +1,3 @@
-callsign_add_tests(scenarios LINK callsign_app callsign_data
+callsign_add_tests(scenarios LINK callsign_app callsign_data callsign_terrain
   callsign_terrain_stub callsign_navigation_stub callsign_perception_stub callsign_knowledge_stub
   callsign_state_stub callsign_decision_stub callsign_actions_stub callsign_ballistics_stub callsign_journal_stub)
