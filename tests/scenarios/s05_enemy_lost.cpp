@@ -78,10 +78,12 @@ bool knows_truth(const Moment& m) {
 // Очередное «продолжаю» не в счёт: дело должно смениться или перейти на другое место.
 bool reacts(const Run& run, double noticed) {
     const Action before = run.at(noticed - 1.0 / kTicksPerSecond).mind.activity.action;
-    const auto looks_at_him = [](const Moment& m) {
+    const auto towards_him = [](const Moment& m, Vec3 way) {
         const Vec3 to = m.puppets.front().pose.position - m.self.pose.position;
-        const float facing = m.self.pose.facing_rad;
-        return to.x * std::cos(facing) + to.y * std::sin(facing) > 0.94f * std::hypot(to.x, to.y);  // 20 градусов; временное
+        return to.x * way.x + to.y * way.y > 0.94f * std::hypot(to.x, to.y) * std::hypot(way.x, way.y);  // 20 градусов; временное
+    };
+    const auto looks_at_him = [&](const Moment& m) {
+        return towards_him(m, {std::cos(m.self.pose.facing_rad), std::sin(m.self.pose.facing_rad), 0.0f});
     };
     const bool turned_before = looks_at_him(run.at(kAppears));
     // С пустым магазином отвечать нечем: пусть сначала дозарядит, время считаем с конца перезарядки.
@@ -90,7 +92,9 @@ bool reacts(const Run& run, double noticed) {
     return run.any(noticed, ready + kSurprisedWithin, [&](const Moment& m) {
         const bool new_task = m.decision && !m.decision->keep_current &&
                               (m.decision->action.kind != before.kind || length(m.decision->action.target - before.target) > 3.0f);
-        return new_task || (!turned_before && looks_at_him(m));
+        // После перезарядки новое дело берут всегда, поэтому оно должно быть направлено на врага.
+        const bool surprised = new_task && (ready <= noticed || towards_him(m, m.decision->action.target - m.self.pose.position));
+        return surprised || (!turned_before && looks_at_him(m));
     });
 }
 

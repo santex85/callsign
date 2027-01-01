@@ -229,6 +229,10 @@ Sample sample5() {
             m.mind.activity.action.target = {};
         }},
         {"удивлён обходом: сразу меняет дело или поворачивается к врагу", reloads(108, false)},
+        {"удивлён обходом: сразу меняет дело или поворачивается к врагу", [=](const Cue& c, Moment& m) {
+            reloads(108, false)(c, m);
+            if (c.scene_case == "враг обошёл" && c.t >= 108.5) decide(m, ActionKind::Shoot, {46.0f, 71.0f, 0.0f});  // где врага уже нет
+        }},
         {"удивлён обходом: сразу меняет дело или поворачивается к врагу", reloads(100, false)},
         {"через минуту уверен примерно наполовину (0,3-0,7)", memory(0, 400, [](Moment& m, auto& all) {
             all.front().confidence = 1.0f - static_cast<float>(m.t()) * 0.00017f;
