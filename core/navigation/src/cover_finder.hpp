@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <optional>
@@ -74,9 +75,11 @@ private:
     float pit_at(Vec2 p) const;
     Vec3 on_ground(Vec2 p) const { return {p.x, p.y, ground_.height(p)}; }
     bool wide_shield(const Place& place, Vec3 source) const;
+    bool wide_shield(const Place& place, const std::vector<Danger>& dangers) const;
     std::vector<std::uint8_t> cells_near_walls(const MapDesc& map) const;
     struct Promise {
         std::size_t saves = 0;   // от скольких угроз место может спасти
+        std::size_t saves_unshielded = 0;  // то же, если преграда со стороны врага окажется слишком узкой
         float shield_m = 0.0f;  // выше этого роста рядом ничего не заслонит
     };
     Promise promise(const Place& place, const std::vector<Danger>& dangers) const;
@@ -84,8 +87,13 @@ private:
                                       float shield_m) const;
     bool hidden(Vec3 p, const BodyShape& shape, const std::vector<Danger>& dangers, RayKind ray, Shields shields) const;
     bool hits_near_ground(Vec3 point, Vec3 step, int steps, int& guess) const;
+    float near_reach(float range_m) const { return std::min(numbers_.shield_reach_m, range_m - numbers_.shield_reach_m); }
+    bool shielded_by_ground(Vec3 point, Vec3 source, int& guess) const;
     bool shielded(Vec3 point, Vec3 source, RayKind ray, Shields shields, int& guess) const;
     bool knows(Vec3 p, const CoverQuery& query) const;
+    bool can_return_fire(Vec3 p, Stance stance, const std::vector<Danger>& dangers) const;
+    Stance highest_stance(const Place& place, const Promise& promise) const;
+    bool may_return_fire(const Place& place, Stance highest, const std::vector<Danger>& dangers) const;
     static Merit merit(const Shelter& shelter);
     static CoverSpot describe(Vec3 p, const Shelter& shelter);
 
