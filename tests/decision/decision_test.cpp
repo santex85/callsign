@@ -574,6 +574,30 @@ TEST_CASE("начал целиться: не бросает перед самы�
     }
 }
 
+TEST_CASE("смотрит в одну сторону, а враг объявился в другой: сразу поворачивается к нему") {
+    const auto looks_at = [](const Situation& s, float x) {
+        return share(s, [x](const Decision& d) {
+            return d.action.kind == ActionKind::Peek && !d.keep_current && std::abs(d.action.target.x - x) < 1.0f;
+        });
+    };
+    Situation s;
+    s.in_trench().enemy(50.0f);
+    s.self.loadout.rounds_loaded = 0;  // стрелять ему сейчас нечем
+    s.self.loadout.rounds_spare = 0;
+    s.knowledge.contacts.back().last_position = {0.0f, 70.0f, 0.0f};
+    s.doing(ActionKind::Peek, 1.0f, {50.0f, 70.0f, 0.0f});
+    s.knowledge.contacts.back().last_noticed = s.tick;
+    CHECK(looks_at(s, 0.0f) > 0.9);
+    s.knowledge.contacts.back().position_error_m = 25.0f;  // где он, понял плохо: может, там же, куда и смотрит
+    CHECK(looks_at(s, 0.0f) == 0.0);
+    s.knowledge.contacts.back().position_error_m = 1.0f;
+    s.knowledge.contacts.back().last_noticed = s.tick - 40;  // знал об этом ещё до того, как начал смотреть
+    CHECK(looks_at(s, 0.0f) == 0.0);
+    s.knowledge.contacts.back().last_noticed = s.tick;
+    s.enemy(50.0f);  // враги с двух сторон: между ними не мечется, досматривает
+    CHECK(looks_at(s, 0.0f) == 0.0);
+}
+
 TEST_CASE("враг рядом и его не видно: на дне не отлёживается, а испуганный отлёживается") {
     const auto rises = [](const Decision& d) { return d.action.kind == ActionKind::Peek || d.action.kind == ActionKind::Shoot; };
     const auto lying = [&](float metres, float fear) {

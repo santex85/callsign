@@ -602,8 +602,23 @@ const Tick since = in_.clock.tick - running_ticks();
 
     Vec3 towards(const Threat& threat) const { return threat.source ? *threat.source : self_.pose.position + threat.direction * n_.look_ahead_m; }
 
+    // Пока он смотрит туда, там тихо, а враг дал о себе знать совсем в другом месте. Насколько точно он понял место, он учитывает:
+    // иначе вертел бы головой на каждый шорох того же врага.
+    const Contact* appeared_elsewhere(Vec3 place) const {
+        const Contact* latest = nullptr;
+        for (const Contact& c : in_.knowledge.contacts) {
+            if (is_friend(c) || out_of_action(c) || age_s(c) >= in_.activity.elapsed_s) continue;
+            if (flat_distance(c.last_position, place) < n_.look_turn_m + 2.0f * c.position_error_m) return nullptr;
+            if (!latest || c.last_noticed > latest->last_noticed) latest = &c;
+        }
+        return latest;
+    }
+
     Vec3 where_to_look() const {
-        if (doing(ActionKind::Peek)) return in_.activity.action.target;  // начал смотреть туда: досмотрит
+        if (doing(ActionKind::Peek)) {  // начал смотреть туда: досмотрит, если враг не объявился в другом месте
+            const Contact* other = appeared_elsewhere(in_.activity.action.target);
+            return other ? other->last_position : in_.activity.action.target;
+        }
         if (worst_ && (can_answer(*worst_) || in_.order.kind != OrderKind::Cover)) return towards(*worst_);
         if (in_.order.kind == OrderKind::Cover) return in_.order.place;
         const Contact* best = nullptr;
