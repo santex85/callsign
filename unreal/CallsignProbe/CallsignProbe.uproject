@@ -1,0 +1,13 @@
+{
+	"FileVersion": 3,
+	"EngineAssociation": "5.9",
+	"Category": "",
+	"Description": "Проба: бой из ядра callsign внутри Unreal, замер нагрузки",
+	"Modules": [
+		{
+			"Name": "CallsignProbe",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		}
+	]
+}
