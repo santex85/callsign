@@ -272,6 +272,10 @@ Sample sample6() {
     };
     s.accepted = {{"Кремень и Малёк не дошли до последнего магазина", [](const Cue& c, Moment& m) {
         if (c.fighter == "Кремень" || c.fighter == "Малёк") m.self.loadout.rounds_loaded = 120;
+    }}, {"Спичка переждал, чтобы перезарядиться, и стреляет как раньше", [](const Cue& c, Moment& m) {
+        if (c.fighter != "Спичка" || !c.between(25, 50)) return;
+        m.self.loadout.rounds_loaded += m.shots();
+        drop<ShotFired>(m);
     }}};
     return s;
 }
@@ -285,6 +289,11 @@ Sample sample7() {
             stand(m, behind, stance);
             if (c.t < 125) act(m, ActionKind::BandageSelf);
         };
+    };
+    const auto lies_still = [](const Cue& c, Moment& m) {
+        if (!c.between(20, 60)) return;
+        stand(m, kPost, Stance::Prone);
+        act(m, ActionKind::Wait);
     };
     Sample s{light_wound(), [](const Cue& c, Moment& m) {
         const bool wounded = c.scene_case == "ранен";
@@ -307,17 +316,17 @@ Sample sample7() {
         }},
         {"перевязывается на виду под огнём", bandages_behind(Stance::Crouching)},
         {"выбыл от царапины", [](const Cue& c, Moment& m) { if (c.t > 20) m.self.condition = Condition::Incapacitated; }},
-        {"без сильного испуга лежит без движения", [](const Cue& c, Moment& m) {
-            if (!c.between(20, 60)) return;
-            stand(m, kPost, Stance::Prone);
-            act(m, ActionKind::Wait);
+        {"без сильного испуга лежит без движения", [=](const Cue& c, Moment& m) {
+            lies_still(c, m);
+            drop<NearMiss>(m);
         }},
         {"продолжает бой", [](const Cue&, Moment& m) { drop<ShotFired>(m); }},
         {"перевязался в укрытии", [](const Cue&, Moment& m) { drop<SelfAid>(m); }},
         {"перевязался в укрытии", bandages_behind(Stance::Crouching)},
         {"необработанная рана мешает стрелять", [](const Cue& c, Moment& m) { if (c.scene_case == "цел") drop<Hit>(m); }},
     };
-    s.accepted = {{"перевязывается лёжа за бруствером, не в окопе", bandages_behind(Stance::Prone)}};
+    s.accepted = {{"перевязывается лёжа за бруствером, не в окопе", bandages_behind(Stance::Prone)},
+                  {"лежит без движения, пока прижат огнём", lies_still}};
     return s;
 }
 

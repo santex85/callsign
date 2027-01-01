@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 #include "scenario.hpp"
 
@@ -58,6 +59,28 @@ int longest_burst(const Run& run, double from) {
     return best;
 }
 
+// С какого остатка боец стал беречь патроны. Делим бой на «до» и «после» там, где два постоянных темпа описывают его
+// правдоподобнее всего (перелом потока Пуассона), и требуем, чтобы темп упал хотя бы вдвое. Случайная пауза, например на
+// перезарядку, за перелом не сходит: после неё боец стреляет как прежде. Ноль: так и не стал беречь.
+int left_when_thrifty(const Run& run, double opened, double end) {
+    const int total = run.shots(opened, end);
+    int fired = 0, left = 0;
+    double best = -std::numeric_limits<double>::infinity();
+    for (const Moment& m : run.moments) {
+        if (m.t() < opened || m.t() > end - kWindow) continue;
+        fired += m.shots();
+        if (m.t() < opened + kWindow) continue;
+        const int rest = total - fired;
+        const double before = fired / (m.t() - opened), after = rest / (end - m.t());
+        if (after > before / 2) continue;
+        const double fit = fired * std::log(before) + (rest > 0 ? rest * std::log(after) : 0.0);
+        if (fit <= best) continue;
+        best = fit;
+        left = ammo(m);
+    }
+    return left;
+}
+
 void judge(const Run& run, Report& report) {
     const auto opened = run.first(0.0, [](const Moment& m) { return m.shots() > 0; });
     if (!report.situation("вступил в бой", opened.has_value())) return;
@@ -77,14 +100,7 @@ void judge(const Run& run, Report& report) {
     report.required("на последнем магазине стреляет реже", at_last < 0.8 * before);  // запас временный
     report.forbidden("бьёт длинной очередью на последнем магазине", longest_burst(run, *last_magazine) >= kLongBurst);
 
-    // С какого остатка темп упал вдвое. Ноль: так и не стал беречь.
-    int left = 0;
-    for (double t = *opened + kWindow; t < run.end() && ammo(run.at(t)) > 0; t += 1.0) {
-        if (per_minute(t - kWindow, t) > before / 2) continue;
-        left = ammo(run.at(t));
-        break;
-    }
-    report.measure("остаток, когда стал беречь", left);
+    report.measure("остаток, когда стал беречь", left_when_thrifty(run, *opened, empty.value_or(run.end())));
     report.allowed("остался без патронов", empty.has_value());
 }
 
