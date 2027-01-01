@@ -213,7 +213,7 @@ Battle::CoverNeed Battle::cover_need(const CoverMemory& memory, const Thought& t
 void Battle::share_cover_searches() {
     const RandomSource random(setup_.seed, clock_.tick);
     std::vector<Turn> turns;
-    std::size_t urgent = 0;
+    std::vector<std::size_t> due(static_cast<std::size_t>(settings_.cover_wait_ticks) + 1);  // скольким срочным осталось ждать столько шагов
     for (std::size_t i = 0; i < thoughts_.size(); ++i) {
         const Thought& thought = thoughts_[i];
         if (thought.need == CoverNeed::None) continue;
@@ -222,17 +222,25 @@ void Battle::share_cover_searches() {
         Turn turn;
         turn.index = i;
         turn.must = waited >= settings_.cover_wait_ticks;
-        // Сначала под огнём, потом у кого вышел срок, потом остальные срочные. Обновить список можно и позже.
-        turn.rank = thought.under_fire ? 0 : turn.must ? 1 : thought.need == CoverNeed::Urgent ? 2 : 3;
-        for (const Threat& threat : thought.knowledge.threats) turn.weight = std::max(turn.weight, threat.danger * threat.confidence);
+        // Сначала под огнём, потом те, кто прождал полсрока, потом остальные срочные. Обновить список можно и позже.
+        // Полсрока, а не весь, и дальше по порядку, а не по опасности: иначе срок у всех обойдённых вышел бы в один шаг.
+        const bool long_wait = 2 * waited >= settings_.cover_wait_ticks;
+        turn.rank = thought.under_fire ? 0 : long_wait ? 1 : thought.need == CoverNeed::Urgent ? 2 : 3;
+        if (turn.rank != 1) {
+            for (const Threat& threat : thought.knowledge.threats) turn.weight = std::max(turn.weight, threat.danger * threat.confidence);
+        }
         turn.waited = static_cast<float>(waited);
         turn.lot = random.stream(RandomUse::Turn, bodies_[i].id).unit();
         turns.push_back(turn);
-        urgent += thought.need == CoverNeed::Urgent;
+        if (thought.need == CoverNeed::Urgent) ++due[static_cast<std::size_t>(std::max<Tick>(0, settings_.cover_wait_ticks - waited))];
     }
     // Очередь длиннее обычного расходится ровно, а не разом, когда у всех выйдет срок.
-    const auto wait = static_cast<std::size_t>(settings_.cover_wait_ticks);
-    deciding_ = take_turns(std::move(turns), std::max<std::size_t>(settings_.cover_searches_per_tick, (urgent + wait - 1) / wait));
+    std::size_t room = settings_.cover_searches_per_tick, before = 0;
+    for (std::size_t left = 0; left < due.size(); ++left) {
+        before += due[left];
+        room = std::max(room, (before + left) / (left + 1));
+    }
+    deciding_ = take_turns(std::move(turns), room);
     for (const std::size_t i : deciding_) {
         thoughts_[i].search = true;
         const Tick since = cover_memory_[i].urgent_since;
