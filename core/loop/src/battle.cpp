@@ -286,10 +286,12 @@ void Battle::decide(std::size_t index) {
     } else if (!thought.knowledge.threats.empty() && memory.searched_at >= 0) {
         remembered = remembered_covers(memory, body.pose.position);
     }
+    std::optional<float> since_shot_s;
+    if (thought.schedule.shot_at >= 0) since_shot_s = static_cast<float>(clock_.tick - thought.schedule.shot_at) * clock_.dt();
     thought.decision = parts_.decision->decide({clock_, random.stream(RandomUse::Decision, body.id), body, mind.character,
                                                 thought.state, thought.knowledge, mind.order, mind.activity,
                                                 thought.search ? thought.found : remembered,
-                                                RandomSource(setup_.seed, 0).stream(RandomUse::Decision, body.id)});
+                                                RandomSource(setup_.seed, 0).stream(RandomUse::Decision, body.id), since_shot_s});
     thought.sharp = thought.sharp && clock_.tick < thought.schedule.next_think;
     // Сдвиг на номер бойца: иначе все думали бы в один и тот же шаг, и он был бы самым долгим.
     const Tick period = think_period(thought.schedule, thought.knowledge);
@@ -357,6 +359,7 @@ void Battle::apply() {
         check_position(body);
         mind.activity = std::move(result.progress);
         if (mind.activity.phase != ActionPhase::Running) schedules_[i].ended_at = clock_.tick;
+        if (!result.launches.empty() && mind.activity.action.kind == ActionKind::Shoot) schedules_[i].shot_at = clock_.tick;
         for (Launch& launch : result.launches) {
             launch.shooter = body.id;
             launches.push_back(launch);
@@ -397,7 +400,7 @@ void Battle::record() {
 std::uint64_t Battle::digest() const {
     Digest d;
     d.all(clock_.tick, bodies_, minds_, projectiles_, events_, decisions_);
-    for (const Schedule& s : schedules_) d.all(s.next_think, s.under_fire_until, s.ended_at);
+    for (const Schedule& s : schedules_) d.all(s.next_think, s.under_fire_until, s.ended_at, s.shot_at);
     for (const CoverMemory& m : cover_memory_) {
         d.all(m.from, m.searched_at, m.urgent_since, m.under_fire);
         for (const CoverSpot& spot : m.spots) {

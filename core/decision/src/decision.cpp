@@ -461,7 +461,11 @@ private:
 
     // Подняться над укрытием: общее для «выглянуть», «стрелять» и «бросить».
     void weigh_rising(Option& option) const {
-        weigh_risk(option, risk(option.action.stance, true, here_) * n_.glance_share, "высунуться опасно");
+        // Высовывается ненадолго, остальное время прячется тут же: на открытом месте его достанут и тогда.
+        // Ниже, чем сейчас, действие его не опустит: кто стоит, тот стоя и стреляет. Меньшая поза выше.
+        const float up = risk(std::min(option.action.stance, self_.pose.stance), true, here_);
+        const float down = std::min({risk(Stance::Prone, false, here_), risk(Stance::Crouching, false, here_), risk(Stance::Standing, false, here_)});
+        weigh_risk(option, down + (up - down) * n_.glance_share, "высунуться опасно");
         option.add(Argument::State, -n_.suppression_weight * state_.suppression, "прижат огнём");
         option.add(Argument::State, -n_.fresh_weight * (just_fired_at_ ? 1.0f : unit((state_.suppression - n_.fresh_from) / (1.0f - n_.fresh_from))), "пуля только что прошла рядом");
         if (incoming_) option.add(Argument::Threat, -n_.incoming_weight, "летит мина");
@@ -554,7 +558,7 @@ const Tick since = in_.clock.tick - running_ticks();
         const bool burst_ahead = thrown || (awaits_burst() && waited_s() < fuze);
         if (burst_ahead) action.target = in_.activity.action.target;
         Option& option = make(Intent::Hide, action);
-        weigh_risk(option, least, is_covered() ? "и здесь достанут" : "место открытое");
+        weigh_risk(option, least, is_covered() ? "и здесь достанут" : "укрыться тут негде");
         weigh_answering(option, here_);
         if (burst_ahead) option.add(Argument::Threat, n_.forbid_weight, "сейчас рванёт граната");
     }
@@ -661,7 +665,7 @@ const Tick since = in_.clock.tick - running_ticks();
             const float worth = worth_of(c);
             if (worth <= 0.0f) continue;
             const bool safe = !endangers(c.last_position);
-            const float moved = flat_distance(c.last_position, in_.activity.action.target);
+            const float moved = kind == ActionKind::Shoot ? aside_m(c.last_position) : flat_distance(c.last_position, in_.activity.action.target);
             // Место врага он всё время уточняет, тем сильнее, чем хуже его знал.
             const bool same = moved < n_.same_target_m + c.position_error_m;
             if (safe && same && doing(kind) && moved < nearest) nearest = moved, started = {&c, worth, true, true};
@@ -671,15 +675,12 @@ const Tick since = in_.clock.tick - running_ticks();
         return best;
     }
 
-    bool is_same_target(Vec3 target) const { return flat_distance(target, in_.activity.action.target) < n_.same_target_m; }
-
-    // Со времени последней очереди, если помнит. Сидел или смотрел: пауза идёт.
-    float since_shot_s() const {
-        const ActionKind last = in_.activity.action.kind;
-        if (last == ActionKind::Shoot && running_) return n_.pause_s * (1.0f + n_.thrift_pause);  // ещё целится
-        if (last == ActionKind::Shoot) return 0.0f;
-        if (last == ActionKind::Wait && !running_) return n_.pause_s * (1.0f + n_.thrift_pause);  // ещё ничего не делал
-        return last == ActionKind::Peek || last == ActionKind::Wait || last == ActionKind::ChangeStance ? in_.activity.elapsed_s : n_.pause_s * (1.0f + n_.thrift_pause);
+    // Насколько цель в стороне от начатой стрельбы. Дальность на слух он знает плохо, а целится всё равно туда же.
+    float aside_m(Vec3 target) const {
+        const Vec3 to = target - self_.pose.position, aim = in_.activity.action.target - self_.pose.position;
+        const float far = std::hypot(aim.x, aim.y);
+        if (far <= 0.0f || to.x * aim.x + to.y * aim.y <= 0.0f) return flat_distance(target, in_.activity.action.target);
+        return std::abs(to.x * aim.y - to.y * aim.x) / far;
     }
 
     void shoot() {
@@ -704,7 +705,7 @@ const Tick since = in_.clock.tick - running_ticks();
         Option& option = make(Intent::Shoot, {ActionKind::Shoot, target ? target->last_position : *guess->source, rising_stance()});
         if (target) option.action.target_stance = target->stance;  // каким запомнил, таким и представляет
         weigh_rising(option);
-        option.started = target ? found.started : is_same_target(*guess->source);
+        option.started = target ? found.started : (doing(ActionKind::Shoot) && aside_m(*guess->source) < n_.same_target_m);
         if (friend_in_line(option.action.target)) option.add(Argument::Knowledge, -n_.forbid_weight, "там свои");
         option.add(Argument::State, -n_.fear_weight * state_.fear, "страшно");
         option.add(Argument::Knowledge, n_.shoot_weight * best, seen ? "вижу врага" : "враг где-то там");
@@ -719,8 +720,8 @@ const Tick since = in_.clock.tick - running_ticks();
         if (friends_ > 0.0f) option.add(Argument::Character, n_.friends_weight * traits_.care * friends_, "прикрывает своих");
         if (doing(ActionKind::Peek)) option.add(Argument::Cover, n_.up_weight, "уже поднялся", true);
         const float pause = n_.pause_s * (1.0f + n_.thrift_pause * thrift_);
-        if (!doing(ActionKind::Shoot)) {
-            option.add(Argument::Supplies, -n_.pause_weight * (1.0f - unit(since_shot_s() / pause)), "только что стрелял", true);
+        if (in_.since_shot_s && !doing(ActionKind::Shoot)) {
+            option.add(Argument::Supplies, -n_.pause_weight * (1.0f - unit(*in_.since_shot_s / pause)), "только что стрелял", true);
         }
         if (!here_) weigh_near_cover(option);
         if (thrift_ > 0.0f) option.add(Argument::Supplies, -n_.thrift_weight * thrift_, "берегу патроны");
@@ -750,7 +751,7 @@ const Tick since = in_.clock.tick - running_ticks();
         Option& option = make(Intent::Reload, {ActionKind::Reload, {}, self_.pose.stance});
         weigh_staying_busy(option);
         option.add(Argument::Supplies, empty ? n_.reload_empty : n_.reload_low, empty ? "магазин пуст" : "магазин почти пуст");
-        if (!is_covered()) option.add(Argument::Cover, -n_.unsafe_weight * risk(self_.pose.stance, false, here_), "не на виду же");
+        if (!empty && !is_covered()) option.add(Argument::Cover, -n_.unsafe_weight * risk(self_.pose.stance, false, here_), "не на виду же");
     }
 
     void throw_grenade() {
@@ -954,15 +955,30 @@ const Tick since = in_.clock.tick - running_ticks();
     }
 
     void commit() {
-        // Поднялся только что: сразу вниз не прячется, а смотреть, стрелять или бросать, ещё решает.
-        // На открытом месте не поднимаются, там под огнём падают. Пуля рядом решимость сбивает.
+        // Поднялся только что: сразу не передумывает. На открытом месте не поднимаются, там под огнём падают.
+        // Пуля рядом решимость сбивает.
         const bool just_up = running_ && is_raised(in_.activity.action.kind) && in_.activity.elapsed_s < n_.commit_first_s && !incoming_ &&
                              !just_fired_at_ && (here_ || self_.pose.stance == Stance::Prone);
+        // Его место и так спасает: бежать в соседнее значит сразу спрятаться. Бугор, за которым можно только лежать, не в счёт.
+        const bool sheltered = here_ && here_->stance != Stance::Prone && (!worst_ || covered_from(*worst_, here_->stance, here_));
+        const auto can_wait = [&](const Option& option) {
+            switch (option.intent) {
+                case Intent::Reload: case Intent::Bandage: return false;
+                case Intent::TakeCover: return sheltered;
+                // Выглянул, чтобы решить, что делать. А начатую очередь или бросок на другое такое же не меняет.
+                case Intent::Look: case Intent::Shoot: case Intent::Grenade: return !doing(ActionKind::Peek);
+                default: return true;
+            }
+        };
+        // Ложится или пригибается: это меньше секунды, и на полпути стрелять не встаёт.
+        const bool going_down = doing(ActionKind::ChangeStance) && in_.activity.elapsed_s < n_.commit_first_s;
+        // Побежал: первые шаги не раздумывает, даже если стреляют. На полпути опаснее, чем там или тут.
+        const bool set_off = doing(ActionKind::MoveTo) && in_.activity.elapsed_s < n_.commit_first_s && !incoming_;
         for (Option& option : options_) {
             option.current = matches(option);
-            if (just_up && is_raised(option.action.kind) && (option.current || doing(ActionKind::Peek))) {
-                option.add(Argument::State, n_.commit_first, "только что поднялся", true);
-            }
+            if (set_off && !option.current) option.add(Argument::State, -n_.commit_first, "начатое доводит до конца", true);
+            if (going_down && is_raised(option.action.kind)) option.add(Argument::State, -n_.commit_first, "начатое доводит до конца", true);
+            if (just_up && !option.current && can_wait(option)) option.add(Argument::State, -n_.commit_first, "только что поднялся", true);
             if (!option.current || option.action.kind == ActionKind::Wait) continue;
             option.add(Argument::Character, n_.commit_weight * factor(traits_.discipline, n_.commit_discipline), "начатое доводит до конца", true);
         }

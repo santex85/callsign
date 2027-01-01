@@ -52,13 +52,14 @@ struct Situation {
     std::vector<CoverSpot> covers;
     std::uint64_t seed = 1;
     Tick tick = 1000;
+    std::optional<float> since_shot_s;
 
     Situation() {
         self.pose = {{50.0f, 20.0f, 0.0f}, 1.57f, Stance::Standing, false};
         self.loadout = {weapon("АК-74"), 30, 120, weapon("РГД-5"), 0, 2};
     }
     DecisionInput input() const {
-        return {{tick, 20}, {seed, 7}, self, character, state, knowledge, order, activity, covers, {seed / 1000, 3}};
+        return {{tick, 20}, {seed, 7}, self, character, state, knowledge, order, activity, covers, {seed / 1000, 3}, since_shot_s};
     }
     Decision decide() const { return brain().decide(input()); }
 
@@ -231,7 +232,7 @@ TEST_CASE("в любой обстановке есть причина, отве�
             {"высунуться опасно", Argument::Threat},       {"бежать по открытому опасно", Argument::Threat},
             {"страшно оставаться", Argument::State},       {"прижат огнём", Argument::State},
             {"надо понять, что там", Argument::Knowledge}, {"там свои", Argument::Knowledge},
-            {"отсюда можно отвечать", Argument::Cover},    {"место открытое", Argument::Threat}};
+            {"отсюда можно отвечать", Argument::Cover},    {"укрыться тут негде", Argument::Threat}};
         for (const RejectedOption& r : d.rejected) {
             const auto named = meaning.find(r.reason.text.substr(r.reason.text.find(": ") + 2));
             if (named == meaning.end()) continue;
@@ -494,19 +495,21 @@ TEST_CASE("свой вышел на линию или к месту разрыв
 }
 
 TEST_CASE("место врага уточнилось, пока целился: дострелит по нему же") {
-    const auto moved = [](float error_m, float metres) {
+    const auto moved = [](float error_m, Vec3 by) {
         Situation s;
         s.as("Сыч").in_trench().enemy(70.0f);
         s.doing(ActionKind::Shoot, 1.0f, s.knowledge.contacts[0].last_position);
         s.knowledge.contacts[0].position_error_m = error_m;
-        s.knowledge.contacts[0].last_position.x += metres;
+        s.knowledge.contacts[0].last_position = s.knowledge.contacts[0].last_position + by;
         s.knowledge.threats[0].source = s.knowledge.contacts[0].last_position;
         return s.decide();
     };
     // Знал неточно: сдвиг в пределах ошибки это всё тот же враг.
-    CHECK(moved(8.0f, 8.0f).keep_current);
-    // Знал точно, а враг уже далеко от того места: это новая цель.
-    CHECK_FALSE(moved(0.5f, 20.0f).keep_current);
+    CHECK(moved(8.0f, {8.0f, 0.0f, 0.0f}).keep_current);
+    // Он там же, просто дальше, чем казалось на слух: целится туда же.
+    CHECK(moved(0.5f, {0.0f, 15.0f, 0.0f}).keep_current);
+    // Знал точно, а враг уже в стороне: это новая цель.
+    CHECK_FALSE(moved(0.5f, {20.0f, 0.0f, 0.0f}).keep_current);
 }
 
 TEST_CASE("погибший и почти забытый свой огню не мешают, раненый мешает") {
@@ -729,12 +732,37 @@ TEST_CASE("слабую рану лечит, когда стихло, сильн
     CHECK(share(s, ActionKind::BandageSelf) == 0.0);
 }
 
+TEST_CASE("кто не стрелял, не ждёт паузы и не говорит, что стрелял") {
+    const auto mentions = [](const Situation& s) {
+        const Decision d = s.decide();
+        return d.reason.text.find("только что стрелял") != std::string::npos ||
+               std::any_of(d.rejected.begin(), d.rejected.end(),
+                           [](const RejectedOption& r) { return r.reason.text.find("только что стрелял") != std::string::npos; });
+    };
+    Situation s;
+    s.as("Кремень").in_trench().enemy(50.0f);
+    int spoke = 0;
+    for (s.seed = 1; s.seed <= 20; ++s.seed) {
+        for (const ActionKind before : {ActionKind::Peek, ActionKind::Wait, ActionKind::ChangeStance}) {
+            s.doing(before, 0.1f, before == ActionKind::Peek ? Vec3{50.0f, 70.0f, 0.0f} : Vec3{});
+            s.since_shot_s.reset();
+            CHECK_FALSE(mentions(s));
+            s.since_shot_s = 30.0f;  // давно
+            CHECK_FALSE(mentions(s));
+            s.since_shot_s = 0.1f;
+            spoke += mentions(s) ? 1 : 0;
+        }
+    }
+    CHECK(spoke > 0);
+}
+
 TEST_CASE("на последних магазинах стреляет реже, с пустым перезаряжается") {
     Situation s;
     s.in_trench().enemy(50.0f);
     const auto pause = [](Situation now) {
         for (float t = 0.0f; t < 30.0f; t += 0.25f) {
             now.doing(ActionKind::Peek, t, {50.0f, 70.0f, 0.0f});
+            now.since_shot_s = t;
             if (now.decide().action.kind == ActionKind::Shoot) return t;
         }
         return 30.0f;
@@ -754,6 +782,103 @@ TEST_CASE("на последних магазинах стреляет реже,
     s.self.loadout.rounds_loaded = 0;
     CHECK(share(s, ActionKind::Reload) > 0.9);
     CHECK(share(s, ActionKind::Shoot) == 0.0);
+}
+
+TEST_CASE("на открытом месте под огнём стоящий перестаёт стрелять раньше, чем лежащий") {
+    Situation s;
+    s.as("Сыч").enemy(60.0f, true, 1.0f, 1.0f);
+    const auto stops_at = [&](Stance stance) {
+        s.self.pose.stance = stance;
+        for (s.state.suppression = 0.0f; s.state.suppression < 1.0f; s.state.suppression += 0.05f) {
+            if (share(s, ActionKind::Shoot) < 0.5) break;
+        }
+        return s.state.suppression;
+    };
+    CHECK(stops_at(Stance::Standing) + 0.1f < stops_at(Stance::Prone));
+}
+
+TEST_CASE("в окопе к соседнему укрытию либо бежит, либо нет, но не мечется") {
+    Situation s;
+    s.as("Мастер").in_trench().enemy(60.0f, true, 1.0f, 1.0f);
+    s.trench_at(s.self.pose.position + Vec3{2.5f, 0.0f, 0.0f});
+    const Vec3 near = s.covers.back().position;
+
+    SUBCASE("стреляет очередь: в соседнее не срывается") {
+        for (const float pressed : {0.0f, 0.5f, 0.9f}) {
+            s.state.suppression = pressed;
+            s.doing(ActionKind::Shoot, 1.0f, s.knowledge.contacts[0].last_position);
+            CHECK(share(s, ActionKind::MoveTo) < 0.05);
+        }
+    }
+    SUBCASE("побежал, и рядом прошла пуля: добегает") {
+        for (const float pressed : {0.0f, 0.5f, 1.0f}) {
+            s.state.suppression = pressed;
+            s.doing(ActionKind::MoveTo, 0.2f, near);
+            Contact shot;  // только что услышал выстрел
+            shot.last_position = {50.0f, 80.0f, 0.0f};
+            shot.confidence = 1.0f;
+            shot.last_noticed = s.tick;
+            s.knowledge.contacts.push_back(shot);
+            CHECK(share(s, [](const Decision& d) { return d.keep_current; }) > 0.95);
+        }
+    }
+    SUBCASE("побежал, а магазин пуст: всё равно сначала добегает") {
+        s.self.loadout.rounds_loaded = 0;
+        s.doing(ActionKind::MoveTo, 0.2f, near);
+        CHECK(share(s, [](const Decision& d) { return d.keep_current; }) > 0.9);
+    }
+}
+
+TEST_CASE("начал ложиться: на полпути стрелять не встаёт") {
+    Situation s;
+    s.as("Сыч").enemy(60.0f);
+    s.doing(ActionKind::ChangeStance, 0.5f, {}, Stance::Prone);
+    CHECK(share(s, [](const Decision& d) { return d.keep_current; }) > 0.9);
+    // Лёг: стреляет.
+    s.self.pose.stance = Stance::Prone;
+    s.doing(ActionKind::ChangeStance, 1.0f, {}, Stance::Prone, ActionPhase::Done);
+    CHECK(share(s, ActionKind::Shoot) > 0.9);
+}
+
+TEST_CASE("на открытом месте с пустым магазином перезаряжается, а не смотрит") {
+    Situation s;
+    s.as("Сыч").enemy(60.0f);
+    s.self.pose.stance = Stance::Prone;
+    s.self.loadout.rounds_loaded = 0;
+    CHECK(share(s, ActionKind::Reload) > 0.9);
+    CHECK(share(s, ActionKind::Peek) < 0.05);
+}
+
+TEST_CASE("только что поднялся: сразу не прячется, но срочному это не мешает") {
+    Situation s;
+    s.as("Сыч").in_trench().enemy(50.0f, false);
+    s.doing(ActionKind::Peek, 0.5f, {50.0f, 70.0f, 0.0f});
+    CHECK(share(s, ActionKind::Wait) + share(s, ActionKind::ChangeStance) < 0.05);
+
+    SUBCASE("рядом укрытие удобнее: сразу туда не бежит, а из негодного бежит") {
+        s.state.suppression = 0.9f;
+        s.covers.front().can_return_fire = false;
+        s.trench_at(s.self.pose.position + Vec3{2.0f, 0.0f, 0.0f});
+        CHECK(share(s, ActionKind::MoveTo) < 0.05);
+        s.covers.front().gives = {};
+        CHECK(share(s, ActionKind::MoveTo) > 0.5);
+    }
+    SUBCASE("магазин пуст") {
+        s.self.loadout.rounds_loaded = 0;
+        CHECK(share(s, ActionKind::Reload) > 0.9);
+    }
+    SUBCASE("замахнулся гранатой: стрелять вместо броска не начинает") {
+        s.self.loadout.grenades = 2;
+        s.knowledge.contacts.front().last_position = {50.0f, 42.0f, 0.0f};
+        s.doing(ActionKind::ThrowGrenade, 1.0f, {50.0f, 42.0f, 0.0f});
+        CHECK(share(s, [](const Decision& d) { return d.keep_current; }) > 0.9);
+    }
+    SUBCASE("сильно течёт кровь") {
+        s.self.loadout.bandages = 2;
+        s.state.wounds.push_back({BodyRegion::Arm, 0.5f, 1.0f});
+        s.state.blood_loss = 0.2f;
+        CHECK(share(s, ActionKind::BandageSelf) > 0.5);  // кто-то сперва доглядит
+    }
 }
 
 TEST_CASE("сорвавшийся замирает или бежит, причина это состояние") {
