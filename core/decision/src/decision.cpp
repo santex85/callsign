@@ -28,7 +28,7 @@ struct Numbers {
     float threat_weight, threat_composure, threat_fear, threat_crowd;
     float exposure_crouching, exposure_prone, exposure_raised, exposure_covered, glance_share, comfort;
     float run_full_m, crawl_slow, crawl_max_m, incoming_weight;
-    float suppression_weight, fresh_weight, suppression_move, fear_weight, fatigue_move, fatigue_endurance;
+    float suppression_weight, fresh_weight, fresh_s, suppression_move, fear_weight, fatigue_move, fatigue_endurance;
     float impulse, impulse_rare, impulse_strong, impulse_fatigue, nerve_patience, nerve_weight, freeze_weight, panic_run, panic_run_from;
     float look_weight, patience_s, patience_composure, patience_experience, patience_order, patience_max;
     float look_order, look_observation;
@@ -36,7 +36,7 @@ struct Numbers {
     float friends_weight, pause_s, pause_weight;
     float thrift_magazines, thrift_discipline, thrift_composure, thrift_pause, thrift_patience, thrift_weight;
     float reload_empty, reload_low, reload_low_share;
-    float grenade_weight, grenade_visible_share, grenade_error_m, grenade_friend_m, grenade_nerve, grenade_margin_s;
+    float grenade_weight, grenade_visible_share, grenade_error_m, grenade_friend_m, line_friend_m, line_beyond_m, grenade_nerve, grenade_margin_s;
     float forbid_weight, fire_position, unsafe_weight, near_cover_m, dash_s, dash_rest_s, dash_weight;
     float retreat_weight, retreat_experience, retreat_fear_from, retreat_threat, retreat_cost, retreat_initiative;
     float retreat_gain_m, retreat_max_m, no_ammo_retreat;
@@ -72,6 +72,7 @@ struct Numbers {
 
         weight("suppression_weight", suppression_weight);
         weight("fresh_weight", fresh_weight);
+        size("fresh_s", fresh_s);
         weight("suppression_move", suppression_move);
         weight("fear_weight", fear_weight);
         weight("fatigue_move", fatigue_move);
@@ -120,6 +121,8 @@ struct Numbers {
         part("grenade_visible_share", grenade_visible_share);
         size("grenade_error_m", grenade_error_m);
         size("grenade_friend_m", grenade_friend_m);
+        size("line_friend_m", line_friend_m);
+        size("line_beyond_m", line_beyond_m);
         weight("grenade_nerve", grenade_nerve);
         size("grenade_margin_s", grenade_margin_s);
         weight("forbid_weight", forbid_weight);
@@ -325,6 +328,10 @@ public:
         }
         for (const Contact& c : in_.knowledge.contacts) {
             if (is_friend(c)) friends_ = std::max(friends_, unit(c.confidence));
+            // Выстрел оттуда, откуда грозит опасность, слышал только что.
+            if (!c.subject && !is_friend(c) && worst_ && worst_->source && *worst_->source == c.last_position) {
+                just_fired_at_ = just_fired_at_ || age_s(c) <= n_.fresh_s;
+            }
         }
         care_ = n_.threat_weight * factor(traits_.composure, 1.0f / n_.threat_composure) * (1.0f + n_.threat_fear * state_.fear);
         if (in_.order.kind != OrderKind::None) {
@@ -415,7 +422,7 @@ private:
     void weigh_rising(Option& option) const {
         weigh_risk(option, risk(option.action.stance, true, here_) * n_.glance_share, "высунуться опасно");
         option.add(Argument::State, -n_.suppression_weight * state_.suppression, "прижат огнём");
-        option.add(Argument::State, -n_.fresh_weight * unit((state_.suppression - 0.9f) / 0.1f), "пуля только что прошла рядом");
+        option.add(Argument::State, -n_.fresh_weight * (just_fired_at_ ? 1.0f : unit((state_.suppression - 0.9f) / 0.1f)), "пуля только что прошла рядом");
         if (incoming_) option.add(Argument::Threat, -n_.incoming_weight, "летит мина");
     }
 
@@ -544,6 +551,7 @@ private:
         // После очереди не прячется сразу, если ничто не гонит вниз: смотрит, попал ли.
         const bool just_shot = in_.activity.action.kind == ActionKind::Shoot && in_.activity.phase == ActionPhase::Done && self_.pose.exposed;
         if (doing(ActionKind::Peek) || just_shot || (just_looked && in_.order.kind == OrderKind::Cover)) urge = 1.0f;
+        if (just_fired_at_) urge = 0.0f;  // сколько бы ни ждал, тишины ещё нет
         option.add(Argument::Knowledge, n_.look_weight * urge, "надо понять, что там");
         option.add(Argument::State, n_.nerve_weight * nerve(), nerve() > 0.0f ? "собрался с духом" : "не по себе");
         option.add(Argument::Character, n_.look_observation * lean(traits_.observation) * std::min(urge, 1.0f),
@@ -553,8 +561,24 @@ private:
         if (!worst_ && in_.knowledge.contacts.empty() && !has_job) option.add(Argument::Knowledge, -n_.look_weight, "вокруг тихо");
     }
 
-    bool is_seen(const Contact& c) const {
-        return static_cast<float>(in_.clock.tick - c.last_noticed) * in_.clock.dt() <= n_.seen_s;
+    float age_s(const Contact& c) const { return static_cast<float>(in_.clock.tick - c.last_noticed) * in_.clock.dt(); }
+
+    // Кого только слышал, того не видит, как бы недавно это ни было.
+    bool is_seen(const Contact& c) const { return c.subject && age_s(c) <= n_.seen_s; }
+
+    // Свой между ним и целью или сразу за ней. Судит по тому, где своих помнит, и может ошибиться.
+    bool friend_in_line(Vec3 target) const {
+        const Vec3 step = target - self_.pose.position;
+        const float far = flat_distance(target, self_.pose.position);
+        if (far <= 0.0f) return false;
+        for (const Contact& c : in_.knowledge.contacts) {
+            if (!is_friend(c)) continue;
+            const Vec3 to = c.last_position - self_.pose.position;
+            const float along = (to.x * step.x + to.y * step.y) / far;
+            const float aside = std::abs(to.x * step.y - to.y * step.x) / far;
+            if (along > 0.0f && along < far + n_.line_beyond_m && aside < n_.line_friend_m + c.position_error_m) return true;
+        }
+        return false;
     }
 
     // Со времени последней очереди, если помнит. Сидел или смотрел: пауза идёт.
@@ -585,6 +609,7 @@ private:
         const bool seen = target && is_seen(*target);
         Option& option = make(Intent::Shoot, {ActionKind::Shoot, target ? target->last_position : *guess->source, rising_stance()});
         weigh_rising(option);
+        if (friend_in_line(option.action.target)) option.add(Argument::Knowledge, -n_.forbid_weight, "там свои");
         option.add(Argument::State, -n_.fear_weight * state_.fear, "страшно");
         option.add(Argument::Knowledge, n_.shoot_weight * best, seen ? "вижу врага" : "враг где-то там");
         if (!seen) option.add(Argument::Knowledge, -n_.shoot_weight * (1.0f - n_.guess_share) * 0.5f, "цели не видно");
@@ -805,7 +830,9 @@ private:
 
     void commit() {
         // Поднялся только что: сразу вниз не прячется, а смотреть, стрелять или бросать, ещё решает.
-        const bool just_up = running_ && is_raised(in_.activity.action.kind) && in_.activity.elapsed_s < n_.commit_first_s && !incoming_;
+        // На открытом месте не поднимаются, там под огнём падают. Пуля рядом решимость сбивает.
+        const bool just_up = running_ && is_raised(in_.activity.action.kind) && in_.activity.elapsed_s < n_.commit_first_s && !incoming_ &&
+                             !just_fired_at_ && (here_ || self_.pose.stance == Stance::Prone);
         for (Option& option : options_) {
             option.current = matches(option);
             if (just_up && is_raised(option.action.kind) && (option.current || doing(ActionKind::Peek))) {
@@ -895,6 +922,7 @@ private:
     float underfoot_ = 0.0f;
     float lit_ = 0.0f;
     bool incoming_ = false;
+    bool just_fired_at_ = false;
     float friends_ = 0.0f;  // насколько уверен, что свои рядом
     float care_ = 0.0f;     // сколько весит полная опасность
     float order_ = 0.0f, trust_ = 0.0f, risk_limit_ = 0.0f;

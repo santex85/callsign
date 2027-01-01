@@ -71,6 +71,7 @@ struct Situation {
     Situation& enemy(float metres, bool seen = true, float confidence = 1.0f, float danger = 0.7f) {
         Contact c;
         c.id = knowledge.next_contact_id++;
+        if (seen) c.subject = FighterId{9};
         c.side = Side::Theirs;
         c.last_position = self.pose.position + Vec3{0.0f, metres, 0.0f};
         c.position_error_m = 1.0f;
@@ -380,6 +381,58 @@ TEST_CASE("у противника свои и чужие наоборот") {
     s.knowledge.contacts.front().side = Side::Theirs;
     s.knowledge.threats.clear();
     CHECK(share(s, ActionKind::Shoot) == 0.0);
+}
+
+TEST_CASE("не стреляет, когда свой на линии огня, и только тогда") {
+    Situation s;
+    SUBCASE("наша сторона") {}
+    SUBCASE("противник") { s.self.side = Side::Theirs; }
+    s.in_trench().enemy(50.0f);
+    s.knowledge.contacts.front().side = s.self.side == Side::Ours ? Side::Theirs : Side::Ours;
+    s.doing(ActionKind::Peek, 1.0f, {50.0f, 70.0f, 0.0f});
+    const auto with_friend = [&](Vec3 place, float error = 0.5f) {
+        Situation t = s;
+        Contact friendly;
+        friendly.subject = FighterId{3};
+        friendly.side = s.self.side;
+        friendly.confidence = 1.0f;
+        friendly.last_position = place;
+        friendly.position_error_m = error;
+        t.knowledge.contacts.push_back(friendly);
+        return share(t, ActionKind::Shoot);
+    };
+    CHECK(with_friend({50.5f, 45.0f, 0.0f}) == 0.0);        // между ним и врагом
+    CHECK(with_friend({50.0f, 90.0f, 0.0f}) == 0.0);        // сразу за врагом
+    CHECK(with_friend({54.0f, 45.0f, 0.0f}, 4.0f) == 0.0);  // место своего знает плохо: не рискует
+    CHECK(with_friend({54.0f, 45.0f, 0.0f}) > 0.9);         // в стороне
+    CHECK(with_friend({50.0f, 10.0f, 0.0f}) > 0.9);         // за спиной
+    CHECK(with_friend({53.0f, 20.0f, 0.0f}) > 0.9);         // рядом в окопе
+}
+
+TEST_CASE("у противника граната тоже не летит к своим") {
+    Situation s;
+    s.self.side = Side::Theirs;
+    s.in_trench().enemy(20.0f, false);
+    s.knowledge.contacts.front().side = Side::Ours;
+    s.self.loadout.grenades = 2;
+    s.doing(ActionKind::Peek, 3.0f, {50.0f, 40.0f, 0.0f}, Stance::Standing, ActionPhase::Done);
+    CHECK(share(s, ActionKind::ThrowGrenade) > 0.9);
+    Contact friendly;
+    friendly.side = Side::Theirs;
+    friendly.confidence = 1.0f;
+    friendly.last_position = {55.0f, 38.0f, 0.0f};
+    s.knowledge.contacts.push_back(friendly);
+    CHECK(share(s, ActionKind::ThrowGrenade) == 0.0);
+}
+
+TEST_CASE("услышал выстрел рядом: не поднимается сразу, даже если давно сидит") {
+    Situation s;
+    s.in_trench().enemy(70.0f, false);
+    s.doing(ActionKind::Wait, 30.0f);
+    CHECK(share(s, ActionKind::Peek) > 0.9);
+    s.knowledge.contacts.front().last_noticed = s.tick;
+    CHECK(share(s, ActionKind::Peek) < 0.1);
+    CHECK(share(s, ActionKind::Shoot) < 0.1);  // только слышал: это не «вижу врага»
 }
 
 TEST_CASE("по миномёту не стреляет, под подлёт не поднимается, на дно ложится") {
