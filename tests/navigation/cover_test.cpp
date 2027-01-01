@@ -168,20 +168,23 @@ TEST_CASE("перекрытие за листвой: от мин не обеща
     CHECK_FALSE(ask({{{50, 51, 0}, 2}}).empty());
 }
 
-TEST_CASE("от взгляда прячет и листва: стоя за кустом, хотя преграда по пояс") {
+TEST_CASE("от взгляда прячет и листва: стоя за кустом лучше, чем лёжа рядом") {
     Field f = flat();
-    f.put({40, 50, 0}, {60, 50.3f, 1});
-    f.put({40, 50.4f, 0}, {60, 51, 2.5f}, Material::Foliage);
+    f.put({46, 50, 0}, {52, 50.3f, 0.5f});
+    f.put({48, 50.4f, 0}, {49, 51, 2.5f}, Material::Foliage);  // только за частью преграды
     f.build();
     Threat watcher = shooter({50, 90, 0});
     watcher.saved_by = {Protection::Concealment};
-    const auto covers = Ask{f, f.at(50, 46), {watcher}}.covers();
-    REQUIRE_FALSE(covers.empty());
+    const auto covers = Ask{f, f.at(47.5f, 44), {watcher}}.covers();
+    bool low = false, standing = false;
     for (const CoverSpot& spot : covers) {
-        CHECK(spot.stance == Stance::Standing);
         CHECK(gives(spot, Protection::Concealment));
-        CHECK_FALSE(gives(spot, Protection::Parapet));
+        CHECK_FALSE((spot.stance == Stance::Standing && gives(spot, Protection::Parapet)));
+        low = low || spot.stance == Stance::Prone;
+        standing = standing || (spot.stance == Stance::Standing && spot.position.x > 48 && spot.position.x < 49);
     }
+    CHECK(low);
+    CHECK(standing);
 }
 
 TEST_CASE("за глухой стеной укрытие не угадывает, даже если оно там есть") {
