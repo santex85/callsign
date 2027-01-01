@@ -6,7 +6,7 @@
 <title>Бой сверху</title>
 <style>/*page.css*/</style>
 </head>
-<body>
+<body onerror="if (/ResizeObserver/.test(event) || this.failed) return; this.failed = true; const note = document.getElementById('broken'); note.hidden = false; note.textContent += ' Страница сломалась: ' + event + ' (строка ' + lineno + ', место ' + colno + '). ' + navigator.userAgent;">
 <header>
   <h1>Бой сверху</h1>
   <span id="setting"></span>

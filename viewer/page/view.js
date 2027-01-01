@@ -784,9 +784,10 @@
 
   // --- Кадр ---
   let before = null, rested = 0;
-  function frame(now) {
-    if (playing && before !== null) {
-      time = Math.min(battle.lastTick, time + Math.min(250, now - before) / 1000 * perSecond * Number($('speed').value));
+  function paint(now) {
+    // Метка кадра бывает чуть раньше прошлого рисования, назад время не идёт. В скрытой вкладке бой стоит.
+    if (playing && before !== null && !document.hidden) {
+      time = Math.min(battle.lastTick, time + Math.max(0, Math.min(600, now - before)) / 1000 * perSecond * Number($('speed').value));
       if (time >= battle.lastTick) play(false);
       drawn = true;
     }
@@ -814,7 +815,10 @@
         showTally(tick);
       }
     }
-    requestAnimationFrame(frame);
+  }
+  function frame(now) {
+    requestAnimationFrame(frame);  // раньше рисования: ошибка в одном кадре не должна остановить остальные
+    paint(now);
   }
 
   if (film.note) {
@@ -827,7 +831,17 @@
   }
   if (film.file) document.title = film.file + ', бой сверху';
   $('setting').textContent = (film.file ? 'Запись: ' + film.file + '. ' : '') + 'Бойцов ' + fighters.length + ', свет ' + film.light + '%' + (film.haze_m ? ', в дымке видно на ' + film.haze_m + ' м' : '');
-  new ResizeObserver(() => { fit(); drawStrip(); }).observe($('field'));
+  const resize = () => {
+    fit();
+    drawStrip();
+  };
+  // Новый размер стирает холст, а приходит он уже после кадра. Рисуем сразу: следующего кадра может не быть.
+  new ResizeObserver(() => {
+    const box = $('field').getBoundingClientRect();
+    if (box.width === wide && box.height === tall) return;
+    resize();
+    paint(performance.now());
+  }).observe($('field'));
 
   if (crowd) $('labels').value = 'hot';
 
@@ -836,5 +850,23 @@
   if (wanted.has('t')) jump(Math.round(Number(wanted.get('t')) * perSecond) || 0);
   const who = fighters.findIndex(f => f.name === wanted.get('f'));
   if (who >= 0) choose(who);
-  requestAnimationFrame(frame);
+
+  // Закрытому окну браузер даёт один кадр или ни одного (Safari, например), и страница осталась бы пустой.
+  // Поэтому первый же кадр рисует всё целиком, а без кадров страница обновляется раз в полсекунды и при возвращении к окну.
+  const back = () => {
+    if (document.hidden) return;
+    resize();
+    paint(performance.now());
+  };
+  document.addEventListener('visibilitychange', back);
+  addEventListener('pageshow', back);
+  addEventListener('focus', back);
+  setInterval(() => {
+    if (before === null) resize();
+    if (performance.now() - before > 400) paint(performance.now());
+  }, 500);
+  requestAnimationFrame(now => {
+    resize();
+    frame(now);
+  });
 })();
