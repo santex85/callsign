@@ -14,5 +14,5 @@ if [ $# -eq 0 ]; then
     ctest --test-dir "$build" --output-on-failure -j "$jobs"
 else
     cmake --build "$build" -j "$jobs" --target "callsign_$1_tests"
-    ctest --test-dir "$build" --output-on-failure --no-tests=error -R "^$1\$"
+    ctest --test-dir "$build" --output-on-failure --no-tests=error -R "^$1(_.*)?\$"
 fi

@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Бой сверху</title>
+<style>/*page.css*/</style>
+</head>
+<body>
+<header>
+  <h1>Бой сверху</h1>
+  <span id="setting"></span>
+  <label>Причины над бойцами
+    <select id="labels">
+      <option value="all">у всех</option>
+      <option value="ours">у своих</option>
+      <option value="one">у выбранного</option>
+      <option value="none">скрыть</option>
+    </select>
+  </label>
+</header>
+<p id="note" hidden></p>
+<p id="broken" hidden></p>
+<main>
+  <nav id="roster" aria-label="Бойцы"></nav>
+  <section id="field">
+    <canvas id="map" aria-label="Карта боя, вид сверху"></canvas>
+    <div id="zoom">
+      <button id="closer" title="Ближе">+</button>
+      <button id="farther" title="Дальше">−</button>
+      <button id="whole" title="Вся карта">вся карта</button>
+    </div>
+    <details id="legend">
+      <summary>Что на карте</summary>
+      <ul>
+        <li><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="6" fill="#1d5fc4" stroke="#fff" stroke-width="2"/></svg>свой, клин показывает, куда смотрит; чёрный клин: высунулся</li>
+        <li><svg viewBox="0 0 20 20"><path d="M10 2l8 8-8 8-8-8z" fill="#c4261d" stroke="#fff" stroke-width="2"/></svg>противник</li>
+        <li><svg viewBox="0 0 20 20"><ellipse cx="10" cy="10" rx="9" ry="4" fill="#1d5fc4" stroke="#fff" stroke-width="2"/></svg>вытянутый лежит, маленький пригнулся</li>
+        <li><svg viewBox="0 0 20 20"><path d="M4 4l12 12M16 4L4 16" stroke="#4a4a4a" stroke-width="3"/></svg>убит, серый знак: тяжело ранен</li>
+        <li><svg viewBox="0 0 20 20"><path d="M8 3h4v5h5v4h-5v5H8v-5H3V8h5z" fill="#c4261d" stroke="#fff"/></svg>ранен</li>
+        <li><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7" fill="none" stroke="#7a1fa2" stroke-width="2" stroke-dasharray="3 2"/></svg>где выбранный боец думает, что враг; подпись рядом: принял врага за своего или наоборот</li>
+        <li><svg viewBox="0 0 20 20"><path d="M2 10L18 3v14z" fill="#7a1fa2" opacity=".35"/></svg>откуда он ждёт беды; лиловый крест: где, по его мнению, источник</li>
+        <li><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="none" stroke="#2c7d4f" stroke-width="2" stroke-dasharray="5 3"/></svg>место его приказа; серые кружки 1, 2…: места, от которых он отказался</li>
+        <li><svg viewBox="0 0 20 20"><path d="M1 15L19 5" stroke="#e07b00" stroke-width="2"/></svg>полёт пули из записи</li>
+        <li><svg viewBox="0 0 20 20"><path d="M1 15L19 5" stroke="#6b5a3c" stroke-width="2" stroke-dasharray="2 3"/></svg>додумано страницей: куда смотрел стрелок или мимо кого прошла пуля</li>
+        <li><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="4" fill="#222"/></svg>мина или граната в полёте; красный пунктир: слышен подлёт</li>
+        <li><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7" fill="#4a3a2a90" stroke="#ff8a1e" stroke-width="2"/></svg>взрыв, размер круга условный</li>
+        <li><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7" fill="none" stroke="#d4001a" stroke-width="3"/></svg>попадание</li>
+        <li><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="#fff6a8"/><circle cx="10" cy="10" r="3" fill="none" stroke="#b88a00" stroke-width="2"/></svg>осветительная мина, размер пятна условный</li>
+        <li>Земля: чем темнее, тем глубже. Рыжее выше поля. Зелёное: листва и трава</li>
+      </ul>
+    </details>
+  </section>
+  <aside id="panel" aria-live="off"></aside>
+</main>
+<footer>
+  <div id="controls">
+    <button id="back" title="К прошлому решению (стрелка влево)">◀ решение</button>
+    <button id="play" title="Пуск и пауза (пробел)">▶ Пуск</button>
+    <button id="forward" title="К следующему решению (стрелка вправо)">решение ▶</button>
+    <output id="clock"></output>
+    <label>Скорость
+      <select id="speed">
+        <option value="0.25">¼</option>
+        <option value="1" selected>1</option>
+        <option value="2">2</option>
+        <option value="4">4</option>
+        <option value="8">8</option>
+        <option value="16">16</option>
+      </select>
+    </label>
+    <span id="whose"></span>
+  </div>
+  <canvas id="strip" aria-hidden="true"></canvas>
+  <input id="seek" type="range" min="0" value="0" step="1" aria-label="Время боя">
+</footer>
+<script type="application/json" id="film">/*film*/</script>
+<script>/*battle.js*/</script>
+<script>/*view.js*/</script>
+</body>
+</html>
