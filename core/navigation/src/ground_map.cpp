@@ -1,8 +1,10 @@
 #include "ground_map.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
+#include <numeric>
 
 namespace callsign::navigation {
 namespace {
@@ -10,8 +12,23 @@ namespace {
 constexpr double touch_m = 1e-4;  // касание препятствия не мешает
 constexpr double ledge_m = 0.05;  // уступ уже этого не ступень: стенки до него и после него берут за один раз
 constexpr int stand_side = 5;     // в клетке пять на пять мест, где можно встать
+constexpr int middle_stand = stand_side * stand_side / 2;
 constexpr std::uint8_t no_stand = 255;
 constexpr double infinity = std::numeric_limits<double>::infinity();
+
+// Места по порядку от середины клетки к краям.
+const std::array<std::uint8_t, stand_side * stand_side> stand_order = [] {
+    std::array<std::uint8_t, stand_side * stand_side> order{};
+    std::iota(order.begin(), order.end(), std::uint8_t{0});
+    std::stable_sort(order.begin(), order.end(), [](int a, int b) {
+        const auto off = [](int i) {
+            const int x = i % stand_side - stand_side / 2, y = i / stand_side - stand_side / 2;
+            return x * x + y * y;
+        };
+        return off(a) < off(b);
+    });
+    return order;
+}();
 
 // Есть ли на куске [t0, t1] прямой точка внутри прямоугольника.
 bool crosses(const double from[2], const double delta[2], double t0, double t1, const double low[2], const double high[2]) {
@@ -52,12 +69,24 @@ Vec2 GroundMap::center(CellId cell) const {
 
 bool GroundMap::can_stand(CellId cell) const { return stands_[static_cast<std::size_t>(cell)] != no_stand; }
 
-Vec2 GroundMap::stand(CellId cell) const {
-    const int place = stands_[static_cast<std::size_t>(cell)];
+bool GroundMap::tight(CellId cell) const { return stands_[static_cast<std::size_t>(cell)] != middle_stand; }
+
+Vec2 GroundMap::spot(CellId cell, int place) const {
     const auto shifted = [&](CellId index, int step) {
         return static_cast<float>((index + (step + 0.5) / stand_side) * cell_m_);
     };
     return {shifted(cell % columns_, place % stand_side), shifted(cell / columns_, place / stand_side)};
+}
+
+Vec2 GroundMap::stand(CellId cell, Belief* belief) const {
+    if (belief && tight(cell)) {
+        for (const std::uint8_t place : stand_order) {
+            const Vec2 p = spot(cell, place);
+            if (climb_along(p, p, Start::Clear, belief)) return p;
+        }
+        return spot(cell, middle_stand);
+    }
+    return spot(cell, can_stand(cell) ? stands_[static_cast<std::size_t>(cell)] : middle_stand);
 }
 
 std::span<const std::uint32_t> GroundMap::boxes_near(CellId cell) const {
@@ -83,20 +112,10 @@ void GroundMap::find_boxes(const MapDesc& map) {
 }
 
 void GroundMap::find_stands() {
-    // Места по порядку от середины клетки к краям.
-    std::vector<std::uint8_t> order;
-    for (std::uint8_t i = 0; i < stand_side * stand_side; ++i) order.push_back(i);
-    std::stable_sort(order.begin(), order.end(), [](int a, int b) {
-        const auto off = [](int i) {
-            const int x = i % stand_side - stand_side / 2, y = i / stand_side - stand_side / 2;
-            return x * x + y * y;
-        };
-        return off(a) < off(b);
-    });
     stands_.assign(heights_.size(), no_stand);
     for (CellId cell = 0; cell < static_cast<CellId>(heights_.size()); ++cell) {
         std::uint8_t& place = stands_[static_cast<std::size_t>(cell)];
-        for (const std::uint8_t i : order) {
+        for (const std::uint8_t i : stand_order) {
             place = i;
             if (boxes_near(cell).empty()) break;
             if (climb_along(stand(cell), stand(cell))) break;
@@ -118,8 +137,7 @@ void GroundMap::find_exits() {
                 if (open ? !std::isfinite(step_climb(id(x, y), d)) : !climb_along(stand(id(x, y)), stand(id(nx, ny)))) continue;
                 exits_[static_cast<std::size_t>(id(x, y))] |= static_cast<std::uint8_t>(1 << d);
                 exits_[static_cast<std::size_t>(id(nx, ny))] |= static_cast<std::uint8_t>(1 << (d + 4));
-                constexpr int middle = stand_side * stand_side / 2;
-                if (stands_[static_cast<std::size_t>(id(x, y))] != middle || stands_[static_cast<std::size_t>(id(nx, ny))] != middle) continue;
+                if (tight(id(x, y)) || tight(id(nx, ny))) continue;
                 if (step_climb(id(x, y), d) == 0.0) easy_[static_cast<std::size_t>(id(x, y))] |= static_cast<std::uint8_t>(1 << d);
                 if (step_climb(id(nx, ny), d + 4) == 0.0) easy_[static_cast<std::size_t>(id(nx, ny))] |= static_cast<std::uint8_t>(1 << (d + 4));
             }
@@ -150,33 +168,34 @@ void GroundMap::find_components() {
     }
 }
 
-std::optional<double> GroundMap::climb_between(CellId from, CellId to) const {
+std::optional<double> GroundMap::climb_between(CellId from, CellId to, Belief* belief) const {
     const double rise = double{height(to)} - height(from);
+    if (rise != 0.0 && belief && !belief->knows_ground(rise > 0.0 ? to : from)) return 0.0;
     if (std::abs(rise) > max_wall_m_ + touch_m) return std::nullopt;
     return std::max(rise, 0.0);
 }
 
 // Ровно через угол. Тело задевает обе боковые клетки, поэтому обе должны быть по силам, как и весь перепад сразу:
 // на самом углу ступить некуда. Подъём считаем по той, где легче.
-std::optional<double> GroundMap::climb_over_corner(CellId from, int dx, int dy) const {
+std::optional<double> GroundMap::climb_over_corner(CellId from, int dx, int dy, Belief* belief) const {
     const CellId to = from + dy * columns_ + dx;
-    if (!climb_between(from, to)) return std::nullopt;
+    if (!climb_between(from, to, belief)) return std::nullopt;
     std::optional<double> best;
     for (const CellId side : {from + dx, from + dy * columns_}) {
-        const auto first = climb_between(from, side), second = climb_between(side, to);
+        const auto first = climb_between(from, side, belief), second = climb_between(side, to, belief);
         if (!first || !second) return std::nullopt;
         if (!best || *first + *second < *best) best = *first + *second;
     }
     return best;
 }
 
-double GroundMap::step_climb(CellId cell, int direction) const {
+double GroundMap::step_climb(CellId cell, int direction, Belief* belief) const {
     const Step step = steps[direction];
-    if (step.dx != 0 && step.dy != 0) return climb_over_corner(cell, step.dx, step.dy).value_or(infinity);
-    return climb_between(cell, cell + step.dy * columns_ + step.dx).value_or(infinity);
+    if (step.dx != 0 && step.dy != 0) return climb_over_corner(cell, step.dx, step.dy, belief).value_or(infinity);
+    return climb_between(cell, cell + step.dy * columns_ + step.dx, belief).value_or(infinity);
 }
 
-std::optional<double> GroundMap::climb_along(Vec2 a, Vec2 b, Start start) const {
+std::optional<double> GroundMap::climb_along(Vec2 a, Vec2 b, Start start, Belief* belief) const {
     const double from[2] = {a.x, a.y};
     const double delta[2] = {double{b.x} - a.x, double{b.y} - a.y};
     const double touch = touch_m / std::max(std::hypot(delta[0], delta[1]), touch_m);
@@ -197,7 +216,7 @@ std::optional<double> GroundMap::climb_along(Vec2 a, Vec2 b, Start start) const 
                 const double gap = std::max({box.x0 - from[0], from[0] - box.x1, box.y0 - from[1], from[1] - box.y1});
                 margin = start == Start::Away ? gap - touch_m : -touch_m;
             }
-            if (hits(margin, t0, t1)) return true;
+            if (hits(margin, t0, t1) && (!belief || belief->knows_box(i, cell))) return true;
         }
         return false;
     };
@@ -222,14 +241,14 @@ std::optional<double> GroundMap::climb_along(Vec2 a, Vec2 b, Start start) const 
         const bool corner = left_x > 0 && left_y > 0 && std::abs(next_x - next_y) <= touch;
         const bool along_x = corner || next_x < next_y;
         const bool along_y = corner || !along_x;
-        const auto rise = corner ? climb_over_corner(cell, step_x, step_y)
-                                 : climb_between(cell, along_x ? cell + step_x : cell + step_y * columns_);
+        const auto rise = corner ? climb_over_corner(cell, step_x, step_y, belief)
+                                 : climb_between(cell, along_x ? cell + step_x : cell + step_y * columns_, belief);
         if (!rise) return std::nullopt;
         climb += *rise;
         const bool narrow = before != no_cell && next - t < ledge;
         if (along_x) x += step_x, --left_x;
         if (along_y) y += step_y, --left_y;
-        if (narrow && !climb_between(before, id(x, y))) return std::nullopt;
+        if (narrow && !climb_between(before, id(x, y), belief)) return std::nullopt;
         before = cell;
         t = next;
     }

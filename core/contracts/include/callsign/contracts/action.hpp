@@ -37,6 +37,7 @@ struct ActionProgress {
     float elapsed_s = 0.0f;
     std::vector<Vec3> route;
     std::uint32_t route_step = 0;
+    float blocked_s = 0.0f;  // сколько времени пройти мешают другие люди
 };
 
 // Доводы, из которых складывается решение.
