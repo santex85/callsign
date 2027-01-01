@@ -483,7 +483,9 @@ private:
         const float down = std::min({risk(Stance::Prone, false, here_), risk(Stance::Crouching, false, here_), risk(Stance::Standing, false, here_)});
         weigh_risk(option, down + (up - down) * n_.glance_share, "высунуться опасно");
         // Из-за укрытия показывает только голову и тут же прячется: пули прижимают его слабее во столько же раз, во сколько там безопаснее.
-        option.add(Argument::State, -n_.suppression_weight * state_.suppression * (here_ && is_covered() ? n_.exposure_raised * n_.glance_share : 1.0f), "прижат огнём");
+        // Бросая гранату, показывается дольше и не только головой.
+        const bool head_only = here_ && is_covered() && option.intent != Intent::Grenade;
+        option.add(Argument::State, -n_.suppression_weight * state_.suppression * (head_only ? n_.exposure_raised * n_.glance_share : 1.0f), "прижат огнём");
         option.add(Argument::State, -n_.fresh_weight * (just_fired_at_ ? 1.0f : unit((state_.suppression - n_.fresh_from) / (1.0f - n_.fresh_from))), "пуля только что прошла рядом");
         if (incoming_) option.add(Argument::Threat, -n_.incoming_weight, "летит мина");
         // Испуганный думает не об этом, а как уцелеть сейчас.
@@ -1121,7 +1123,8 @@ const Tick since = in_.clock.tick - running_ticks();
         // Поднялся только что: сразу не передумывает. На открытом месте не поднимаются, там под огнём падают.
         // Пуля рядом решимость сбивает.
         const bool just_up = running_ && is_raised(in_.activity.action.kind) && (aiming || in_.activity.elapsed_s < n_.commit_first_s) && !incoming_ &&
-                             !just_fired_at_ && (here_ || self_.pose.stance == Stance::Prone);
+                             !just_fired_at_ && !(doing(ActionKind::ThrowGrenade) && state_.suppression >= n_.fresh_from) &&
+                             (here_ || self_.pose.stance == Stance::Prone);
         // Его место и так спасает: бежать в соседнее значит сразу спрятаться. Бугор, за которым можно только лежать, не в счёт.
         const bool sheltered = here_ && here_->stance != Stance::Prone && (!worst_ || covered_from(*worst_, here_->stance, here_));
         const auto can_wait = [&](const Option& option) {
