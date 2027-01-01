@@ -34,6 +34,8 @@ struct LoopSettings {
     float cover_same_place_m = 0.3f;       // ближе этого к месту боец уже на нём (0,1–0,5)
     std::uint32_t cover_searches_per_tick = 40;  // столько поисков за шаг, пока никто не ждёт слишком долго (20–80)
     int cover_wait_ticks = 6;              // дольше этого боец под резкой опасностью поиска не ждёт (2–10)
+    float cover_near_m = 10.0f;            // закрытое от всех угроз дальше: искать и ближнее, закрытое от точных (5–15)
+    float cover_exact_rad = 0.35f;         // точная угроза: ошибка стороны не больше этой (0,2–0,5)
     float nearby_cell_m = 10.0f;
 
     // Больше путей за один шаг не ищем, остальные бойцы ждут следующих шагов. Поиск занимает около миллисекунды
@@ -117,6 +119,7 @@ private:
         CoverNeed need = CoverNeed::None;
         bool under_fire = false;  // пуля рядом или попадание на этом шаге, а если ждёт поиска, то и раньше
         bool search = false;
+        bool search_near = false;  // хватило ли места в шаге и на второй, ближний поиск
         std::vector<CoverSpot> found;
     };
 
@@ -133,6 +136,7 @@ private:
     Thought notice(std::size_t index) const;
     CoverNeed cover_need(const CoverMemory& memory, const Thought& thought, Vec3 position) const;
     void share_cover_searches();
+    std::vector<CoverSpot> find_covers(const Pose& pose, const Knowledge& knowledge, bool near) const;
     void decide(std::size_t index);
     std::vector<CoverSpot> remembered_covers(const CoverMemory& memory, Vec3 position, std::span<const Threat> threats) const;
     void accept_thoughts();
