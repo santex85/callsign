@@ -349,6 +349,42 @@ TEST_CASE("пуля из ниоткуда: угроза есть, места с�
     CHECK(head.known.threats.empty());
 }
 
+TEST_CASE("одна пуля, щелчки на соседних шагах с разных сторон: стрелок один") {
+    for (const Vec3 after : {north, south, east}) {
+        Head head;
+        head.feel({sound(SoundKind::BulletCrack, east, std::nullopt, 0.8f)});
+        CHECK(head.known.threats.empty());  // чья пуля и откуда, по щелчку не понять
+        head.feel({bullet(north, 0.5f), sound(SoundKind::BulletCrack, north, std::nullopt, 0.8f)});
+        head.feel({sound(SoundKind::BulletCrack, after, std::nullopt, 0.8f)});
+        REQUIRE(head.threats(shooter).size() == 1);
+        CHECK(head.known.threats[0].direction == north);
+    }
+}
+
+TEST_CASE("пуля своего, который стреляет из-за спины, врага не создаёт") {
+    SeenFighter friendly = enemy(3, {0, -8, 0});
+    friendly.side = Side::Ours;
+    Head head;
+    head.feel({friendly});
+    head.wait(3.0);
+    head.feel({bullet(south, 1.0f), sound(SoundKind::BulletCrack, south, std::nullopt, 0.8f), sound(SoundKind::Shot, {0.3f, -0.95f, 0.0f}, 11.0f, 0.6f)});
+    head.feel({sound(SoundKind::BulletCrack, north, std::nullopt, 0.8f)});
+    CHECK(head.known.threats.empty());
+    CHECK(head.known.contacts.size() == 1);
+
+    // Свой молчит: стрелял кто-то за ним.
+    Head silent;
+    silent.feel({friendly});
+    silent.feel({bullet(south, 1.0f)});
+    CHECK(silent.threats(shooter).size() == 1);
+    // Выстрел далеко за спиной своего это не его выстрел.
+    Head behind;
+    behind.feel({friendly});
+    behind.feel({sound(SoundKind::Shot, south, 40.0f, 0.6f), bullet(south, 1.0f)});
+    CHECK(behind.known.contacts.size() == 2);
+    CHECK(behind.threats(shooter).size() == 1);
+}
+
 TEST_CASE("опасность пули, пролетевшей в трёх метрах, вдвое меньше, чем вплотную") {
     Head close, far;
     close.feel({bullet(north, 0.0f)});
@@ -380,6 +416,31 @@ TEST_CASE("сначала пуля из ниоткуда, потом стрел�
     REQUIRE(head.threats(shooter).size() == 1);
     CHECK(head.known.threats[0].source == Vec3{3, 50, 0});
     CHECK(head.known.threats[0].danger > 0.7f);
+}
+
+TEST_CASE("стрелок найден позже: вера в пулю уже упала, а опасность от этого не меньше") {
+    Head head;
+    head.feel({bullet(north, 0.5f)});
+    const float danger = head.known.threats.at(0).danger;
+    head.wait(15.0);
+    CHECK(head.known.threats.at(0).confidence < 0.6f);
+    head.feel({enemy(7, {3, 50, 0})});
+    REQUIRE(head.threats(shooter).size() == 1);
+    CHECK(head.known.threats[0].danger == doctest::Approx(danger));
+}
+
+TEST_CASE("после звука знакомый враг забывается так же, как тот, кого только слышали") {
+    Head known, unknown;
+    known.feel({enemy(7, {0, 40, 0})});
+    unknown.feel({});
+    for (Head* head : {&known, &unknown}) {
+        head->wait(300.0);
+        head->feel({sound(SoundKind::Shot, north, 40.0f)});
+        head->wait(300.0);
+        REQUIRE(head->known.contacts.size() == 1);
+    }
+    CHECK(known.known.contacts[0].confidence == doctest::Approx(unknown.known.contacts[0].confidence).epsilon(0.02));
+    CHECK(known.known.contacts[0].confidence < 0.2f);
 }
 
 TEST_CASE("подлёт мины: думать сразу; сколько осталось, знает только обстрелянный") {
@@ -527,6 +588,42 @@ TEST_CASE("новая угроза это строка данных") {
     extended.threats.back().numbers.set("danger_smell", {0.9, 0, 1, Provenance::Provisional, "опечатка"});
     CHECK_THROWS_AS(make_knowledge(extended, numbers()), std::invalid_argument);
     CHECK_THROWS_AS(make_knowledge(catalog(), {}), std::out_of_range);
+}
+
+TEST_CASE("любое число годится во всём своём диапазоне") {
+    const Knowledge none;
+    const std::vector<Percept> percepts{enemy(7, {0, 40, 0}), sound(SoundKind::Shot, south, 60.0f), bullet(east, 1.0f)};
+    const auto works = [&](const Catalog& with, const ParameterTable& table) {
+        const auto part = make_knowledge(with, table);
+        Knowledge known = part->update({{1, tps}, {1, 1}, {}, {}, {}, none, percepts, Side::Ours}).knowledge;
+        for (Tick tick = 2; tick < 200; ++tick) known = part->update({{tick, tps}, {1, 1}, {}, {}, {}, known, {}, Side::Ours}).knowledge;
+        bool good = !known.contacts.empty();
+        for (const Contact& c : known.contacts) good = good && is_finite(c.last_position) && c.confidence > 0.0f && c.confidence <= 1.0f && std::isfinite(c.position_error_m);
+        for (const Threat& t : known.threats) good = good && is_finite(t.direction) && t.danger >= 0.0f && t.danger <= 1.0f && t.confidence <= 1.0f;
+        return good;
+    };
+    for (const auto& [name, number] : numbers().all()) {
+        for (const double edge : {number.min, number.max}) {
+            INFO(name, " = ", edge);
+            ParameterTable table = numbers();
+            Parameter changed = number;
+            changed.value = edge;
+            table.set(name, changed);
+            CHECK(works(catalog(), table));
+        }
+    }
+    for (std::size_t i = 0; i < catalog().threats.size(); ++i) {
+        for (const auto& [name, number] : catalog().threats[i].numbers.all()) {
+            for (const double edge : {number.min, number.max}) {
+                INFO(catalog().threats[i].name, " ", name, " = ", edge);
+                Catalog changed = catalog();
+                Parameter other = number;
+                other.value = edge;
+                changed.threats[i].numbers.set(name, other);
+                CHECK(works(changed, numbers()));
+            }
+        }
+    }
 }
 
 // --- В настоящем бою ---
