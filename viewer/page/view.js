@@ -784,7 +784,7 @@
 
   // --- Кадр ---
   let before = null, rested = 0;
-  function frame(now) {
+  function paint(now) {
     if (playing && before !== null) {
       time = Math.min(battle.lastTick, time + Math.min(250, now - before) / 1000 * perSecond * Number($('speed').value));
       if (time >= battle.lastTick) play(false);
@@ -814,6 +814,9 @@
         showTally(tick);
       }
     }
+  }
+  function frame(now) {
+    paint(now);
     requestAnimationFrame(frame);
   }
 
@@ -827,7 +830,11 @@
   }
   if (film.file) document.title = film.file + ', бой сверху';
   $('setting').textContent = (film.file ? 'Запись: ' + film.file + '. ' : '') + 'Бойцов ' + fighters.length + ', свет ' + film.light + '%' + (film.haze_m ? ', в дымке видно на ' + film.haze_m + ' м' : '');
-  new ResizeObserver(() => { fit(); drawStrip(); }).observe($('field'));
+  const resize = () => {
+    fit();
+    drawStrip();
+  };
+  new ResizeObserver(resize).observe($('field'));
 
   if (crowd) $('labels').value = 'hot';
 
@@ -836,5 +843,19 @@
   if (wanted.has('t')) jump(Math.round(Number(wanted.get('t')) * perSecond) || 0);
   const who = fighters.findIndex(f => f.name === wanted.get('f'));
   if (who >= 0) choose(who);
+
+  // Закрытому окну браузер кадров не даёт (Safari, например), и страница осталась бы пустой.
+  // Поэтому первый раз рисуем сразу, без кадра, потом при возвращении к окну, а без кадров раз в полсекунды.
+  resize();
+  paint(performance.now());
+  const back = () => {
+    if (document.hidden) return;
+    resize();
+    paint(performance.now());
+  };
+  document.addEventListener('visibilitychange', back);
+  addEventListener('pageshow', back);
+  addEventListener('focus', back);
+  setInterval(() => { if (performance.now() - before > 400) paint(performance.now()); }, 500);
   requestAnimationFrame(frame);
 })();
