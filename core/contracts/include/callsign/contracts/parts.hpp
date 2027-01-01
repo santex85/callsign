@@ -98,6 +98,8 @@ struct WorldView {
     const SpatialIndex& nearby;
     Environment environment;
     std::span<const Flare> flares = {};  // горят сейчас
+    // У кого Body::fired, по порядку номеров: вспышку видно далеко, и искать стрелявших среди всех было бы долго.
+    std::span<const FighterId> shooters = {};
 };
 
 struct PerceptionInput {
@@ -130,6 +132,7 @@ struct KnowledgeInput {
     const FighterState& state;
     const Knowledge& previous;
     std::span<const Percept> percepts;
+    std::optional<Side> side = {};  // за кого сам боец. Цикл передаёт всегда, пусто значит «забыли»: это ошибка, а не «свои»
 };
 
 struct KnowledgeResult {

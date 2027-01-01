@@ -1,0 +1,36 @@
+# По каким признакам боец узнаёт угрозу и насколько она опасна, от 0 до 1.
+# danger_<признак>: есть число, значит этот признак говорит об этой угрозе. Признаки перечислены в knowledge.hpp.
+# half_<признак>_m: на таком расстоянии опасность вдвое меньше, чем вплотную. Нет числа: расстояние не важно.
+# fade_s: за столько вера в угрозу падает вдвое, если она не повторяется.
+# Опасность это мнение бойца, а не вероятность погибнуть.
+
+[sources]
+mg = "https://apps.dtic.mil/sti/pdfs/ADA071116.pdf"
+fort_sill = "https://apps.dtic.mil/sti/tr/pdf/ADA081134.pdf"
+
+[[threat]]
+name = "Стрелок"
+[threat.numbers]
+danger_person = { value = 0.6, min = 0.3, max = 0.9, provisional = "враг рядом, но не стреляет: прикидка" }
+half_person_m = { value = 100, min = 50, max = 300, provisional = "прикидка" }
+danger_shot = { value = 0.8, min = 0.5, max = 1, provisional = "стреляет, но не обязательно по нему: прикидка" }
+half_shot_m = { value = 150, min = 50, max = 400, provisional = "прикидка" }
+danger_bullet = { value = 1, min = 0.8, max = 1, design = "попали или пуля прошла вплотную" }
+half_bullet_m = { value = 3, min = 1, max = 6, source = ["mg", "fort_sill"], comment = "половина подавления: пулемёт 6 м, автомат 1–3 м, взята середина. Считаем, что пугает так же, как подавляет" }
+danger_crack = { value = 0.5, min = 0.2, max = 0.8, provisional = "щелчок пули где-то рядом: прикидка" }
+fade_s = { value = 15, min = 5, max = 60, provisional = "прикидка" }
+
+[[threat]]
+name = "Мины и артиллерия"
+[threat.numbers]
+danger_incoming = { value = 0.9, min = 0.6, max = 1, provisional = "слышен подлёт: прикидка" }
+danger_explosion = { value = 1, min = 0.8, max = 1, design = "разрыв вплотную" }
+half_explosion_m = { value = 70, min = 50, max = 90, source = "fort_sill", comment = "мина 81 мм, половина подавления на 58–87 м. Считаем, что пугает так же, как подавляет" }
+danger_fragment = { value = 1, min = 0.8, max = 1, design = "осколок рядом или ранил, в том числе от гранаты" }
+fade_s = { value = 30, min = 10, max = 120, provisional = "прикидка" }
+
+[[threat]]
+name = "Осветительная мина"
+[threat.numbers]
+danger_flare = { value = 0.3, min = 0.1, max = 0.6, provisional = "сама не ранит, но боец на свету: прикидка" }
+fade_s = { value = 2, min = 1, max = 10, provisional = "погасла: прикидка" }
