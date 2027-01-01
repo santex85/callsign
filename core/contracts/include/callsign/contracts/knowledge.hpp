@@ -58,6 +58,7 @@ struct Contact {
     float confidence = 0.0f;  // 0..1, падает со временем
     Tick last_noticed = 0;
     std::optional<Condition> condition;  // пусто: не понял, в строю он, ранен или убит
+    std::optional<Stance> stance;        // каким видел в последний раз. Пусто: только слышал
 };
 
 // Место, которое боец знает, даже если сейчас его не видит: свой окоп, пройденный путь.

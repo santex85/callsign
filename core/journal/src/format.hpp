@@ -90,10 +90,11 @@ CALLSIGN_FIELDS(FighterState, suppression, fear, fear_stage, fatigue, hours_awak
 CALLSIGN_FIELDS(Order, kind, place, radius_m, risk)
 CALLSIGN_FIELDS(Threat, type, direction, direction_error_rad, source, confidence, time_to_react_s, danger, saved_by,
                 can_respond)
-CALLSIGN_FIELDS(Contact, id, subject, side, last_position, position_error_m, confidence, last_noticed, condition)
+CALLSIGN_FIELDS(Contact, id, subject, side, last_position, position_error_m, confidence, last_noticed, condition,
+                stance)
 CALLSIGN_FIELDS(FamiliarArea, center, radius_m)
 CALLSIGN_FIELDS(Knowledge, contacts, threats, familiar, next_contact_id)
-CALLSIGN_FIELDS(Action, kind, target, stance)
+CALLSIGN_FIELDS(Action, kind, target, stance, target_stance)
 CALLSIGN_FIELDS(ActionProgress, action, phase, elapsed_s, route, route_step)
 CALLSIGN_FIELDS(WeighedArgument, argument, weight)
 CALLSIGN_FIELDS(Reason, text, arguments)
