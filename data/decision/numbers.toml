@@ -13,13 +13,18 @@ threat_weight = { value = 2, min = 1, max = 4, provisional = "сколько в�
 threat_composure = { value = 1.3, min = 1, max = 2, provisional = "хладнокровный меньше бережётся" }
 threat_fear = { value = 0.5, min = 0, max = 2, provisional = "насколько сильнее бережётся испуганный" }
 threat_crowd = { value = 0.3, min = 0, max = 1, provisional = "какую часть добавляют угрозы кроме худшей" }
+rival_share = { value = 0.5, min = 0.2, max = 1, provisional = "отходя, учитывает и врагов, которые опасны хотя бы в такой доле от худшего" }
 exposure_crouching = { value = 0.7, min = 0.5, max = 1, provisional = "опасность для пригнувшегося на открытом месте, у стоящего 1" }
 exposure_prone = { value = 0.36, min = 0.2, max = 0.6, provisional = "то же для лежащего; отношение площадей поражения мины по лежащим и стоящим, (18/30) в квадрате" }
 exposure_raised = { value = 0.6, min = 0.3, max = 0.9, provisional = "то же, когда поднялся над укрытием" }
 exposure_covered = { value = 0.1, min = 0, max = 0.3, provisional = "то же в укрытии, подходящем к угрозе" }
 glance_share = { value = 0.5, min = 0.2, max = 1, provisional = "какую часть опасности добавляет короткое высовывание" }
 comfort = { value = 0.05, min = 0, max = 0.2, provisional = "ради меньшего выигрыша в опасности позу не меняет" }
+danger_from = { value = 0.05, min = 0.01, max = 0.2, provisional = "слабее этого опасностью не считает" }
 run_full_m = { value = 20, min = 10, max = 40, provisional = "пробежать столько по открытому это полная опасность" }
+path_cost = { value = 0.002, min = 0, max = 0.02, provisional = "из двух одинаковых укрытий выбирает ближнее, за метр пути" }
+path_keep = { value = 0.1, min = 0, max = 0.3, provisional = "раз уж бежит, не меняет укрытие ради меньшего выигрыша" }
+same_place_m = { value = 1.5, min = 0.5, max = 3, provisional = "цель бега сдвинулась меньше: это то же место" }
 crawl_slow = { value = 5, min = 3, max = 10, provisional = "во сколько раз ползти дольше, чем бежать" }
 crawl_max_m = { value = 15, min = 5, max = 40, provisional = "дальше под огнём не ползёт" }
 incoming_weight = { value = 4, min = 2, max = 8, provisional = "слышит подлёт: подниматься нельзя" }
@@ -28,7 +33,13 @@ incoming_weight = { value = 4, min = 2, max = 8, provisional = "слышит п�
 suppression_weight = { value = 1.5, min = 0.5, max = 3, provisional = "насколько подавление мешает подняться" }
 fresh_weight = { value = 1.5, min = 0, max = 4, provisional = "пуля прошла рядом только что, подавление почти полное" }
 fresh_s = { value = 1, min = 0.3, max = 3, provisional = "сколько после услышанного выстрела не поднимается" }
+fresh_from = { value = 0.9, min = 0.7, max = 0.95, provisional = "с такого подавления считает, что пуля прошла только что" }
 suppression_move = { value = 0.7, min = 0, max = 2, provisional = "насколько подавление мешает сдвинуться с места" }
+suppression_busy = { value = 0.75, min = 0.2, max = 2, provisional = "насколько подавление мешает возиться с магазином или бинтом" }
+busy_covered = { value = 0.3, min = 0, max = 1, provisional = "то же в укрытии, доля" }
+effort_start = { value = 0.3, min = 0, max = 0.6, provisional = "подавление мешает и самому короткому рывку, доля от длинного" }
+effort_crawl = { value = 0.5, min = 0.2, max = 1, provisional = "ползти под огнём легче, чем бежать, доля" }
+effort_covered = { value = 0.3, min = 0, max = 1, provisional = "двигаться за укрытием легче, чем по открытому, доля" }
 fear_weight = { value = 0.5, min = 0, max = 2, provisional = "насколько страх мешает подняться и ответить" }
 fatigue_move = { value = 0.3, min = 0, max = 1, provisional = "насколько усталость мешает бежать" }
 fatigue_endurance = { value = 1.5, min = 1, max = 3, provisional = "выносливому усталость мешает меньше" }
@@ -44,6 +55,8 @@ panic_run_from = { value = 1, min = 0, max = 3, provisional = "наскольк�
 
 # --- Выглянуть ---
 look_weight = { value = 0.9, min = 0.3, max = 2, provisional = "желание узнать, что происходит, когда терпение кончилось" }
+look_ahead_m = { value = 50, min = 20, max = 200, provisional = "куда смотрит, если расстояния до опасности не знает" }
+look_turn_m = { value = 10, min = 2, max = 30, provisional = "точка взгляда сдвинулась меньше: это тот же взгляд" }
 patience_s = { value = 12, min = 4, max = 40, provisional = "сколько средний боец сидит, не выглядывая" }
 patience_composure = { value = 1.5, min = 1, max = 3, provisional = "хладнокровный выглядывает раньше" }
 patience_experience = { value = 1.3, min = 1, max = 3, provisional = "опытный выглядывает раньше" }
@@ -56,16 +69,20 @@ look_observation = { value = 0.2, min = 0, max = 0.6, provisional = "наблю�
 shoot_weight = { value = 1.2, min = 0.5, max = 3, provisional = "желание стрелять по ясной цели" }
 answer_weight = { value = 0.6, min = 0, max = 2, provisional = "желание ответить тому, кто стреляет" }
 guess_share = { value = 0.5, min = 0, max = 0.8, provisional = "цель, которую он помнит, но не видит" }
+blind_share = { value = 0.5, min = 0, max = 1, provisional = "насколько не хочется стрелять туда, где цели не видно" }
+same_target_m = { value = 5, min = 2, max = 15, provisional = "место врага уточнилось меньше: это тот же враг, стреляет дальше" }
 seen_s = { value = 1, min = 0.3, max = 3, provisional = "видел не раньше этого, значит видит сейчас" }
 up_weight = { value = 1, min = 0, max = 2, provisional = "раз уже поднялся, проще выстрелить" }
 shoot_initiative = { value = 0.2, min = 0, max = 0.6, provisional = "инициативный охотнее открывает огонь" }
 shoot_discipline = { value = 0.2, min = 0, max = 0.6, provisional = "дисциплинированный не стреляет наугад" }
 friends_weight = { value = 0.2, min = 0, max = 0.6, provisional = "заботливый прикрывает своих и не уходит от них" }
+friends_stay = { value = 0.4, min = 0, max = 1.2, provisional = "от своих не уходит" }
 pause_s = { value = 1.5, min = 0.3, max = 5, provisional = "пауза между очередями" }
 pause_weight = { value = 2, min = 1, max = 4, provisional = "насколько строго держит паузу" }
 
 # --- Патроны ---
 thrift_magazines = { value = 2, min = 1, max = 3, design = "беречь начинает с последних двух магазинов" }
+thrift_start = { value = 0.5, min = 0, max = 1, provisional = "насколько бережёт сразу на пороге, дальше до единицы" }
 thrift_discipline = { value = 1.3, min = 1, max = 2, provisional = "дисциплинированный бережёт раньше" }
 thrift_composure = { value = 1.2, min = 1, max = 2, provisional = "хладнокровный бережёт раньше" }
 thrift_pause = { value = 4, min = 1, max = 10, provisional = "во сколько раз длиннее паузы на последних патронах, сверх единицы" }
@@ -82,12 +99,15 @@ grenade_error_m = { value = 10, min = 3, max = 20, provisional = "если ме�
 grenade_friend_m = { value = 15, min = 10, max = 30, provisional = "ближе к цели есть свои: не бросает" }
 line_friend_m = { value = 1.5, min = 0.5, max = 5, provisional = "свой ближе этого к линии огня: не стреляет" }
 line_beyond_m = { value = 50, min = 10, max = 200, provisional = "то же за целью: пуля летит дальше" }
+friend_error_m = { value = 3, min = 1, max = 10, provisional = "насколько шире берёт, если место своего помнит плохо; больше этого не берёт" }
+friend_known_from = { value = 0.2, min = 0, max = 0.5, provisional = "помнит своего хуже этого: уже не учитывает" }
 grenade_nerve = { value = 0.5, min = 0, max = 1.5, provisional = "хладнокровный и опытный решается, остальные тянут" }
 grenade_margin_s = { value = 0.8, min = 0.5, max = 2, provisional = "сколько ещё не высовывается сверх времени запала" }
 forbid_weight = { value = 6, min = 4, max = 10, design = "так делать нельзя: перевешивает любые доводы, кроме срыва" }
 
 # --- Место ---
 fire_position = { value = 0.2, min = 0, max = 0.6, provisional = "укрытие, из которого можно отвечать, лучше; то, из которого нельзя, хуже" }
+cover_bonus = { value = 0.1, min = 0, max = 0.3, provisional = "укрытие рядом, когда сам не укрыт; если укрыт, то же против" }
 unsafe_weight = { value = 1.5, min = 0.5, max = 4, provisional = "возиться с магазином на виду" }
 near_cover_m = { value = 10, min = 3, max = 20, provisional = "укрытие ближе этого рядом: сначала туда, потом стрелять" }
 dash_s = { value = 4.5, min = 2, max = 5, source = "fm78", comment = "рывок 3–5 секунд; взято с запасом на падение и на частоту решений" }
@@ -96,10 +116,11 @@ dash_weight = { value = 3, min = 1, max = 5, provisional = "рывок затя�
 retreat_weight = { value = 1.8, min = 0.5, max = 3, provisional = "насколько страх гонит с места" }
 retreat_experience = { value = 1.5, min = 1, max = 3, provisional = "новичка страх гонит сильнее, опытного слабее" }
 retreat_fear_from = { value = 0.45, min = 0.2, max = 0.7, provisional = "с какого страха тянет уйти" }
-retreat_threat = { value = 0.7, min = 0, max = 2, provisional = "насколько тянет уйти просто из-за опасности" }
+retreat_threat = { value = 1.2, min = 0, max = 2, provisional = "насколько гонит с места враг вплотную; дальше слабее, до нуля на retreat_close_m" }
 retreat_cost = { value = 0.5, min = 0, max = 2, provisional = "бросить своё место трудно и без приказа" }
 retreat_initiative = { value = 0.2, min = 0, max = 0.6, provisional = "инициативный легче меняет место" }
 retreat_gain_m = { value = 8, min = 3, max = 20, provisional = "отходит, только если станет дальше от врага хотя бы на столько" }
+retreat_close_m = { value = 50, min = 20, max = 100, provisional = "враг ближе этого гонит с места, чем ближе, тем сильнее" }
 retreat_max_m = { value = 35, min = 10, max = 60, provisional = "дальше за один раз не отходит" }
 no_ammo_retreat = { value = 0.5, min = 0, max = 2, provisional = "патронов нет совсем: лучше уйти" }
 
@@ -115,6 +136,7 @@ risk_any_cost = { value = 0.4, min = 0, max = 0.8, provisional = "«любой �
 bandage_weight = { value = 1, min = 0.3, max = 3, provisional = "желание остановить сильную кровь" }
 bandage_base = { value = 0.4, min = 0.1, max = 1, provisional = "желание перевязать любую кровоточащую рану" }
 bandage_later = { value = 1.2, min = 0, max = 3, provisional = "слабую кровь под огнём не лечат: сначала огонь и укрытие" }
+bandage_started = { value = 0.3, min = 0, max = 1, provisional = "начатую перевязку огонь прерывает реже, доля" }
 bandage_endurance = { value = 0.15, min = 0, max = 0.5, provisional = "выносливый откладывает перевязку" }
 
 # --- Начатое дело ---
