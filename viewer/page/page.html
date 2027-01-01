@@ -13,6 +13,7 @@
   <label>Причины над бойцами
     <select id="labels">
       <option value="all">у всех</option>
+      <option value="hot">с кем что-то случилось</option>
       <option value="ours">у своих</option>
       <option value="one">у выбранного</option>
       <option value="none">скрыть</option>
@@ -22,7 +23,20 @@
 <p id="note" hidden></p>
 <p id="broken" hidden></p>
 <main>
-  <nav id="roster" aria-label="Бойцы"></nav>
+  <div id="side">
+    <div id="tally"></div>
+    <div id="filter">
+      <select id="only" aria-label="Чью сторону показать">
+        <option value="">обе стороны</option>
+        <option value="0">свои</option>
+        <option value="1">противник</option>
+      </select>
+      <input id="find" type="search" placeholder="Имя бойца" aria-label="Найти бойца по имени">
+    </div>
+    <nav id="roster" aria-label="Бойцы"></nav>
+    <h2>Важное, нажми, чтобы перейти</h2>
+    <ol id="important"></ol>
+  </div>
   <section id="field">
     <canvas id="map" aria-label="Карта боя, вид сверху"></canvas>
     <div id="zoom">

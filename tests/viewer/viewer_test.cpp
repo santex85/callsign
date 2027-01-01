@@ -208,6 +208,7 @@ TEST_CASE("ошибочные числа и ошибки бойца доходя
     contact.subject = FighterId{1};
     contact.side = Side::Ours;
     contact.condition = Condition::Dead;
+    contact.stance = Stance::Crouching;
     mind.knowledge.contacts.push_back(contact);
     Threat threat;
     threat.time_to_react_s = 2.5f;
@@ -216,6 +217,7 @@ TEST_CASE("ошибочные числа и ошибки бойца доходя
     Decision decision;
     decision.score = nan;
     decision.rejected = {{{}, inf, {"а", {}}}, {{}, -inf, {"б", {}}}};
+    decision.rejected[0].action.target_stance = Stance::Prone;
     {
         const auto journal = make_journal(file.path);
         journal->begin(setup, lively::make_catalog());
@@ -227,11 +229,11 @@ TEST_CASE("ошибочные числа и ошибки бойца доходя
     }
     const Film film = viewer::collect_film(*open_record(file.path));
     const std::string page = page_of(film);
-    CHECK(page.find("\"choices\":[[0,[0,0,0,0,1,2000000000000000,0,[]],[[0,0,0,0,1,3000000000000000,1,[]],"
-                    "[0,0,0,0,1,-3000000000000000,2,[]]]]]") != std::string::npos);
+    CHECK(page.find("\"choices\":[[0,[0,0,0,0,1,2000000000000000,0,[],-1],[[0,0,0,0,1,3000000000000000,1,[],2],"
+                    "[0,0,0,0,1,-3000000000000000,2,[],-1]]]]") != std::string::npos);
     CHECK(film.fighters[0].state.rows.at(0)[1] == 3000000000000000);
     CHECK(film.fighters[0].state.rows.at(0)[2] == 2000000000000000);
-    CHECK(page.find("\"known\":[[0,[[1,0,0,0,0,0,0,2]],[[-1,0,0,0,0,25,0,2,4000000000000000,4000000000000000]]]]") != std::string::npos);
+    CHECK(page.find("\"known\":[[0,[[1,0,0,0,0,0,0,2,1]],[[-1,0,0,0,0,25,0,2,4000000000000000,4000000000000000]]]]") != std::string::npos);
 }
 
 TEST_CASE("учебный бой: у каждого решения есть причина и отвергнутый вариант") {

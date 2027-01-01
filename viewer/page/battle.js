@@ -42,7 +42,7 @@ function openBattle(film) {
   const perSecond = film.ticks_per_second;
   const words = film.words;
   const option = o => ({
-    keep: o[0] === 1, kind: o[1], x: real(o[2]) / 100, y: real(o[3]) / 100, stance: o[4], score: real(o[5]) / 100, text: film.texts[o[6]],
+    keep: o[0] === 1, kind: o[1], x: real(o[2]) / 100, y: real(o[3]) / 100, stance: o[4], score: real(o[5]) / 100, text: film.texts[o[6]], targetStance: o[8],
     arguments: Array.from({length: o[7].length / 2}, (_, i) => ({name: words.argument[o[7][2 * i]], weight: real(o[7][2 * i + 1]) / 100})),
   });
   const fighters = film.fighters.map(f => ({
@@ -123,7 +123,7 @@ function openBattle(film) {
       return {
         contacts: k[1].map(c => ({
           subject: c[0], side: c[1], x: real(c[2]) / 100, y: real(c[3]) / 100, error: real(c[4]) / 100, confidence: real(c[5]),
-          noticed: c[6], condition: c[7],
+          noticed: c[6], condition: c[7], stance: c[8],
         })),
         threats: k[2].map(t => ({
           name: t[0] < 0 ? 'Непонятная угроза' : words.threat[t[0]], direction: real(t[1]) * Math.PI / 180,
@@ -198,6 +198,74 @@ function openBattle(film) {
       return f.events;
     },
 
+    // Важное за весь бой по времени: первый контакт и первый выстрел каждой стороны, раны, потери, срывы.
+    highlights() {
+      if (battle.important) return battle.important;
+      const list = [];
+      const add = (tick, who, text) => list.push({tick, who, side: fighters[who].side, text, start: text});  // start: что было известно в сам миг
+      for (const side of [0, 1]) {
+        // Контакт: боец решил, что видит врага. Мог и ошибиться, тогда страница так и пишет.
+        let first = null;
+        fighters.forEach((f, i) => {
+          if (f.side !== side) return;
+          const k = f.known.find(row => row[1].some(c => c[1] >= 0 && c[1] !== side));
+          if (k && (first === null || k[0] < first.tick)) first = {tick: k[0], who: i, subject: k[1].find(c => c[1] >= 0 && c[1] !== side)[0]};
+        });
+        if (first) {
+          const seen = fighters[first.subject];
+          add(first.tick, first.who, 'Первый контакт: ' + (!seen ? 'враг, кто именно, не знает' : seen.name + (seen.side === side ? ', но это свой' : '')));
+        }
+        const shot = marks.find(m => m.kind === MARK.shot && m.cause >= 0 && fighters[m.cause].side === side);
+        if (shot) add(shot.tick, shot.cause, 'Первый выстрел стороны: ' + (shot.item < 0 ? 'неизвестно что' : words.weapon[shot.item]));
+      }
+      const burst = new Map();
+      for (const m of marks) {
+        // Очередь или осколки: раны одного бойца не дальше двух секунд друг от друга это одна строка. В убитого не ранения.
+        if (m.kind !== MARK.hit || battle.pose(m.target, Math.max(0, m.tick - 1)).condition === OUT.dead) continue;
+        const last = burst.get(m.target);
+        if (last && m.tick - last.until <= 2 * perSecond) {
+          last.until = m.tick;
+          last.line.text = last.line.start + ', всего ран: ' + ++last.times;
+          continue;
+        }
+        add(m.tick, m.target, 'Ранение: ' + words.region[m.detail]);
+        burst.set(m.target, {line: list[list.length - 1], until: m.tick, times: 1});
+      }
+      fighters.forEach((f, i) => {
+        for (let r = 1; r < f.body.count; ++r) {
+          const now = f.body.get(r, 7);
+          if (now !== f.body.get(r - 1, 7)) add(f.body.get(r, 0), i, 'Теперь ' + words.condition[now]);
+        }
+        for (let r = 1; r < f.state.count; ++r) {
+          const now = f.state.get(r, 3);
+          if (now > f.state.get(r - 1, 3)) add(f.state.get(r, 0), i, 'Срыв: ' + words.fear[now]);
+        }
+      });
+      list.sort((a, b) => a.tick - b.tick);
+      for (const h of list) (fighters[h.who].important ||= []).push(h);
+      battle.important = list;
+      return list;
+    },
+    // Последнее важное с бойцом за span шагов до tick, или undefined.
+    recent(i, tick, span) {
+      battle.highlights();
+      const own = fighters[i].important || [];
+      const last = own[lastAt(own.length, k => own[k].tick, tick)];
+      return last && tick - last.tick < span ? last : undefined;
+    },
+    // Счёт стороны. hurt: ранены, но в строю.
+    tally(side, tick) {
+      const sum = {all: 0, active: 0, hurt: 0, down: 0, dead: 0};
+      fighters.forEach((f, i) => {
+        if (f.side !== side) return;
+        const condition = f.body.get(f.body.at(tick), 7);
+        ++sum.all;
+        ++sum[condition === OUT.dead ? 'dead' : condition === OUT.down ? 'down' : 'active'];
+        if (condition === OUT.active && battle.wounds(i, tick).length) ++sum.hurt;
+      });
+      return sum;
+    },
+
     // --- Слова о бойце, одинаковые в списке, колонке и на карте ---
     // «в 12 м на северо-восток»: два похожих варианта иначе не различить.
     whereText(from, to) {
@@ -211,7 +279,8 @@ function openBattle(film) {
     optionText(i, tick, o) {
       const name = words.action[o.kind];
       return name.charAt(0).toUpperCase() + name.slice(1) + (o.kind === 2 ? ': ' + words.stance[o.stance] : '') +
-        (battle.hasTarget(o.kind) ? ', ' + battle.whereText(battle.pose(i, tick), o) : '');
+        (battle.hasTarget(o.kind) ? ', ' + battle.whereText(battle.pose(i, tick), o) : '') +
+        (o.targetStance >= 0 ? ', цель ' + words.stance[o.targetStance] : '');
     },
     chosenText(i, index) {
       const {tick, chosen} = battle.choice(i, index);
@@ -239,6 +308,7 @@ function openBattle(film) {
         const now = truth && battle.pose(c.subject, tick).condition;
         if (truth && now !== c.condition) text += ', а он ' + words.condition[now];
       }
+      if (c.stance >= 0) text += '. Поза, которую запомнил: ' + words.stance[c.stance];
       text += '. Заметил ' + (ago < 1 ? 'сейчас' : ago + ' с назад') + ', место с точностью ' + metersText(c.error) +
         ', уверен на ' + percentText(c.confidence);
       return {text, wrong, friend: c.side === fighters[i].side};
