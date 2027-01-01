@@ -4,6 +4,7 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <tuple>
 #include <vector>
 
@@ -48,10 +49,25 @@ private:
         bool by_concealment = false;
         bool above = false;  // сверху: заслониться нельзя, только уйти вниз или под крышу
         bool can_answer = false;
+        std::uint32_t index = 0;  // номер в запросе
         std::vector<Vec3> from;  // откуда может прилететь; первое место самое вероятное
 
         bool directed() const { return !above && (by_parapet || by_concealment); }
     };
+    // Заслон засчитываем за всю группу угроз разом: обычно группа одна, а если просят и неполные места, у каждой угрозы своя.
+    struct Dangers {
+        std::vector<Danger> all;
+        std::size_t group_size = 1;
+
+        bool apart() const { return group_size < all.size(); }
+        std::size_t groups() const { return all.size() / group_size; }
+        std::span<const Danger> group(std::size_t i) const { return std::span(all).subspan(i * group_size, group_size); }
+    };
+    // Набор угроз по номерам в Dangers::all. Всё, что после 63-й, делит один знак: на ответ о самих угрозах это не влияет,
+    // только на то, какие соседние места считать одинаковыми.
+    using DangerSet = std::uint64_t;
+    static constexpr DangerSet every_danger = ~DangerSet{0};
+    static DangerSet only(std::size_t i) { return DangerSet{1} << std::min<std::size_t>(i, 63); }
     struct Shelter {
         Stance stance = Stance::Prone;
         bool parapet = false;
@@ -59,6 +75,8 @@ private:
         bool overhead = false;
         bool concealment = false;
         std::size_t saves = 0;  // от скольких угроз
+        DangerSet saved = 0;    // и от каких
+        std::vector<std::uint32_t> saves_from;  // те же угрозы номерами запроса
         bool can_return_fire = false;
     };
     // Чем больше, тем лучше: от скольких угроз спасает, можно ли ответить, насколько высокая поза.
@@ -69,20 +87,24 @@ private:
         CoverSpot spot;
         std::size_t saves = 0;
         Merit merit;
+        DangerSet saved = 0;
     };
 
-    std::vector<Danger> read_threats(const CoverQuery& query) const;
+    Dangers read_threats(const CoverQuery& query) const;
     float pit_at(Vec2 p) const;
     Vec3 on_ground(Vec2 p) const { return {p.x, p.y, ground_.height(p)}; }
     bool wide_shield(const Place& place, Vec3 source) const;
-    bool wide_shield(const Place& place, const std::vector<Danger>& dangers) const;
+    bool wide_shield(const Place& place, std::span<const Danger> dangers) const;
     std::vector<std::uint8_t> cells_near_walls(const MapDesc& map) const;
     struct Promise {
         std::size_t saves = 0;   // от скольких угроз место может спасти
-        std::size_t saves_unshielded = 0;  // то же, если преграда со стороны врага окажется слишком узкой
-        float shield_m = 0.0f;  // выше этого роста рядом ничего не заслонит
+        DangerSet saved = 0;     // и от каких
+        DangerSet shielded = 0;  // каким группам угроз рядом есть преграда
+        float shield_m = 0.0f;   // выше этого роста рядом ничего не заслонит
     };
-    Promise promise(const Place& place, const std::vector<Danger>& dangers) const;
+    enum class Width { Guess, Check };  // проверять ли, что преграда шире тела
+    Promise promise(const Place& place, const Dangers& dangers, Width width) const;
+    float shield_from(const Place& place, std::span<const Danger> dangers) const;
     // Какие преграды боец видит, а какие нет. Помним до конца одного запроса, чтобы не смотреть дважды.
     struct Awareness {
         struct Shield {
@@ -93,21 +115,21 @@ private:
         const CoverQuery& query;
         std::vector<Shield> shields;
     };
-    std::optional<Shelter> shelter_at(Vec3 p, float pit_m, bool roof, const std::vector<Danger>& dangers, Shields shields, float shield_m,
+    std::optional<Shelter> shelter_at(Vec3 p, float pit_m, bool roof, const Dangers& dangers, Shields shields, const Promise& promise,
                                       Awareness& aware) const;
-    bool knows_shield(Vec3 p, const BodyShape& shape, const std::vector<Danger>& dangers, RayKind ray, Shields shields, Awareness& aware) const;
+    bool knows_shield(Vec3 p, const BodyShape& shape, std::span<const Danger> dangers, RayKind ray, Shields shields, Awareness& aware) const;
     bool sees_shield(Vec3 at, const Obstacle* obstacle, Vec3 eye) const;
     bool knows_roof(Vec3 p, const CoverQuery& query) const;
     static bool familiar(Vec2 p, const CoverQuery& query);
-    bool hidden(Vec3 p, const BodyShape& shape, const std::vector<Danger>& dangers, RayKind ray, Shields shields) const;
+    bool hidden(Vec3 p, const BodyShape& shape, std::span<const Danger> dangers, RayKind ray, Shields shields) const;
     bool hits_near_ground(Vec3 point, Vec3 step, int steps, int& guess) const;
     float near_reach(float range_m) const { return std::min(numbers_.shield_reach_m, range_m - numbers_.shield_reach_m); }
     bool shielded_by_ground(Vec3 point, Vec3 source, int& guess) const;
     bool shielded(Vec3 point, Vec3 source, RayKind ray, Shields shields, int& guess) const;
     bool knows(Vec3 p, const CoverQuery& query) const;
-    bool can_return_fire(Vec3 p, Stance stance, const std::vector<Danger>& dangers) const;
+    bool can_return_fire(Vec3 p, Stance stance, std::span<const Danger> dangers) const;
     Stance highest_stance(const Place& place, const Promise& promise) const;
-    bool may_return_fire(const Place& place, Stance highest, const std::vector<Danger>& dangers) const;
+    bool may_return_fire(const Place& place, Stance highest, std::span<const Danger> dangers) const;
     static Merit merit(const Shelter& shelter);
     static CoverSpot describe(Vec3 p, const Shelter& shelter);
 
