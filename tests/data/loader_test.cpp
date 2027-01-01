@@ -279,6 +279,8 @@ TEST_CASE("каталог: ошибки") {
     check_error(common, 3, "незнакомое слово laser", load);
     dir.write("common/weapons.toml", "[[weapon]]\nname = \"А\"\n");
     check_error(common, 1, "нет поля kind", load);
+    dir.write("common/weapons.toml", "");
+    check_error(common, 1, "нет ни одной записи [[weapon]]", load);
     dir.write("common/weapons.toml", "[weapon]\nname = \"А\"\n");
     check_error(common, 1, "нужен список записей", load);
     dir.write("common/weapons.toml", weapons);
@@ -343,6 +345,10 @@ TEST_CASE("бойцы: ошибки") {
     check_fighter_error(replaced(good, "\"Автомат\"", "\"Пушка\""), 20, "нет оружия Пушка");
     check_fighter_error(replaced(good, "\"Автомат\"", "\"Граната\""), 20, "не подходит");
     check_fighter_error(replaced(good, "grenade = \"Граната\"\n", ""), 17, "нет поля grenade");
+    check_fighter_error(replaced(good, "[marks]\n", "[marks]\nkomposure = { min = 1, max = 5, design = \"черта\" }\n"), 2,
+                        "незнакомое поле komposure");
+    check_fighter_error(fighter_marks, 1, "нет ни одной записи [[fighter]]");
+    check_fighter_error("fighter = []\n", 1, "нет ни одной записи [[fighter]]");
     check_fighter_error(good + fighter, 37, "такой боец уже есть");
 }
 
@@ -408,4 +414,9 @@ TEST_CASE("карта: ошибки") {
     check_map_error(map_head + replaced(strip, "slope_m = 0\n", ""), 13, "нет поля slope_m");
     const std::string box = "[[obstacle]]\nmin_m = [1, 2, 0]\nmax_m = [3, 2, 1]\nmaterial = \"brick\"\n";
     check_map_error(map_head + box, 13, "меньше max_m");
+    const std::string outside = "[[obstacle]]\nmin_m = [1, 25, 0]\nmax_m = [3, 26, 1]\nmaterial = \"brick\"\n";
+    check_map_error(map_head + replaced(box, "[3, 2, 1]", "[3, 4, 1]") + outside, 17, "за краем карты");
+    check_map_error(map_head + replaced(replaced(strip, "[1, 1]", "[1, -9]"), "[2, 2]", "[2, -9]"), 13, "за краем карты");
+    // Пометка, которой никто не пользуется, тоже проверяется.
+    check_map_error(replaced(map_head, "slope_m = { min = 0, max = 10", "slope_m = { min = 20, max = 10"), 10, "min больше max");
 }

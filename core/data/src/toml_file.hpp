@@ -69,7 +69,7 @@ public:
         return *table;
     }
 
-    // Записи вида [[field]]. Нет ни одной: пустой список.
+    // Записи вида [[field]], их может не быть.
     template <class Use>
     void for_each(std::string_view field, Use use) const {
         const toml::node* node = root_.get(field);
@@ -77,6 +77,23 @@ public:
         const toml::array* list = node->as_array();
         if (!list) fail(*node, "нужен список записей [[" + std::string(field) + "]]");
         for (const toml::node& item : *list) use(as_table(item, field));
+    }
+
+    // То же, но хотя бы одна запись обязательна.
+    template <class Use>
+    void for_each_required(std::string_view field, Use use) const {
+        const toml::node* node = root_.get(field);
+        const toml::array* list = node ? node->as_array() : nullptr;
+        if (!node || (list && list->empty())) fail(root_, "нет ни одной записи [[" + std::string(field) + "]]");
+        for_each(field, use);
+    }
+
+    // Опечатка или устаревшая пометка в [marks] не должна остаться незамеченной.
+    void check_marks(std::initializer_list<std::string_view> fields) const {
+        const toml::node* marks = root_.get("marks");
+        if (!marks) return;
+        allow_only(as_table(*marks, "marks"), fields);
+        for (const auto& [key, node] : *marks->as_table()) mark_range(node, key.str());
     }
 
     std::string text(const toml::node& node, std::string_view what) const {
@@ -157,13 +174,17 @@ private:
         const toml::node* marks = root_.get("marks");
         const toml::node* mark = marks ? as_table(*marks, "marks").get(field) : nullptr;
         if (!mark) fail(node, std::string(field) + ": у числа нет диапазона и пометки в таблице [marks]");
-        const toml::table& table = as_table(*mark, field);
-        allow_only(table, {"min", "max", "source", "provisional", "design", "comment"});
-        check_range(node, field, value, range_and_mark(table, field));
+        check_range(node, field, value, mark_range(*mark, field));
         if (value < limits.min || value > limits.max) {
             fail(node, std::string(field) + ": код принимает только от " + shown(limits.min) + " до " + shown(limits.max));
         }
         return value;
+    }
+
+    Parameter mark_range(const toml::node& mark, std::string_view field) const {
+        const toml::table& table = as_table(mark, field);
+        allow_only(table, {"min", "max", "source", "provisional", "design", "comment"});
+        return range_and_mark(table, field);
     }
 
     void check_range(const toml::node& where, std::string_view name, double value, const Parameter& range) const {
