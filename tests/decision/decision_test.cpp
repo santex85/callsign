@@ -1083,6 +1083,18 @@ TEST_CASE("в тишине начатую перевязку доводит до
     s.state.wounds.push_back({BodyRegion::Arm, 0.05f, 0.05f});
     s.doing(ActionKind::BandageSelf, 20.0f);
     CHECK(keeps(s) == 2000);
+    SUBCASE("и сменить укрытие случайный порыв не заставит") {
+        s.trench_at(s.self.pose.position + Vec3{4.0f, 0.0f, 0.0f});
+        const auto against_moving = [&](float suppression) {
+            s.state.suppression = suppression;
+            const Decision d = s.decide();
+            const RejectedOption* other = rejected(d, ActionKind::MoveTo);
+            REQUIRE(other);
+            return weight(other->reason, Argument::State);
+        };
+        const auto edge = static_cast<float>(numbers().at("bandage_quiet").value);
+        CHECK(against_moving(edge + 0.01f) - against_moving(edge - 0.01f) > 0.4f);
+    }
     SUBCASE("вышел враг: стреляет") {
         s.knowledge = {};
         s.enemy(30.0f);
