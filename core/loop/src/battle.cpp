@@ -66,6 +66,8 @@ Battle::Battle(BattleSetup setup, Parts parts, const Catalog& catalog, LoopSetti
       workers_(settings.threads) {
     check_parts(parts_);
     check_flares(setup_.scripted_flares, flare_types_, *parts_.terrain);
+    require(std::isfinite(setup_.environment.haze_visibility_m) && setup_.environment.haze_visibility_m >= 0.0f,
+            "видимость в дымке должна быть числом не меньше нуля");
     require(body_shapes_.complete(), "в каталоге не для всех поз есть размеры тела");
     clock_.ticks_per_second = settings_.ticks_per_second;
 
@@ -165,7 +167,7 @@ Battle::Thought Battle::think(std::size_t index) const {
     if (body.condition == Condition::Active) {
         const std::vector<Percept> percepts = parts_.perception->observe(
             {clock_, random.stream(RandomUse::Perception, body.id), world(), body, mind.character, mind.state,
-             inbox.own_events, inbox.sounds});
+             inbox.own_events, inbox.sounds, &mind.knowledge});
         KnowledgeResult known = parts_.knowledge->update({clock_, random.stream(RandomUse::Knowledge, body.id), body.pose,
                                                           mind.character, mind.state, mind.knowledge, percepts});
         thought.knowledge = std::move(known.knowledge);
