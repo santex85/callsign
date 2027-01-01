@@ -219,7 +219,7 @@ private:
                          if (distance <= weapon.near_miss_m) {
                              result.events.push_back({p.shooter, NearMiss{body.id, p.weapon, closest, direction, distance}});
                          }
-                         // Щелчок пули слышен вдоль всего её пути. Один звук на всех, кому он слышен.
+                         // Щелчок пули слышен вдоль всего её пути. Новый звук только для того, кому не слышны уже созданные.
                          const Vec2 ear = ground(body.pose.position);
                          const auto heard = [&](Vec3 crack) { return std::hypot(crack.x - ear.x, crack.y - ear.y) <= weapon.crack_audible_m; };
                          if (heard(closest) && std::none_of(cracks.begin(), cracks.end(), heard)) cracks.push_back(closest);

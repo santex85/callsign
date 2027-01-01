@@ -82,6 +82,26 @@ TEST_CASE("окоп и перекрытие защищают от осколко
     CHECK(wounded_share(roofed, inside, Stance::Standing, {49.5f, 50, 0.9f}) == 0.0);  // на крышу
 }
 
+TEST_CASE("взрыв под низким потолком остаётся под ним и ранит того, кого видно понизу") {
+    MapDesc map = make_flat_map(100, 100);
+    map.obstacles.push_back({{48, 48, 0.1f}, {52, 52, 0.5f}, Material::Concrete});
+    Range field(map);
+    field.add({53.5f, 50, 0}, Stance::Prone);
+    for (int i = 0; i < 20; ++i) field.fire({std::nullopt, weapon("Ф-1"), {51.5f, 50, 0.05f}, {51.5f, 50, 0.05f}});
+    CHECK_FALSE(field.all<Hit>().empty());
+}
+
+TEST_CASE("взрыв прямо над головой ранит сверху") {
+    Range field;
+    field.add({50, 50, 0});
+    field.fire({std::nullopt, weapon("82-мм миномёт"), {50, 50, 10}, {50, 50, 0}});
+    REQUIRE_FALSE(field.all<Hit>().empty());
+    for (const auto& [tick, hit] : field.all<Hit>()) {
+        CHECK(hit.wound.region == BodyRegion::Head);
+        CHECK(hit.travel_direction.z < 0.0f);
+    }
+}
+
 TEST_CASE("граната рвётся по запалу рядом с целью и ранит без разбора") {
     for (const char* name : {"РГД-5", "Ф-1"}) {
         CAPTURE(name);
