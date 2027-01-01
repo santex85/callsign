@@ -1,0 +1,63 @@
+#!/bin/sh
+# Изменилось ли поведение бойцов: полные бои 8 на 12 на двух версиях и таблица «до и после».
+#   tests/fights/compare.sh ДО            сравнить с последним коммитом
+#   tests/fights/compare.sh ДО ПОСЛЕ      сравнить две версии: номер, ветка или метка
+# Посчитанное остаётся в build/fights, второй раз та же версия не считается. Прервали: запустить снова, досчитает.
+#   FIGHTS=60     боёв на версию
+#   THREADS=4     боёв сразу, по умолчанию сколько потоков у компьютера
+#   KEEP=ПАПКА    хранить итоги ещё и там, чтобы их взяли с другого компьютера
+set -eu
+[ $# -ge 1 ] && [ $# -le 2 ] || { sed -n '2,9s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+cd "$(dirname "$0")/../.."
+count="${FIGHTS:-60}"
+jobs="$(getconf _NPROCESSORS_ONLN)"
+store="$PWD/build/fights"
+mkdir -p "$store"
+[ -z "${KEEP:-}" ] || mkdir -p "$KEEP"
+if [ $# -eq 1 ] && [ -n "$(git status --porcelain)" ]; then
+    echo "Есть несохранённые правки, в сравнение они не войдут: считаю последний коммит." >&2
+fi
+
+# Итог зависит от ядра, чисел, сборки, самого боя и правил счёта. Поменялись только тесты: прежний итог годится.
+key_of() {
+    {
+        git rev-parse "$1:core" "$1:data" "$1:cmake" "$1:CMakeLists.txt"
+        cat tests/fights/fights.hpp tests/fights/fights.cpp viewer/live/setups.hpp viewer/live/setups.cpp | git hash-object --stdin
+        "${CXX:-c++}" --version | head -n 1
+        uname -sm
+    } | git hash-object --stdin | cut -c 1-16
+}
+
+# Имя файла с итогами версии $1. Чего не хватает, досчитывает.
+fights_of() {
+    key="$(key_of "$1")"
+    file="$store/$key.csv"
+    [ -f "$file" ] || [ -z "${KEEP:-}" ] || [ ! -f "$KEEP/$key.csv" ] || cp "$KEEP/$key.csv" "$file"
+    ready=0
+    # Строка без конца оборвана, её бой посчитает заново программа.
+    [ ! -f "$file" ] || [ -n "$(tail -c 1 "$file")" ] || ready="$(awk -F, -v count="$count" '$1 ~ /^[0-9]+$/ && $1 <= count' "$file" | wc -l)"
+    if [ "$ready" -lt "$count" ]; then
+        work="$store/$key"
+        rm -rf "$work/source"
+        mkdir -p "$work/source"
+        git archive "$1" | tar -x -C "$work/source"
+        cmake -S tests/fights/against -B "$work/build" -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCALLSIGN_VERSION_DIR="$work/source" >&2
+        cmake --build "$work/build" -j "$jobs" --target callsign_fights_against >&2
+        echo "Версия $(git rev-parse --short "$1"): боёв уже есть $((ready)) из $count" >&2
+        "$work/build/callsign_fights_against" play "$work/source/data" "$file" "$count" "${THREADS:-$jobs}"
+        rm -rf "$work"
+    else
+        echo "Версия $(git rev-parse --short "$1"): бои уже посчитаны" >&2
+    fi
+    [ -z "${KEEP:-}" ] || cp "$file" "$KEEP/$key.csv"
+    echo "$file"
+}
+
+before="$(git rev-parse --verify "$1^{commit}")"
+after="$(git rev-parse --verify "${2:-HEAD}^{commit}")"
+was="$(fights_of "$before")"
+now="$(fights_of "$after")"
+cmake -S . -B build >&2
+cmake --build build -j "$jobs" --target callsign_fights >&2
+echo "До: $(git rev-parse --short "$before"), после: $(git rev-parse --short "$after"). Бой 8 на 12, $("${CXX:-c++}" --version | head -n 1), $(uname -sm)."
+./build/tests/fights/callsign_fights compare "$was" "$now" "$count"
