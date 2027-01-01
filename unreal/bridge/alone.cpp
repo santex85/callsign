@@ -42,7 +42,8 @@ int main(int argc, char** argv) {
         callsign_info info{};
         bridge.info(battle, &info);
         bridge.close(battle);
-        std::cout << "бойцов " << info.fighters << ", потоков " << info.threads << ", занято процессорных ядер в среднем " << cpu / wall << "\n";
+        std::cout << "бойцов " << info.fighters << ", потоков " << info.threads << ", занято процессорных ядер в среднем " << cpu / wall << "\n"
+                  << "planned_s=" << wish.seconds << "\n";
         return good && out ? 0 : 1;
     } catch (const std::exception& error) {
         std::cerr << error.what() << "\n";

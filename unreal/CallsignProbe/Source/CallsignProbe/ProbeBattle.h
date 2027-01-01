@@ -40,7 +40,7 @@ private:
 		float GameMs = 0.0f, RenderMs = 0.0f, RhiMs = 0.0f, GpuMs = 0.0f;
 		double CpuSeconds = 0.0;
 		int32 Camera = 0, Draws = 0, Triangles = 0, ShadersLeft = 0;
-		bool bMeasured = false, bFocus = false;
+		bool bMeasured = false, bFocus = false, bShot = false;
 	};
 
 	void ReadOptions();

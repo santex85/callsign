@@ -176,6 +176,10 @@ void AProbeBattle::SetQuality()
 	SetVariable(TEXT("r.AntiAliasingMethod"), bFull ? 4 : 2);
 	SetVariable(TEXT("r.ScreenPercentage"), 100);
 	SetVariable(TEXT("r.VSync"), 0);
+	SetVariable(TEXT("rhi.SyncInterval"), 0);
+	// Сглаживание движка само держит кадры в своих пределах, даже когда t.MaxFPS равен нулю.
+	GEngine->bSmoothFrameRate = false;
+	GEngine->bUseFixedFrameRate = false;
 	GEngine->SetMaxFPS(FpsLimit);
 }
 
@@ -480,6 +484,7 @@ void AProbeBattle::Tick(float DeltaSeconds)
 		if (!bScreenshotTaken[CurrentCamera] && Passed - CurrentCamera * OneCamera > SettleSeconds / 2.0)
 		{
 			bScreenshotTaken[CurrentCamera] = true;
+			Frames.Last().bShot = true;
 			FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s-%s.png"), *OutPath, CameraNames[CurrentCamera]), false, false);
 		}
 	}
@@ -491,11 +496,11 @@ void AProbeBattle::Finish()
 {
 	bDone = true;
 	TArray<FString> Lines;
-	Lines.Add(TEXT("time_s,camera,measured,frame_ms,game_ms,render_ms,rhi_ms,gpu_ms,cpu_s,draws,triangles,shaders_left,focus"));
+	Lines.Add(TEXT("time_s,camera,measured,frame_ms,game_ms,render_ms,rhi_ms,gpu_ms,cpu_s,draws,triangles,shaders_left,focus,shot"));
 	for (const FFrameRow& F : Frames)
 	{
-		Lines.Add(FString::Printf(TEXT("%.5f,%s,%d,%.4f,%.4f,%.4f,%.4f,%.4f,%.5f,%d,%d,%d,%d"), F.Time, CameraNames[F.Camera], F.bMeasured ? 1 : 0, F.FrameMs,
-			F.GameMs, F.RenderMs, F.RhiMs, F.GpuMs, F.CpuSeconds, F.Draws, F.Triangles, F.ShadersLeft, F.bFocus ? 1 : 0));
+		Lines.Add(FString::Printf(TEXT("%.5f,%s,%d,%.4f,%.4f,%.4f,%.4f,%.4f,%.5f,%d,%d,%d,%d,%d"), F.Time, CameraNames[F.Camera], F.bMeasured ? 1 : 0, F.FrameMs,
+			F.GameMs, F.RenderMs, F.RhiMs, F.GpuMs, F.CpuSeconds, F.Draws, F.Triangles, F.ShadersLeft, F.bFocus ? 1 : 0, F.bShot ? 1 : 0));
 	}
 	const auto Encoding = FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM;
 	bool bSaved = FFileHelper::SaveStringArrayToFile(Lines, *(OutPath + TEXT("-frames.csv")), Encoding);
@@ -523,8 +528,10 @@ void AProbeBattle::Finish()
 	Lines.Add(FString::Printf(TEXT("resolution=%.0fx%.0f"), Size.X, Size.Y));
 	Lines.Add(FString::Printf(TEXT("side=%d\nbattle=%s\nquality=%s\nfps_limit=%.0f"), Side, *BattleKind, *Quality, GEngine->GetMaxFPS()));
 	Lines.Add(FString::Printf(TEXT("core_threads=%u\ncore_state=%d"), Info.threads, Bridge->finished(Battle)));
+	Lines.Add(FString::Printf(TEXT("planned_s=%.3f"), CameraCount * (SettleSeconds + MeasureSeconds)));
+	Lines.Add(FString::Printf(TEXT("smooth_frame_rate=%d\nfixed_frame_rate=%d"), GEngine->bSmoothFrameRate ? 1 : 0, GEngine->bUseFixedFrameRate ? 1 : 0));
 	for (const TCHAR* Name : {TEXT("r.DynamicGlobalIlluminationMethod"), TEXT("r.ReflectionMethod"), TEXT("r.Shadow.Virtual.Enable"), TEXT("r.AntiAliasingMethod"),
-			 TEXT("r.ScreenPercentage"), TEXT("r.VSync"), TEXT("sg.ShadowQuality"), TEXT("sg.GlobalIlluminationQuality")})
+			 TEXT("r.ScreenPercentage"), TEXT("r.VSync"), TEXT("rhi.SyncInterval"), TEXT("t.MaxFPS"), TEXT("sg.ShadowQuality"), TEXT("sg.GlobalIlluminationQuality")})
 	{
 		const IConsoleVariable* Variable = IConsoleManager::Get().FindConsoleVariable(Name);
 		Lines.Add(FString::Printf(TEXT("%s=%s"), Name, Variable ? *Variable->GetString() : TEXT("нет")));

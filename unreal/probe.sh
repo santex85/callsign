@@ -40,7 +40,9 @@ play() {
         sleep 1
       done > "$OUT/$name-gpu-percent.txt" ) &
     sampler=$!
-    trap 'kill "$sampler" 2>/dev/null || true' EXIT INT TERM
+    trap 'kill "$sampler" 2>/dev/null || true' EXIT
+    trap 'exit 130' INT  # Ctrl+C останавливает весь замер, а не один прогон
+    trap 'exit 143' TERM
     "$UE/Engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor" "$project" -game -windowed -ResX=1920 -ResY=1080 -ForceRes \
         -nosplash -nosound -unattended -abslog="$OUT/$name-log.txt" \
         -CallsignLib="$lib" -CallsignData="$root/data" -Out="$OUT/$name" \
@@ -67,9 +69,47 @@ describe() {
 }
 
 summary() {
-    python3 "$root/unreal/summary.py" "$OUT" > "$OUT/summary.md"
+    good=0
+    python3 "$root/unreal/summary.py" "$OUT" > "$OUT/summary.md" || good=1
     cat "$OUT/summary.md"
     echo "Результат: $OUT"
+    return "$good"
+}
+
+# Сначала список прогонов идёт в planned.txt, потом сами прогоны: сводка по списку видит, чего не хватает.
+mode=run
+failed=0
+plan() {
+    if [ "$mode" = run ]; then
+        "$@" || failed=1
+    elif [ "$1" = alone ]; then
+        echo "alone-$2-$3" >> "$OUT/planned.txt"
+    else
+        echo "$2" >> "$OUT/planned.txt"
+    fi
+}
+
+quick_runs() {
+    plan play 100-full-battle-max 100 battle full 0 5 3
+    plan alone 100 battle 25
+}
+
+measure_runs() {
+    for side in "$@"; do
+        plan alone "$side" battle 76
+        plan alone "$side" heavy 76
+        for quality in full light; do
+            plan play "$side-$quality-still-max" "$side" still "$quality" 0 20 5    # одна графика
+            plan play "$side-$quality-battle-max" "$side" battle "$quality" 0 20 5  # кадров сколько выйдет
+            plan play "$side-$quality-battle-60" "$side" battle "$quality" 60 20 5  # не больше 60 кадров
+        done
+        plan play "$side-full-heavy-60" "$side" heavy full 60 20 5                  # никто не выбывает, все стреляют
+    done
+}
+
+finish() {
+    summary || failed=1
+    [ "$failed" -eq 0 ] || { echo "Не всё удалось, смотри выше и в замечаниях сводки" >&2; exit 1; }
 }
 
 command="${1:-}"
@@ -81,10 +121,10 @@ build)
 quick)
     mkdir -p "$OUT"
     describe
+    mode=plan; quick_runs; mode=run
     play warmup-full 100 battle full 0 5 3
-    play 100-full-battle-max 100 battle full 0 5 3
-    alone 100 battle 25
-    summary ;;
+    quick_runs
+    finish ;;
 look)
     mkdir -p "$OUT"
     play look "${1:-100}" battle full 60 600 5 || true ;;
@@ -92,22 +132,12 @@ measure)
     mkdir -p "$OUT"
     [ $# -gt 0 ] || set -- 100 200 500
     describe
+    mode=plan; measure_runs "$@"; mode=run
     # Первый запуск собирает шейдеры, в счёт не идёт.
     play warmup-full 100 battle full 0 5 3
     play warmup-light 100 battle light 0 5 3
-    failed=0
-    for side in "$@"; do
-        alone "$side" battle 76 || failed=1
-        alone "$side" heavy 76 || failed=1
-        for quality in full light; do
-            play "$side-$quality-still-max" "$side" still "$quality" 0 20 5 || failed=1    # одна графика
-            play "$side-$quality-battle-max" "$side" battle "$quality" 0 20 5 || failed=1  # кадров сколько выйдет
-            play "$side-$quality-battle-60" "$side" battle "$quality" 60 20 5 || failed=1  # не больше 60 кадров
-        done
-        play "$side-full-heavy-60" "$side" heavy full 60 20 5 || failed=1                  # никто не выбывает, все стреляют
-    done
-    summary
-    [ "$failed" -eq 0 ] || { echo "Часть прогонов не удалась, смотри выше" >&2; exit 1; } ;;
+    measure_runs "$@"
+    finish ;;
 *)
     sed -n '2,7p' "$0"
     exit 2 ;;
