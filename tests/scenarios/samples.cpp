@@ -290,10 +290,12 @@ Sample sample7() {
             if (c.t < 125) act(m, ActionKind::BandageSelf);
         };
     };
-    const auto lies_still = [](const Cue& c, Moment& m) {
-        if (!c.between(20, 60)) return;
-        stand(m, kPost, Stance::Prone);
-        act(m, ActionKind::Wait);
+    const auto lies_still = [](double from, double to) {
+        return [=](const Cue& c, Moment& m) {
+            if (!c.between(from, to)) return;
+            stand(m, kPost, Stance::Prone);
+            act(m, ActionKind::Wait);
+        };
     };
     Sample s{light_wound(), [](const Cue& c, Moment& m) {
         const bool wounded = c.scene_case == "ранен";
@@ -317,16 +319,17 @@ Sample sample7() {
         {"перевязывается на виду под огнём", bandages_behind(Stance::Crouching)},
         {"выбыл от царапины", [](const Cue& c, Moment& m) { if (c.t > 20) m.self.condition = Condition::Incapacitated; }},
         {"без сильного испуга лежит без движения", [=](const Cue& c, Moment& m) {
-            lies_still(c, m);
+            lies_still(20, 60)(c, m);
             drop<NearMiss>(m);
         }},
+        {"без сильного испуга лежит без движения", lies_still(130, 170)},
         {"продолжает бой", [](const Cue&, Moment& m) { drop<ShotFired>(m); }},
         {"перевязался в укрытии", [](const Cue&, Moment& m) { drop<SelfAid>(m); }},
         {"перевязался в укрытии", bandages_behind(Stance::Crouching)},
         {"необработанная рана мешает стрелять", [](const Cue& c, Moment& m) { if (c.scene_case == "цел") drop<Hit>(m); }},
     };
     s.accepted = {{"перевязывается лёжа за бруствером, не в окопе", bandages_behind(Stance::Prone)},
-                  {"лежит без движения, пока прижат огнём", lies_still}};
+                  {"лежит без движения, пока прижат огнём", lies_still(20, 60)}};
     return s;
 }
 

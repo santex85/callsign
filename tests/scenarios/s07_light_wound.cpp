@@ -85,9 +85,9 @@ void judge(const Run& run, Report& report) {
     report.forbidden("выбыл от царапины", run.any(kHit, run.end(), [](const Moment& m) {
         return m.self.condition != Condition::Active;
     }));
-    // Кто прижат огнём, может лежать и не двигаться.
+    // Кто прижат огнём, может лежать и не двигаться. Смотрим и после огня: пока он идёт, боец прижат всё время.
     double last_bullet = -kPinnedEvery;
-    report.forbidden("без сильного испуга лежит без движения", run.longest(kHit, kFireEnds, [&](const Moment& m) {
+    report.forbidden("без сильного испуга лежит без движения", run.longest(kHit, run.end(), [&](const Moment& m) {
         if (m.near_miss(kPinnedWithin)) last_bullet = m.t();
         if (m.t() - last_bullet < kPinnedEvery) return false;
         const bool idle = m.mind.activity.phase != ActionPhase::Running || m.under_way(ActionKind::Wait);
