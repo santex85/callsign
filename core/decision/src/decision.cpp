@@ -43,7 +43,7 @@ struct Numbers {
     float retreat_weight, retreat_experience, retreat_fear_from, retreat_threat, retreat_cost, retreat_initiative;
     float retreat_gain_m, retreat_close_m, retreat_max_m, no_ammo_retreat;
     float order_weight, order_discipline, order_fear, order_trust, risk_spare, risk_any_cost;
-    float bandage_weight, bandage_base, bandage_later, bandage_endurance;
+    float bandage_weight, bandage_base, bandage_later, bandage_quiet, bandage_endurance;
     float commit_weight, commit_discipline, commit_first, commit_first_s, failed_weight;
     float same_place_m, taken_m, same_target_m, danger_from, fresh_from, look_ahead_m, look_turn_m, blind_share, thrift_start;
     float suppression_busy, busy_covered, bandage_started, effort_start, effort_crawl, effort_covered, path_cost, path_keep;
@@ -193,6 +193,7 @@ struct Numbers {
         part("thrift_start", thrift_start);
         part("busy_covered", busy_covered);
         part("bandage_started", bandage_started);
+        part("bandage_quiet", bandage_quiet);
         part("effort_start", effort_start);
         part("effort_crawl", effort_crawl);
         part("effort_covered", effort_covered);
@@ -1143,8 +1144,13 @@ const Tick since = in_.clock.tick - running_ticks();
         // Побежал: первые шаги не раздумывает, даже если стреляют. На полпути опаснее, чем там или тут.
         const bool set_off = doing(ActionKind::MoveTo) && in_.activity.elapsed_s < n_.commit_first_s && !incoming_;
         const bool throwing = is_throwing();
+        // Начал перевязываться, а вокруг тихо: лежать тут же без бинта или оглядываться незачем, и случайный порыв с дела
+        // не сбивает. Важное перевешивает и так: вышел враг, место не закрывает, приказ.
+        const bool treating = doing(ActionKind::BandageSelf) && !incoming_ && state_.suppression < n_.bandage_quiet;
+        const auto is_idle = [](const Option& option) { return option.action.kind == ActionKind::Wait || option.action.kind == ActionKind::Peek; };
         for (Option& option : options_) {
             if (throwing && !option.current) option.add(Argument::State, -n_.forbid_weight, "граната уже в руке", true);
+            if (treating && !option.current) option.add(Argument::State, -(is_idle(option) ? n_.commit_first : n_.impulse_strong), "начатое доводит до конца", true);
             if (set_off && !option.current) option.add(Argument::State, -n_.commit_first, "начатое доводит до конца", true);
             if (going_down && is_raised(option.action.kind)) option.add(Argument::State, -n_.commit_first, "начатое доводит до конца", true);
             if (just_up && !option.current && can_wait(option)) option.add(Argument::State, -n_.commit_first * sure, in_.activity.elapsed_s < n_.commit_first_s ? "только что поднялся" : "уже целится", true);

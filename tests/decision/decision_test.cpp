@@ -1072,6 +1072,29 @@ TEST_CASE("лёжа гранату не бросают: опасность бр�
     CHECK(danger_of_throwing(s) == doctest::Approx(lying));
 }
 
+TEST_CASE("в тишине начатую перевязку доводит до конца, случайный порыв не сбивает") {
+    const auto keeps = [](Situation each) {
+        int dropped = 0;
+        for (each.seed = 1; each.seed <= 2000; ++each.seed) dropped += each.decide().keep_current ? 0 : 1;
+        return 2000 - dropped;
+    };
+    Situation s;
+    s.in_trench().enemy(60.0f, false, 0.5f);
+    s.state.wounds.push_back({BodyRegion::Arm, 0.05f, 0.05f});
+    s.doing(ActionKind::BandageSelf, 20.0f);
+    CHECK(keeps(s) == 2000);
+    SUBCASE("вышел враг: стреляет") {
+        s.knowledge = {};
+        s.enemy(30.0f);
+        CHECK(share(s, ActionKind::Shoot) > 0.9);
+    }
+    SUBCASE("прижали огнём: может и бросить") {
+        s.state.suppression = 1.0f;
+        s.knowledge.threats.front().confidence = s.knowledge.contacts.front().confidence = 1.0f;
+        CHECK(keeps(s) < 1990);
+    }
+}
+
 TEST_CASE("начатую перевязку не бросает, чтобы лежать тут же без дела") {
     Situation s;
     s.in_trench().enemy(60.0f, false, 0.5f);
