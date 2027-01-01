@@ -19,6 +19,9 @@ struct SceneCase {
 // Прогонов на каждого бойца в каждых условиях. При 10 хороший боец мог не пройти по невезению.
 inline constexpr int kRepeats = 80;
 
+// «Хоть кто-то так поступает»: один случай на сотни прогонов ещё ничего не показывает.
+inline constexpr double kSomeone = 0.05;
+
 struct Scenario {
     int number = 0;
     std::string title;

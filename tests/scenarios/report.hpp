@@ -47,7 +47,9 @@ public:
     void measure(const std::string& name, double value);
     double mean(const std::string& name, const std::string& scene_case = "", const std::string& fighter = "") const;
     double total(const std::string& name, const std::string& scene_case = "", const std::string& fighter = "") const;
-    double spread(const std::string& name, const std::string& scene_case = "") const;  // наибольшее минус наименьшее
+    // Наибольшее минус наименьшее без десятой части самых малых и десятой части самых больших.
+    // Иначе чем больше прогонов, тем вернее один запоздавший даёт разброс за всех.
+    double spread(const std::string& name, const std::string& scene_case = "") const;
 
     bool passed() const;
     const std::vector<Rule>& rules() const { return rules_; }
