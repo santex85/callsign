@@ -99,6 +99,7 @@ private:
     // а способ не искать заново то же самое.
     struct CoverMemory {
         std::vector<CoverSpot> spots;
+        std::vector<Threat> threats;  // от чего искал: на них указывают номера saves_from
         Vec3 from;                // откуда искал
         Tick searched_at = -1;    // -1: списка нет
         Tick urgent_since = -1;   // ждёт срочного поиска с этого шага, -1: не ждёт
@@ -131,7 +132,7 @@ private:
     CoverNeed cover_need(const CoverMemory& memory, const Thought& thought, Vec3 position) const;
     void share_cover_searches();
     void decide(std::size_t index);
-    std::vector<CoverSpot> remembered_covers(const CoverMemory& memory, Vec3 position) const;
+    std::vector<CoverSpot> remembered_covers(const CoverMemory& memory, Vec3 position, std::span<const Threat> threats) const;
     void accept_thoughts();
     ActionInput action_input(std::size_t index) const;
     void share_path_searches();

@@ -36,11 +36,14 @@ struct Choice {
 // Чем управляет проверка и что она записала.
 struct Script {
     std::function<float(int, Tick)> danger = [](int, Tick) { return 0.5f; };  // меньше нуля: угроз нет
+    std::function<std::vector<Threat>(Tick)> threats;  // если задано, вместо одной угрозы с севера
     std::function<bool(int, Tick)> alarm = [](int, Tick) { return false; };   // память сообщила о резкой опасности
     std::function<bool(int, Tick)> shot_at = [](int, Tick) { return false; }; // пуля прошла рядом, боец узнает через шаг
     std::function<Vec3(Vec3, Tick)> walk = [](Vec3 p, Tick) { return p; };
 
     std::mutex lock;
+    std::vector<std::uint32_t> saves_from;  // что ответит поиск про дальнее место
+
     Tick now = 0;
     std::vector<Search> searches;
     std::vector<Choice> choices;
@@ -76,6 +79,7 @@ struct ScriptedKnowledge final : KnowledgePart {
             threat.danger = danger;
             result.knowledge.threats.push_back(threat);
         }
+        if (script->threats) result.knowledge.threats = script->threats(in.clock.tick);
         result.sharp_danger = script->alarm(id, in.clock.tick);
         return result;
     }
@@ -94,6 +98,7 @@ struct RecordingNavigation final : callsign::Navigation {
         here.is_current = true;
         there.position = query.from + Vec3{0, 5, 0};
         there.path_length_m = 7.0f;
+        there.saves_from = script->saves_from;
         return {here, there};
     }
 };
@@ -225,6 +230,34 @@ TEST_CASE("сдвинувшийся боец ищет заново, а чуть 
         CHECK(last->covers[0].path_length_m == doctest::Approx(0.343f).epsilon(0.01));
         CHECK(last->covers[1].path_length_m == doctest::Approx(7.0f - 0.343f).epsilon(0.01));
     }
+}
+
+TEST_CASE("в прежнем списке номера угроз нынешние, а от новой и от сместившейся угрозы место спасать не обещает") {
+    const auto threat = [](std::uint32_t type, float angle, float error) {
+        Threat t;
+        t.type = {type};
+        t.direction = {std::sin(angle), std::cos(angle), 0};
+        t.direction_error_rad = error;
+        return t;
+    };
+    const Threat north = threat(0, 0.0f, 0.1f), east = threat(0, 1.5f, 0.1f), mine = threat(1, 0.0f, 0.0f);
+    Script script;
+    script.saves_from = {0, 2};  // от north и mine, но не от east
+    std::vector<Threat> later;
+    script.threats = [&](Tick tick) { return tick == 1 ? std::vector{north, east, mine} : later; };
+    std::vector<std::uint32_t> expected;
+    SUBCASE("переставились") { later = {mine, east, north}, expected = {0, 2}; }
+    SUBCASE("одна ушла") { later = {east, north}, expected = {1}; }
+    SUBCASE("появилась новая") { later = {threat(0, 3.0f, 0.1f), north}, expected = {1}; }
+    SUBCASE("сместилась в пределах ошибки") { later = {threat(0, 0.08f, 0.02f)}, expected = {0}; }
+    SUBCASE("сместилась дальше ошибки") { later = {threat(0, 0.15f, 0.5f)}, expected = {}; }
+    SUBCASE("оттуда же, но другого вида") { later = {threat(2, 0.0f, 0.1f)}, expected = {}; }
+    play(script, 1, 7);
+    CHECK(script.searched(0) == std::vector<Tick>{1});
+    REQUIRE(script.choices.back().tick == 7);
+    REQUIRE(script.choices.back().covers.size() == 2);
+    CHECK(script.choices.back().covers[1].saves_from == expected);
+    CHECK(script.choices.front().covers[1].saves_from == script.saves_from);
 }
 
 TEST_CASE("залп по всем: в шаге поисков не больше заданного, все решают сразу, и каждый дожидается поиска") {

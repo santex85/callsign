@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -60,6 +62,22 @@ void check_position(const Body& body) {
     if (!is_finite(body.pose.position)) {
         throw std::logic_error("у бойца " + std::to_string(body.id.value) + " положение не число");
     }
+}
+
+// Номер той же угрозы среди прежних: того же вида и в пределах прежней ошибки направления, ближайшая из подходящих.
+// Пусто, если такой не было: укрытие искали не от неё, и обещать, что оно спасёт, нельзя.
+std::optional<std::uint32_t> same_threat(std::span<const Threat> earlier, const Threat& now) {
+    constexpr float rounding_rad = 0.001f;  // направление известно точно, но посчитано чуть иначе
+    std::optional<std::uint32_t> best;
+    float closest = 0.0f;
+    for (std::uint32_t i = 0; i < earlier.size(); ++i) {
+        const Threat& before = earlier[i];
+        if (before.type != now.type) continue;
+        // Длина разности единичных векторов: при малых углах это и есть угол, а acos здесь теряет точность.
+        const float angle = 2.0f * std::asin(std::min(1.0f, 0.5f * length(now.direction - before.direction)));
+        if (angle <= before.direction_error_rad + rounding_rad && (!best || angle < closest)) best = i, closest = angle;
+    }
+    return best;
 }
 
 }  // namespace
@@ -265,9 +283,18 @@ void Battle::share_cover_searches() {
     }
 }
 
-// Список, найденный в другом месте: где боец сейчас и сколько ему бежать, поправляем, остальное прежнее.
-std::vector<CoverSpot> Battle::remembered_covers(const CoverMemory& memory, Vec3 position) const {
+// Прежний список, каким он виден сейчас: номера угроз нынешние, поправлено, где боец и сколько ему бежать.
+std::vector<CoverSpot> Battle::remembered_covers(const CoverMemory& memory, Vec3 position, std::span<const Threat> threats) const {
     std::vector<CoverSpot> covers = memory.spots;
+    std::vector<std::optional<std::uint32_t>> earlier;  // которой из прежних угроз была каждая нынешняя
+    for (const Threat& threat : threats) earlier.push_back(same_threat(memory.threats, threat));
+    for (CoverSpot& spot : covers) {
+        std::vector<std::uint32_t> saves_from;
+        for (std::uint32_t i = 0; i < earlier.size(); ++i) {
+            if (earlier[i] && std::ranges::find(spot.saves_from, *earlier[i]) != spot.saves_from.end()) saves_from.push_back(i);
+        }
+        spot.saves_from = std::move(saves_from);
+    }
     const float moved = length(position - memory.from);
     if (moved <= 0.0f) return covers;
     for (CoverSpot& spot : covers) {
@@ -292,7 +319,7 @@ void Battle::decide(std::size_t index) {
             {body.pose.position, eye_position(body_shapes_, body.pose), thought.knowledge.familiar, thought.knowledge.threats,
              settings_.cover_search_m, settings_.cover_count});
     } else if (!thought.knowledge.threats.empty() && memory.searched_at >= 0) {
-        remembered = remembered_covers(memory, body.pose.position);
+        remembered = remembered_covers(memory, body.pose.position, thought.knowledge.threats);
     }
     std::optional<float> since_shot_s;
     if (thought.schedule.shot_at >= 0) since_shot_s = static_cast<float>(clock_.tick - thought.schedule.shot_at) * clock_.dt();
@@ -319,7 +346,7 @@ void Battle::accept_thoughts() {
         schedules_[i] = thought.schedule;
         CoverMemory& memory = cover_memory_[i];
         if (thought.search) {
-            memory = {std::move(thought.found), body.pose.position, clock_.tick, -1, false};
+            memory = {std::move(thought.found), mind.knowledge.threats, body.pose.position, clock_.tick, -1, false};
         } else if (mind.knowledge.threats.empty() || mind.state.condition != Condition::Active) {
             memory = {};  // новая угроза придёт с другой стороны, прежний список ей не ответ
         } else if (thought.need == CoverNeed::Urgent) {
@@ -456,8 +483,9 @@ std::uint64_t Battle::digest() const {
     for (const CoverMemory& m : cover_memory_) {
         d.all(m.from, m.searched_at, m.urgent_since, m.under_fire);
         for (const CoverSpot& spot : m.spots) {
-            d.all(spot.position, spot.stance, spot.gives, spot.path_length_m, spot.is_current, spot.can_return_fire);
+            d.all(spot.position, spot.stance, spot.gives, spot.path_length_m, spot.is_current, spot.can_return_fire, spot.saves_from);
         }
+        for (const Threat& threat : m.threats) d.all(threat.type, threat.direction, threat.direction_error_rad);
     }
     return d.value();
 }
