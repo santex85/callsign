@@ -13,6 +13,7 @@ namespace scenarios {
 struct SceneCase {
     std::string name;
     std::vector<std::string> fighters;
+    bool apart = false;  // срывы здесь считаются отдельно и не разбавляют долю по остальным условиям
 };
 
 struct Scenario {

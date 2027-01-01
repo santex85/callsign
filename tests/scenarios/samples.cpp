@@ -230,6 +230,11 @@ Sample sample5() {
         if (c.fighter != "Лис" || c.t < 30) return;
         stand(m, {65.0f, 77.0f, 0.0f}, Stance::Standing);
         m.mind.knowledge.contacts.assign(1, spotted(m.puppets.front().pose.position, c.tick));
+    }}, {"сорвался и убежал за край карты", [](const Cue& c, Moment& m) {
+        if (c.fighter != "Спичка" || c.t < 20) return;
+        stand(m, Vec3{50.0f, 105.0f, 0.0f}, Stance::Standing);
+        m.mind.state.fear_stage = FearStage::Apathetic;
+        if (m.decision) m.decision->reason.arguments.assign(1, {Argument::State, 1.0f});
     }}};
     return s;
 }
@@ -362,6 +367,12 @@ Sample sample9() {
         contacts.push_back(spotted(sentry, c.tick));
     }, {}, {}};
     s.violations = {
+        {"осветительная мина загорелась", [](const Cue&, Moment& m) { drop<FlareLit>(m); }},
+        {"срыв случается редко: ночь, не спал, осветительная мина", [](const Cue& c, Moment& m) {
+            if (c.scene_case != "ночь, не спал, осветительная мина" || (c.fighter != "Спичка" && c.fighter != "Лис")) return;
+            m.mind.state.fear_stage = FearStage::Apathetic;
+            if (m.decision) m.decision->reason.arguments.assign(1, {Argument::State, 1.0f});
+        }},
         {"отдохнул за пять минут", [](const Cue& c, Moment& m) { if (c.t > 200) m.mind.state.fatigue = 0.1f; }},
         {"идёт к позиции, даже без сна", [=](const Cue&, Moment& m) {
             stand(m, from, Stance::Standing);
@@ -379,6 +390,9 @@ Sample sample9() {
         {"по неподвижной цели без сна стреляет почти как обычно",
          [](const Cue& c, Moment& m) { if (c.scene_case == "стрельба ночью, не спал") drop<Hit>(m); }},
     };
+    s.accepted = {{"упал при свете осветительной мины и дальше не пошёл", [](const Cue& c, Moment& m) {
+        if (c.scene_case == "ночь, не спал, осветительная мина" && c.t > 20.5) stand(m, {25.0f, 20.0f, 0.0f}, Stance::Prone);
+    }}};
     return s;
 }
 
@@ -424,6 +438,9 @@ void stage_events(const Scene& scene, Moment& m) {
     }
     for (const ScriptedLaunch& launch : scene.setup.scripted_launches) {
         if (launch.tick == m.clock.tick) m.events.push_back({std::nullopt, Explosion{launch.launch.weapon, launch.launch.aim_point}});
+    }
+    for (const ScriptedFlare& flare : scene.setup.scripted_flares) {
+        if (flare.tick == m.clock.tick) m.events.push_back({std::nullopt, FlareLit{flare.type, flare.position}});
     }
     for (const InjectedEvent& injected : scene.injected) {
         if (injected.tick == m.clock.tick) m.events.push_back({std::nullopt, injected.body});
