@@ -169,6 +169,34 @@ TEST_CASE("без событий память между пересмотрам�
     CHECK(changes > 0);
 }
 
+TEST_CASE("боец идёт: направление на угрозу меняется, но не каждый шаг и не сильно отстаёт") {
+    Head head;
+    head.feel({enemy(7, {0, 40, 0})});
+    int changes = 0;
+    for (int i = 0; i < 10 * tps; ++i) {
+        const auto before = head.known.threats.at(0).direction;
+        head.pose.position.x += 0.1f;
+        head.feel({});
+        changes += head.known.threats.at(0).direction == before ? 0 : 1;
+        CHECK(degrees_between(head.known.threats[0].direction, Vec3{0, 40, 0} - head.pose.position) < 2.1f);
+    }
+    CHECK(changes > 5);
+    CHECK(changes < 50);
+}
+
+TEST_CASE("полный список угроз: вернувшаяся в него не новость") {
+    Head head;
+    std::vector<Percept> line;
+    for (std::uint32_t i = 0; i < 12; ++i) line.push_back(enemy(i, {static_cast<float>(i) * 10.0f - 55.0f, 60, 0}));
+    head.feel(line);
+    CHECK(head.sharp);
+    for (int i = 0; i < 20; ++i) {
+        head.pose.position.x = i % 2 == 0 ? 30.0f : -30.0f;  // ближние всё время меняются
+        head.feel({});
+        CHECK_FALSE(head.sharp);
+    }
+}
+
 TEST_CASE("снова увидел: уверен опять, номер в памяти прежний, место новое") {
     Head head;
     head.feel({enemy(7, {0, 40, 0})});

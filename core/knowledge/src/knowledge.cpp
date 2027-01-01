@@ -510,9 +510,10 @@ private:
             threat.danger = extra > 0.0f ? calm + extra * (review_time() && !person.noticed ? fading(kind) : 1.0f) : calm;
             threat.saved_by = kind.saved_by;
             threat.can_respond = kind.can_respond;
-            // Сделал шаг, а в остальном всё по-старому: картина в голове от этого не меняется.
+            // Сделал шаг, а в остальном всё по-старому: картина в голове от этого не меняется. При пересмотре считаем заново,
+            // иначе медленный спад опасности застрял бы на месте.
             const Threat* old = person.before[k];
-            if (old && !person.noticed && old->confidence == threat.confidence && angle_between(old->direction, threat.direction) < n_.same_direction &&
+            if (old && !review_time() && !person.noticed && old->confidence == threat.confidence && angle_between(old->direction, threat.direction) < n_.same_direction &&
                 std::abs(old->direction_error_rad - threat.direction_error_rad) < n_.same_direction && std::abs(old->danger - threat.danger) < same_danger) {
                 return *old;
             }
