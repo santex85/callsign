@@ -418,8 +418,12 @@ void AProbeBattle::MoveCamera()
 	FRotator Look;  // -90 по Yaw: в сторону чужих, на север
 	if (CurrentCamera == 0)
 	{
-		const double Half = FMath::Tan(FMath::DegreesToRadians(CameraFov / 2.0));
-		const double Height = FMath::Max(Width, Depth * 16.0 / 9.0) * 1.05 / (2.0 * Half);
+		// Угол камеры движок понимает как ширину при 16:9 и при другом экране сохраняет высоту картинки.
+		const double HalfUp = FMath::Tan(FMath::DegreesToRadians(CameraFov / 2.0)) * 9.0 / 16.0;
+		FVector2D Screen(16.0, 9.0);
+		if (GEngine->GameViewport) GEngine->GameViewport->GetViewportSize(Screen);
+		const double Aspect = Screen.X > 0.0 && Screen.Y > 0.0 ? Screen.X / Screen.Y : 16.0 / 9.0;
+		const double Height = FMath::Max(Depth, Width / Aspect) * 1.05 / (2.0 * HalfUp);
 		Place = Middle + FVector(0.0, 0.0, Height);
 		Look = FRotator(-90.0, -90.0, 0.0);
 	}

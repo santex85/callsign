@@ -4,12 +4,14 @@
 #   unreal/probe.sh quick                   короткий прогон 100 на 100: проверить, что всё работает
 #   unreal/probe.sh measure [100 200 500]   весь замер
 #   unreal/probe.sh look [100]              просто посмотреть бой, окно закрыть самому
-# UE=папка Unreal, OUT=новая папка для результата, THREADS=потоков ядра (0: сколько есть).
+# UE=папка Unreal, OUT=новая папка для результата, RES=размер экрана, THREADS=потоков ядра (0: сколько есть).
 set -eu
 root="$(cd "$(dirname "$0")/.." && pwd)"
 UE="${UE:-/Users/Shared/Epic Games/UE_5.9}"
 THREADS="${THREADS:-0}"
-WINDOW=-fullscreen  # в окне на Mac кадры привязаны к экрану, настоящей скорости не видно
+# Буква f: настоящий полный экран. В окне, и с ключом -fullscreen тоже, Mac держит кадры в такт экрану.
+# Размер взят из тех, что есть у экрана, 1920x1080 у MacBook Pro нет.
+RES="${RES:-1920x1200f}"
 project="$root/unreal/CallsignProbe/CallsignProbe.uproject"
 build="$root/build-unreal"
 # Каждый запуск пишет в свою папку, прежние результаты не трогает.
@@ -44,7 +46,7 @@ play() {
     trap 'kill "$sampler" 2>/dev/null || true' EXIT
     trap 'exit 130' INT  # Ctrl+C останавливает весь замер, а не один прогон
     trap 'exit 143' TERM
-    "$UE/Engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor" "$project" -game "$WINDOW" -ResX=1920 -ResY=1080 -ForceRes \
+    "$UE/Engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor" "$project" -game -Res="$RES" -ForceRes \
         -nosplash -nosound -unattended -abslog="$OUT/$name-log.txt" \
         -CallsignLib="$lib" -CallsignData="$root/data" -Out="$OUT/$name" \
         -Side="$2" -Battle="$3" -Quality="$4" -Fps="$5" -Threads="$THREADS" -Measure="$6" -Settle="$7" -Scene="${8:-map}" \
@@ -135,7 +137,7 @@ quick)
     finish ;;
 look)
     mkdir -p "$OUT"
-    WINDOW=-windowed
+    RES=1920x1080w  # w: обычное окно
     play look "${1:-100}" battle full 60 600 5 || true ;;
 measure)
     mkdir -p "$OUT"
