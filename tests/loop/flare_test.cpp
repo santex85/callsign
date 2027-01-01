@@ -123,4 +123,21 @@ TEST_CASE("неверная мина в сценарии отвергается 
     CHECK_THROWS_AS(make({0, {0}, {0, 0, 300}}), std::invalid_argument);
     CHECK_THROWS_AS(make({1, {1}, {0, 0, 300}}), std::invalid_argument);
     CHECK_THROWS_AS(make({1, {0}, {0, 0, std::numeric_limits<float>::infinity()}}), std::invalid_argument);
+    // Опустится на 8 м. Земля в проверках на нулевой высоте.
+    CHECK_THROWS_AS(make({1, {0}, {5, 5, 7.9f}}), std::invalid_argument);
+    CHECK_THROWS_AS(make({1, {0}, {-500, 5, 7.9f}}), std::invalid_argument);  // за краем карты
+    CHECK_NOTHROW(make({1, {0}, {5, 5, 8}}));
+}
+
+TEST_CASE("мина без нужного числа отвергается до боя, даже если в сценарии её нет") {
+    for (const char* missing : {"burn_time_s", "descent_mps", "intensity_cd"}) {
+        CAPTURE(missing);
+        Catalog catalog = catalog_with_flare();
+        ParameterTable numbers;
+        for (const auto& [name, number] : catalog.flares[0].numbers.all()) {
+            if (name != missing) numbers.set(name, number);
+        }
+        catalog.flares[0].numbers = numbers;
+        CHECK_THROWS_AS(Battle(setup_with({}), lively::make_parts(), catalog, {}), std::invalid_argument);
+    }
 }
