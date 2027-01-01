@@ -29,6 +29,7 @@ void check_settings(const LoopSettings& s) {
             "предельный возраст списка укрытий не может быть меньше обычного");
     require(s.cover_moved_m >= 0.0f && s.cover_same_place_m >= 0.0f, "расстояния для укрытий не могут быть меньше нуля");
     require(s.cover_moved_m <= s.cover_same_place_m, "cover_moved_m не может быть больше cover_same_place_m");
+    require(s.cover_near_m >= 0.0f && s.cover_exact_rad >= 0.0f, "cover_near_m и cover_exact_rad не могут быть меньше нуля");
     require(s.cover_searches_per_tick > 0 && s.cover_wait_ticks > 0, "поисков укрытий за шаг и шагов ожидания должно быть больше нуля");
     require(s.path_searches_per_tick > 0, "path_searches_per_tick должно быть больше нуля");
 }
@@ -289,8 +290,11 @@ void Battle::share_cover_searches() {
         room = std::max(room, (before + left) / (left + 1));
     }
     deciding_ = take_turns(std::move(turns), room);
+    // Второй, ближний поиск идёт в тот же предел шага: в залпе без него обойдутся до следующего списка.
+    std::size_t spare = settings_.cover_searches_per_tick - std::min<std::size_t>(settings_.cover_searches_per_tick, deciding_.size());
     for (const std::size_t i : deciding_) {
         thoughts_[i].search = true;
+        if (spare > 0) --spare, thoughts_[i].search_near = true;
         const Tick since = cover_memory_[i].urgent_since;
         if (since >= 0) stats_.longest_cover_wait = std::max(stats_.longest_cover_wait, clock_.tick - since);
     }
@@ -335,6 +339,33 @@ std::vector<CoverSpot> Battle::remembered_covers(const CoverMemory& memory, Vec3
     return covers;
 }
 
+// Места, закрытые от всех угроз. Если они далеко, то и ближнее, закрытое только от угроз с точной стороны:
+// из-за одного неясного звука сбоку окоп в двух шагах не перестаёт быть укрытием.
+std::vector<CoverSpot> Battle::find_covers(const Pose& pose, const Knowledge& knowledge, bool near) const {
+    CoverQuery query{pose.position, eye_position(body_shapes_, pose), knowledge.familiar, knowledge.threats,
+                     settings_.cover_search_m, settings_.cover_count};
+    std::vector<CoverSpot> found = parts_.navigation->find_cover(query);
+    if (!near) return found;
+    std::vector<Threat> exact;
+    std::vector<std::uint32_t> number;  // которой угрозой из knowledge была каждая из exact
+    for (std::uint32_t i = 0; i < knowledge.threats.size(); ++i) {
+        if (knowledge.threats[i].direction_error_rad > settings_.cover_exact_rad) continue;
+        exact.push_back(knowledge.threats[i]);
+        number.push_back(i);
+    }
+    if (exact.empty() || exact.size() == knowledge.threats.size()) return found;
+
+    query.threats = exact;
+    query.max_distance_m = settings_.cover_near_m;
+    for (const CoverSpot& spot : found) query.max_distance_m = std::min(query.max_distance_m, spot.path_length_m);
+    if (query.max_distance_m <= 0.0f) return found;
+    for (CoverSpot& spot : parts_.navigation->find_cover(query)) {
+        for (std::uint32_t& threat : spot.saves_from) threat = number[threat];
+        found.push_back(std::move(spot));
+    }
+    return found;
+}
+
 void Battle::decide(std::size_t index) {
     const Body& body = bodies_[index];
     const Mind& mind = minds_[index];
@@ -344,9 +375,7 @@ void Battle::decide(std::size_t index) {
 
     std::vector<CoverSpot> remembered;
     if (thought.search) {
-        thought.found = parts_.navigation->find_cover(
-            {body.pose.position, eye_position(body_shapes_, body.pose), thought.knowledge.familiar, thought.knowledge.threats,
-             settings_.cover_search_m, settings_.cover_count});
+        thought.found = find_covers(body.pose, thought.knowledge, thought.search_near);
     } else if (!thought.knowledge.threats.empty() && memory.searched_at >= 0) {
         remembered = remembered_covers(memory, body.pose.position, thought.knowledge.threats);
     }

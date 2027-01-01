@@ -757,6 +757,23 @@ TEST_CASE("по неопознанному стреляет, только есл
     CHECK(share(s, ActionKind::Shoot) > 0.8);
 }
 
+TEST_CASE("чья была пуля, боец мог ошибиться: давняя пуля уже не повод стрелять по неопознанному") {
+    Situation s;
+    SUBCASE("наша сторона") {}
+    SUBCASE("противник") { s.self.side = Side::Theirs; }
+    s.in_trench().enemy(50.0f, false);
+    Contact& who = s.knowledge.contacts.front();
+    who.side.reset();
+    s.doing(ActionKind::Peek, 3.0f, who.last_position, Stance::Standing, ActionPhase::Done);
+    who.fired_at_me = s.tick - 20 * 2;
+    CHECK(share(s, ActionKind::Shoot) > 0.5);
+    who.still_since = s.tick - 20;  // стрелял и упал: добивать, не зная, чей он, не станет
+    CHECK(share(s, ActionKind::Shoot) < 0.1);
+    who.still_since.reset();
+    who.fired_at_me = s.tick - 20 * 20;
+    CHECK(share(s, ActionKind::Shoot) < 0.1);
+}
+
 TEST_CASE("неопознанный похож на того, кто рядом с ним; дисциплинированный и опытный осторожнее") {
     Situation s;
     s.in_trench().enemy(50.0f, false);
@@ -1070,6 +1087,88 @@ TEST_CASE("лёжа гранату не бросают: опасность бр�
     // Поднялся на колено, и опасность та же: на полпути ничего нового не узнал.
     s.self.pose.stance = Stance::Crouching;
     CHECK(danger_of_throwing(s) == doctest::Approx(lying));
+}
+
+TEST_CASE("в тишине начатую перевязку случайный порыв не сбивает, а важное дело сбивает") {
+    const auto dropped = [](Situation each) {
+        int times = 0;
+        for (each.seed = 1; each.seed <= 2000; ++each.seed) times += each.decide().keep_current ? 0 : 1;
+        return times;
+    };
+    Situation s;
+    s.in_trench();
+    s.doing(ActionKind::BandageSelf, 20.0f);
+    SUBCASE("тихо: случайно стрелять наугад не встаёт") {
+        s.as("Лис").enemy(60.0f, false, 0.5f).state.wounds.push_back({BodyRegion::Arm, 0.05f, 0.05f});
+        CHECK(dropped(s) == 0);
+    }
+    SUBCASE("за бугром, миномёт бьёт в стороне: без бинта не лежит") {
+        s.covers.clear();
+        s.covers.push_back({s.self.pose.position, Stance::Prone, {Protection::Parapet}, 0.0f, true, true});
+        s.self.pose.stance = Stance::Prone;
+        s.enemy(60.0f, false, 1.0f, 0.3f).shelling();
+        s.state.suppression = 0.4f;
+        s.state.wounds.push_back({BodyRegion::Arm, 0.05f, 0.05f});
+        CHECK(dropped(s) == 0);
+    }
+    SUBCASE("прижали огнём: может и бросить") {
+        s.state.wounds.push_back({BodyRegion::Arm, 0.05f, 0.05f});
+        s.enemy(60.0f, false);
+        s.state.suppression = 1.0f;
+        CHECK(dropped(s) > 10);
+    }
+    SUBCASE("важное дело") {
+        s.as("Мастер").state.wounds.push_back({BodyRegion::Arm, 0.05f, 0.5f});
+        SUBCASE("вышел враг: стреляет") {
+            s.enemy(30.0f);
+            CHECK(share(s, ActionKind::Shoot) > 0.9);
+        }
+        SUBCASE("враг рядом, а магазин пуст: заряжает") {
+            s.enemy(20.0f).self.loadout.rounds_loaded = 0;
+            CHECK(share(s, ActionKind::Reload) > 0.9);
+        }
+        SUBCASE("приказ идти: идёт") {
+            s.order = {OrderKind::Take, {50.0f, 0.0f, 0.0f}, 5.0f, RiskLimit::Normal};
+            s.way_back();
+            CHECK(share(s, ActionKind::MoveTo) > 0.9);
+        }
+        SUBCASE("летит мина, а он на открытом месте: бежит в окоп") {
+            s.covers.clear();
+            s.trench_at(s.self.pose.position + Vec3{4.0f, 0.0f, 0.0f}).shelling(true);
+            CHECK(share(s, ActionKind::MoveTo) > 0.9);
+        }
+    }
+}
+
+TEST_CASE("в поле под летящей миной ложится и перевязывается дальше") {
+    for (const char* name : {"Мастер", "Лис", "Малёк"}) {
+        Situation s;
+        s.as(name).shelling(true).state.wounds.push_back({BodyRegion::Arm, 0.05f, 0.5f});
+        s.doing(ActionKind::BandageSelf, 20.0f);
+        const auto lies_down = [](const Decision& d) { return !d.keep_current && d.action.kind == ActionKind::BandageSelf && d.action.stance == Stance::Prone; };
+        CHECK(share(s, lies_down) > 0.9);
+        s.doing(ActionKind::BandageSelf, 20.0f, {}, Stance::Prone);  // уже ложится: второй раз не велит
+        CHECK(share(s, [](const Decision& d) { return d.keep_current; }) > 0.9);
+    }
+}
+
+TEST_CASE("летит мина: лежащий с бинтом в дальний окоп не бежит") {
+    for (const char* name : {"Мастер", "Спичка", "Малёк"}) {
+        Situation s;
+        s.as(name).shelling(true).trench_at(s.self.pose.position + Vec3{6.0f, 0.0f, 0.0f});
+        s.state.wounds.push_back({BodyRegion::Arm, 0.05f, 0.5f});
+        s.self.pose.stance = Stance::Prone;
+        s.doing(ActionKind::BandageSelf, 40.0f, {}, Stance::Prone);
+        CHECK(share(s, [](const Decision& d) { return d.keep_current; }) > 0.9);
+    }
+}
+
+TEST_CASE("летит мина, окоп рядом: решительный приказ не бросает") {
+    Situation s;
+    s.as("Мастер").shelling(true).trench_at(s.self.pose.position + Vec3{6.0f, 0.0f, 0.0f});
+    s.order = {OrderKind::Take, {50.0f, 35.0f, 0.0f}, 5.0f, RiskLimit::Normal};
+    s.doing(ActionKind::MoveTo, 2.0f, {50.0f, 35.0f, 0.0f});
+    CHECK(share(s, [](const Decision& d) { return d.keep_current; }) > 0.9);
 }
 
 TEST_CASE("начатую перевязку не бросает, чтобы лежать тут же без дела") {

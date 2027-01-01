@@ -434,6 +434,28 @@ TEST_CASE("пуля со стороны известного врага дела
     CHECK(head.threats(shooter).size() == 2);
 }
 
+TEST_CASE("помнит, с каких пор враг лежит без движения; выстрел или движение это сбрасывает") {
+    Head head;
+    SeenFighter seen = enemy(7, {0, 60, 0});
+    head.feel({seen});
+    REQUIRE(head.known.contacts.size() == 1);
+    CHECK_FALSE(head.known.contacts[0].still_since.has_value());
+    seen.condition.reset();  // залёг, жив ли, не понять
+    head.feel({seen});
+    const Tick since = head.tick;
+    CHECK(head.known.contacts[0].still_since == since);
+    head.wait(3.0);
+    head.feel({seen});
+    CHECK(head.known.contacts[0].still_since == since);  // счёт идёт с начала
+    head.feel({sound(SoundKind::Shot, north, 60.0f)});
+    CHECK_FALSE(head.known.contacts[0].still_since.has_value());
+    head.feel({seen});
+    CHECK(head.known.contacts[0].still_since == head.tick);
+    seen.condition = Condition::Active;
+    head.feel({seen});
+    CHECK_FALSE(head.known.contacts[0].still_since.has_value());
+}
+
 TEST_CASE("помнит, с чьей стороны пуля прошла вплотную; чужой выстрел сам по себе этого не значит") {
     Head head;
     head.feel({sound(SoundKind::Shot, north, 40.0f)});
