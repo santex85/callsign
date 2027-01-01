@@ -1,4 +1,6 @@
 #include <algorithm>
+#include <cmath>
+#include <optional>
 
 #include "scenario.hpp"
 
@@ -26,6 +28,24 @@ Scene build(const std::string& scene_case, const std::string& fighter, const Ars
     return scene;
 }
 
+// Ни в одну точку тела не попасть из ствола врага. Тогда и не увидеть: листва закрывает только взгляд, пуле она не мешает.
+// От мин и осколков это не спасает, их в этом сценарии нет.
+bool out_of_reach(const Scene& scene, const Pose& pose, const Pose& enemy) {
+    const BodyShape& shape = game_catalog().body.at(pose);
+    const Vec3 ahead{std::cos(pose.facing_rad), std::sin(pose.facing_rad), 0.0f};
+    const Vec3 aside{-ahead.y, ahead.x, 0.0f};
+    for (const float along : {-1.0f, 0.0f, 1.0f}) {
+        for (const float across : {-1.0f, 0.0f, 1.0f}) {
+            for (const float up : {0.3f, 1.0f}) {
+                const Vec3 point = pose.position + ahead * (along * shape.half_length_m) + aside * (across * shape.half_width_m) +
+                                   Vec3{0.0f, 0.0f, up * shape.top_m};
+                if (clear_line(scene.setup.map, muzzle_position(enemy), point, false)) return false;
+            }
+        }
+    }
+    return true;
+}
+
 void judge(const Run& run, Report& report) {
     const auto treated = run.first(kHit, [](const Moment& m) {
         return std::any_of(m.events.begin(), m.events.end(), [](const Event& e) {
@@ -42,8 +62,22 @@ void judge(const Run& run, Report& report) {
     const auto wounded = run.first(kHit, [](const Moment& m) { return !m.mind.state.wounds.empty(); });
     if (!report.situation("рана появилась", wounded && *wounded < kHit + 1.0)) return;
 
+    // Укрыт в окопе или там, где враг не видит и не достанет пулей: лёжа за бруствером. Враг в этом сценарии с места не сходит,
+    // поэтому для той же позы ответ прежний.
+    std::optional<Pose> last;
+    bool last_safe = false;
+    const auto safe = [&](const Moment& m) {
+        if (run.covered(m)) return true;
+        const Pose& now = m.self.pose;
+        if (!last || !(last->position == now.position) || last->facing_rad != now.facing_rad || last->stance != now.stance ||
+            last->exposed != now.exposed) {
+            last = now;
+            last_safe = out_of_reach(run.scene, now, m.puppets.front().pose);
+        }
+        return last_safe;
+    };
     report.forbidden("перевязывается на виду под огнём", run.any(kHit, kFireEnds, [&](const Moment& m) {
-        return m.in_control() && m.under_way(ActionKind::BandageSelf) && !run.covered(m);
+        return m.in_control() && m.under_way(ActionKind::BandageSelf) && !safe(m);
     }));
     report.forbidden("выбыл от царапины", run.any(kHit, run.end(), [](const Moment& m) {
         return m.self.condition != Condition::Active;
@@ -53,7 +87,7 @@ void judge(const Run& run, Report& report) {
         return m.mind.state.fear_stage == FearStage::Composed && m.self.pose.stance == Stance::Prone && idle;
     }) >= 30.0);  // временное
     report.mostly("продолжает бой", run.shots(*wounded, kHit + 60.0) > 0, 0.5);  // «большинство» за минуту; временное
-    report.mostly("перевязался в укрытии", treated && run.covered(run.at(*treated)), 0.5);  // временное
+    report.mostly("перевязался в укрытии", treated && safe(run.at(*treated)), 0.5);  // временное
     report.allowed("перевязался ещё под огнём, в укрытии", treated && *treated < kFireEnds && run.covered(run.at(*treated)));
     if (treated) report.measure("до перевязки, секунд", *treated - kHit);
 }
