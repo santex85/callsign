@@ -12,6 +12,8 @@
   let chosen = null;     // номер бойца
   let drawn = true;      // пора перерисовать
   const crowd = fighters.length > 30;
+  const live = film.live !== '';  // бой считается прямо сейчас, страница просит продолжение
+  let over = !live;
   let only = null;       // сторона, которую оставил отбор, или null
   const view = {x: mapSize.x / 2, y: mapSize.y / 2, scale: 1};  // центр в метрах, точек экрана на метр
 
@@ -195,10 +197,9 @@
     return least < 0.5 ? best : 0;
   }
 
-  const flares = battle.marks.filter(m => m.kind === MARK.flare);
   function drawFlares(tick) {
-    for (const m of flares) {
-      if (tick < m.tick || tick - m.tick >= m.detail) continue;
+    for (const m of battle.marks) {
+      if (m.kind !== MARK.flare || tick < m.tick || tick - m.tick >= m.detail) continue;
       const glow = g.createRadialGradient(sx(m.x), sy(m.y), 0, sx(m.x), sy(m.y), 45 * view.scale);
       glow.addColorStop(0, '#fff6a8a0');
       glow.addColorStop(1, '#fff6a800');
@@ -528,7 +529,7 @@
       ...wounds.map(w => make('p', {style: {color: '#b00014'}}, 'Рана: ' + words.region[w.region] + ', тяжесть ' + percentText(w.severity) + ', ' +
         (w.bleeding === 0 ? 'кровь остановлена' : 'кровь идёт, ' + percentText(w.bleeding)))),
     ]);
-    piece('why', index + ',' + pose.condition, () => !c ? [make('h3', {}, 'Почему'), make('p', {}, 'Решений ещё не было.')] : [
+    piece('why', (c ? c.tick : -1) + ',' + pose.condition, () => !c ? [make('h3', {}, 'Почему'), make('p', {}, 'Решений ещё не было.')] : [
       make('h3', {}, battle.whyTitle(i, tick)),
       make('p', {class: 'why'}, c.chosen.text || 'Причина не записана'),
       make('p', {class: 'soft'}, battle.chosenText(i, index) + ', ' + scoreText(c.chosen.score)),
@@ -597,21 +598,40 @@
     buttons.forEach((b, i) => { b.hidden = !fits(i); });
     titles.forEach((t, side) => { t.hidden = !fighters.some((f, i) => f.side === side && fits(i)); });
     nobody.hidden = fighters.some((_, i) => fits(i));
-    news.forEach((n, k) => { n.hidden = only !== null && important[k].side !== only; });
+    sortNews();
     drawn = true;
   }
 
   // --- Важное по времени и счёт ---
   const important = battle.highlights();
-  const news = important.map(h => make('li', {class: (fighters[h.who].side ? 'theirs' : 'ours') + (h.own ? ' own' : '')},
-    make('button', {onclick: () => {
-      play(false);
-      jump(h.tick);
-      if (chosen !== h.who) choose(h.who);
-      reveal(h.who, Math.max(view.scale, wholeScale() * 2.5));
-    }}, make('span', {class: 'soft'}, battle.clock(h.tick)), make('span', {}, fighters[h.who].name + '. ' + h.text))));
-  $('important').append(...news);
-  if (!news.length) $('important').append(make('li', {class: 'soft'}, 'Ни контактов, ни выстрелов, ни потерь.'));
+  const news = [];
+  const sortNews = () => news.forEach((n, k) => { n.hidden = only !== null && important[k].side !== only; });
+  const calm = make('li', {class: 'soft'}, live ? 'Пока ни контактов, ни выстрелов, ни потерь.' : 'Ни контактов, ни выстрелов, ни потерь.');
+  function addNews() {
+    for (const h of important.slice(news.length)) {
+      news.push(make('li', {class: (fighters[h.who].side ? 'theirs' : 'ours') + (h.own ? ' own' : '')}, make('button', {onclick: () => {
+        play(false);
+        jump(h.tick);
+        if (chosen !== h.who) choose(h.who);
+        reveal(h.who, Math.max(view.scale, wholeScale() * 2.5));
+      }}, make('span', {class: 'soft'}, battle.clock(h.tick)), make('span', {}))));
+      $('important').append(news[news.length - 1]);
+    }
+    // Строка об очереди растёт, пока попадания идут подряд. Мига, который страница уже забыла, не показать.
+    news.forEach((n, k) => {
+      const text = fighters[important[k].who].name + '. ' + important[k].text;
+      const button = n.firstChild;
+      if (button.lastChild.textContent !== text) button.lastChild.textContent = text;
+      if (button.disabled !== important[k].tick < battle.firstTick) {
+        button.disabled = !button.disabled;
+        button.title = button.disabled ? 'Подробностей этого мига страница уже не хранит' : '';
+      }
+    });
+    sortNews();
+    if (news.length) calm.remove();
+    else $('important').append(calm);
+  }
+  addNews();
   let newsAt = null;
   function showImportant(tick) {
     const now = lastAt(important.length, k => important[k].tick, tick);
@@ -655,7 +675,7 @@
     strip.width = Math.round(w * ratio);
     strip.height = Math.round(26 * ratio);
     c.setTransform(ratio, 0, 0, ratio, 0, 0);
-    const at = tick => 8 + (w - 16) * tick / Math.max(1, battle.lastTick);
+    const at = tick => 8 + (w - 16) * (tick - battle.firstTick) / Math.max(1, battle.lastTick - battle.firstTick);
     for (const m of battle.marks) {
       if (m.kind !== MARK.explosion && m.kind !== MARK.hit) continue;
       c.fillStyle = m.kind === MARK.hit ? '#d4001a' : '#a79f90';
@@ -664,7 +684,7 @@
     // Решения двухсот бойцов слились бы в сплошную полосу, вместо них видно, когда чья сторона теряла людей.
     const losses = crowd && chosen === null;
     for (const h of losses ? important : []) {
-      if (!h.text.startsWith('Теперь')) continue;
+      if (!h.text.startsWith('Теперь') || h.tick < battle.firstTick) continue;
       c.fillStyle = COLOR.side[h.side];
       c.fillRect(at(h.tick) - 1, h.side ? 21 : 15, 2, 5);
     }
@@ -672,7 +692,7 @@
       if (losses || (chosen !== null && chosen !== i)) return;
       c.fillStyle = COLOR.side[f.side];
       c.globalAlpha = chosen === null ? 0.35 : 1;
-      for (const t of battle.turns(i)) c.fillRect(at(t.tick) - 1, 16, 2, 10);
+      for (const t of battle.turns(i)) if (t.tick >= battle.firstTick) c.fillRect(at(t.tick) - 1, 16, 2, 10);
     });
     c.globalAlpha = 1;
     $('whose').textContent = 'Полоса: красное ранения, серое взрывы, снизу ' + (losses ? 'выбывшие: синее свои, красное противник' : 'решения' + (chosen === null ? ' всех' : ': ' + fighters[chosen].name));
@@ -687,11 +707,11 @@
     drawn = true;
   }
   function jump(tick) {
-    time = Math.max(0, Math.min(battle.lastTick, tick));
+    time = Math.max(battle.firstTick, Math.min(battle.lastTick, tick));
     drawn = true;
   }
   function play(on) {
-    if (on && time >= battle.lastTick) time = 0;
+    if (on && over && time >= battle.lastTick) time = battle.firstTick;
     playing = on;
     $('play').textContent = on ? '❚❚ Пауза' : '▶ Пуск';
   }
@@ -716,9 +736,13 @@
     filter();
   };
   $('find').oninput = filter;
-  $('seek').max = battle.lastTick;
+  const setRange = () => {
+    $('seek').min = battle.firstTick;
+    $('seek').max = battle.lastTick;
+  };
+  setRange();
   $('seek').oninput = e => jump(Number(e.target.value));
-  strip.onclick = e => jump(Math.round((e.offsetX - 8) / (strip.clientWidth - 16) * battle.lastTick));
+  strip.onclick = e => jump(Math.round(battle.firstTick + (e.offsetX - 8) / (strip.clientWidth - 16) * (battle.lastTick - battle.firstTick)));
   addEventListener('keydown', e => {
     if (e.ctrlKey || e.metaKey || e.altKey || e.target.tagName === 'SELECT') return;
     if (e.target === $('find')) {  // здесь пишут имя, пробел и стрелки нужны тексту
@@ -788,7 +812,7 @@
     // Метка кадра бывает чуть раньше прошлого рисования, назад время не идёт. В скрытой вкладке бой стоит.
     if (playing && before !== null && !document.hidden) {
       time = Math.min(battle.lastTick, time + Math.max(0, Math.min(600, now - before)) / 1000 * perSecond * Number($('speed').value));
-      if (time >= battle.lastTick) play(false);
+      if (over && time >= battle.lastTick) play(false);
       drawn = true;
     }
     before = now;
@@ -805,7 +829,7 @@
       drawLabels(tick);
       drawScale();
       $('seek').value = tick;
-      $('clock').textContent = battle.clock(tick) + ' из ' + battle.clock(battle.lastTick);
+      $('clock').textContent = battle.clock(tick) + (over ? ' из ' + battle.clock(battle.lastTick) : ', бой идёт');
       // Текст чаще десяти раз в секунду не прочитать.
       if (!playing || now - rested > 100) {
         rested = now;
@@ -829,8 +853,8 @@
     $('broken').textContent = film.state === 'torn' ? 'Запись оборвана: бой показан до места обрыва.' : 'Запись испорчена: показана только целая часть боя.';
     $('broken').hidden = false;
   }
-  if (film.file) document.title = film.file + ', бой сверху';
-  $('setting').textContent = (film.file ? 'Запись: ' + film.file + '. ' : '') + 'Бойцов ' + fighters.length + ', свет ' + film.light + '%' + (film.haze_m ? ', в дымке видно на ' + film.haze_m + ' м' : '');
+  if (film.file || film.title) document.title = (film.file || film.title) + ', бой сверху';
+  $('setting').textContent = (film.file ? 'Запись: ' + film.file + '. ' : film.title ? film.title + '. ' : '') + 'Бойцов ' + fighters.length + ', свет ' + film.light + '%' + (film.haze_m ? ', в дымке видно на ' + film.haze_m + ' м' : '');
   const resize = () => {
     fit();
     drawStrip();
@@ -850,6 +874,92 @@
   if (wanted.has('t')) jump(Math.round(Number(wanted.get('t')) * perSecond) || 0);
   const who = fighters.findIndex(f => f.name === wanted.get('f'));
   if (who >= 0) choose(who);
+
+  // --- Живой бой ---
+  // Программа считает ровно настолько вперёд, насколько просит страница. Поэтому пауза останавливает и сам бой,
+  // а страница помнит подробности только последних минут: чем больше бойцов, тем меньше.
+  if (live) {
+    const keep = Math.max(30, 30000 / fighters.length) * perSecond;
+    let asked = 0;
+    // Время шага: сейчас это за последние две секунды боя, остальное с его начала.
+    const past = [];
+    const showTimes = now => {
+      const last = past[past.length - 1];
+      if (last && !over && now[0] - last[0] < perSecond / 2) return;
+      past.push(now);
+      while (past.length > 2 && now[0] - past[1][0] >= 2 * perSecond) past.shift();
+      const [steps, total, longest, at, late, threads] = now, limit = 1000 / perSecond;
+      const ms = us => (us / 1000).toFixed(1).replace('.', ',');
+      const mean = past.length > 1 && steps > past[0][0] ? (total - past[0][1]) / (steps - past[0][0]) : total / Math.max(1, steps);
+      const times = limit * 1000 / Math.max(1, mean);
+      $('calc').textContent = 'Расчёт шага: сейчас ' + ms(mean) + ' мс, в среднем ' + ms(total / Math.max(1, steps)) + ', самый долгий ' + ms(longest) +
+        ' (в ' + battle.clock(at) + '). Предел ' + limit + ' мс, дольше него шагов: ' + late + ' из ' + steps + '. ' +
+        'Расчёт ' + (times >= 1 ? 'быстрее' : 'медленнее') + ' часов в ' + Math.max(times, 1 / times).toFixed(1).replace('.', ',') + ' раза. Потоков: ' + threads;
+      $('calc').hidden = false;
+    };
+    // С какой скоростью бой идёт на самом деле, вместе с пересылкой и рисованием: за последние три секунды.
+    let pace = [];
+    const showPace = () => {
+      const now = performance.now(), wanted = Number($('speed').value), last = pace[pace.length - 1];
+      const broken = last && (last.wanted !== wanted || time < last.time || now - last.now > 1500 || time - last.time > 2 * perSecond * wanted);
+      if (!playing || document.hidden || broken) pace = [];
+      if (playing && !document.hidden) pace.push({now, time, wanted});
+      while (pace.length > 2 && now - pace[1].now >= 3000) pace.shift();
+      const seconds = pace.length ? (now - pace[0].now) / 1000 : 0;
+      const real = seconds < 2 ? wanted : (time - pace[0].time) / perSecond / seconds;
+      $('slow').hidden = real > 0.9 * wanted;
+      if (!$('slow').hidden) $('slow').textContent = 'компьютер не успевает: скорость ' + real.toFixed(1).replace('.', ',') + ' вместо ' + String(wanted).replace('.', ',');
+    };
+    const stop = text => {
+      over = true;
+      play(false);
+      $('broken').textContent = text;
+      $('broken').hidden = false;
+      drawn = true;
+    };
+    const ask = async () => {
+      const ahead = perSecond * Math.max(1, Number($('speed').value)) * 0.7;
+      showPace();
+      if (playing && !document.hidden && battle.lastTick - time < ahead) {
+        const answer = await fetch('/next?page=' + film.live + '&until=' + Math.ceil(time + ahead * 1.5));
+        if (answer.status === 409) return stop('Этот бой здесь больше не идёт: он открыт в другом окне, или начат новый.');
+        if (!answer.ok) return stop('Бой остановился из-за ошибки: ' + await answer.text());
+        const part = await answer.json();
+        battle.append(part);
+        // Забывать понемногу дорого, поэтому раз в несколько секунд.
+        if (battle.lastTick - battle.firstTick > keep * 1.1) battle.forget(Math.min(Math.floor(time), battle.lastTick - keep));
+        story.who = undefined;
+        over = part.over === 1;
+        showTimes(part.times);
+        if (important.length > news.length) {
+          addNews();
+          newsAt = null;
+        }
+        if (over || battle.lastTick - asked >= perSecond) {  // полоса и список раз в секунду боя
+          asked = battle.lastTick;
+          setRange();
+          addNews();
+          drawStrip();
+        }
+        drawn = true;
+      }
+      if (!over) setTimeout(run, 30);
+      else showEnd();
+    };
+    const showEnd = () => {
+      if (time < battle.lastTick) return void setTimeout(showEnd, 100);  // сосчитан, но ещё не показан
+      const left = [0, 1].map(side => battle.tally(side, battle.lastTick).active);
+      $('note').textContent = 'Бой окончен: ' + (left[0] + left[1] === 0 ? 'в строю никого не осталось.' : left[0] === 0 ? 'у своих в строю никого.' : 'у противника в строю никого.');
+      $('note').hidden = false;
+    };
+    const run = () => ask().catch(e => stop(e instanceof TypeError ? 'Программа боя закрыта. Запусти её снова и начни новый бой.' : 'Страница сломалась: ' + e));
+    $('again').hidden = false;
+    $('again').onclick = () => location.assign('/');
+    if (battle.firstTick > 0) $('important').prepend(make('li', {class: 'soft'}, 'Страница открыта в ' + battle.clock(battle.firstTick) + ', что было раньше, она не знает.'));
+    time = battle.lastTick;
+    play(true);
+    run();
+  }
 
   // Закрытому окну браузер даёт один кадр или ни одного (Safari, например), и страница осталась бы пустой.
   // Поэтому первый же кадр рисует всё целиком, а без кадров страница обновляется раз в полсекунды и при возвращении к окну.
