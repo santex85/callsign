@@ -154,7 +154,6 @@
     const order = battle.order(i, tick);
     if (order.kind !== 0) {
       ring(order.x, order.y, Math.max(5, order.radius * view.scale), '#2c7d4f', 2, [10, 6]);
-      tag('приказ', sx(order.x) + 7, sy(order.y), '#1d6039');
     }
     const choice = battle.choice(i, battle.choiceIndex(i, tick));
     (choice ? choice.rejected : []).forEach((o, k) => {
@@ -347,6 +346,17 @@
     const hits = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
     const free = box => box.x >= 2 && box.y >= 2 && box.x + box.w <= wide - 2 && box.y + box.h <= tall - 2 &&
       !taken.some(t => hits(box, t)) && !spots.some(s => hits(box, {x: s.x - 8, y: s.y - 8, w: 16, h: 16}));
+    // «приказ» пишется у своего круга там, где его не закроют ни бойцы, ни подписи. Негде: остаётся в середине.
+    const task = chosen === null ? null : battle.order(chosen, tick);
+    if (task && task.kind !== 0 && battle.pose(chosen, time).condition === OUT.active) {
+      g.font = 'bold 12px system-ui, sans-serif';
+      const x = sx(task.x), y = sy(task.y), r = Math.max(5, task.radius * view.scale) + 4;
+      const w = g.measureText('приказ').width + 4, h = 16;
+      const box = [[x + 7, y - h / 2], [x - w / 2, y - r - h], [x - w / 2, y + r], [x + r, y - h / 2], [x - r - w, y - h / 2]]
+        .map(([left, top]) => ({x: left, y: top, w, h})).find(free) || {x: x + 7, y: y - h / 2, w, h};
+      taken.push(box);
+      tag('приказ', box.x + 2, box.y + h / 2, '#1d6039');
+    }
     const shown = s => mode === 'all' || (mode === 'ours' && fighters[s.i].side === 0) || s.i === chosen;
     const order = [...spots].sort((a, b) => (b.i === chosen) - (a.i === chosen) || a.i - b.i);
     for (const s of order) {

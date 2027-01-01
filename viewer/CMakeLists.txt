@@ -36,6 +36,7 @@ callsign_add_tests(viewer LINK callsign_sample_battle callsign_loop)
 # Страница считает на JavaScript, её проверяет Node. Это не обязательная программа: без неё проверка не создаётся.
 find_program(CALLSIGN_NODE node)
 if(CALLSIGN_NODE)
+  add_dependencies(callsign_viewer_tests callsign_record_sample callsign_view)  # чтобы ./check.sh viewer собрал и то, что проверяет страница
   add_test(NAME viewer_page COMMAND ${CALLSIGN_NODE} ${PROJECT_SOURCE_DIR}/tests/viewer/page_test.mjs
     $<TARGET_FILE:callsign_record_sample> $<TARGET_FILE:callsign_view> ${PROJECT_SOURCE_DIR}/data)
 else()

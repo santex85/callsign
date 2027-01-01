@@ -19,7 +19,7 @@ main { flex: 1; min-height: 0; display: grid; grid-template-columns: 220px minma
 #roster button { display: block; width: 100%; text-align: left; border: 0; border-left: 4px solid var(--side); border-radius: 4px; margin: 2px 0; padding: 3px 8px; background: none; }
 #roster button:hover { background: #eef0e8; }
 #roster button[aria-pressed=true] { background: #e3e8d8; }
-#roster small { display: block; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#roster small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; height: 2lh; line-height: 1.25; color: var(--soft); overflow: hidden; }
 #roster .out b { text-decoration: line-through; color: var(--soft); }
 .ours { --side: var(--ours); } .theirs { --side: var(--theirs); }
 #field { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: #c9ccc0; }
