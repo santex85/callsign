@@ -93,24 +93,55 @@ bool Awareness::closed(Vec3 point, Vec3 end, RayKind ray, bool at_home) {
     const Vec3 way = end - point;
     const float range = length(way);
     if (range <= 0.0f) return false;
-    const Vec3 inside = way * (inside_m / range), onward = way * (static_cast<float>(ground_.cell_m()) / range);
-    for (float gone = 0.0f; gone < range;) {
-        const VisibilityAnswer hit = terrain_.visibility({point + way * (gone / range), end, ray});
-        if (hit.visible) return false;
-        // Луч упирается в грань клетки, и сама клетка начинается сразу за ней. Если он начат уже внутри земли, за ней может быть пусто.
-        CellId cell = ground_.cell_at(ground(hit.blocked_at + inside));
-        if (hit.blocker == Blocker::Ground && ground_.height(cell) < hit.blocked_at.z) cell = ground_.cell_at(ground(hit.blocked_at));
-        const bool home = at_home && distance(ground(hit.blocked_at), ground(point)) <= reach_m_;
-        if (hit.blocker == Blocker::Ground) {
-            if (home || knows(cell, nullptr)) return true;
-        } else {
-            for (const Obstacle& o : obstacles_) {
-                // Ствол стоит внутри листвы. Пулю держит он, и то, что листва видна, о нём не говорит.
-                if (ray == RayKind::Bullet && o.material == Material::Foliage) continue;
-                if (touches(o, hit.blocked_at) && (home || knows(cell, &o))) return true;
+    const VisibilityAnswer hit = terrain_.visibility({point, end, ray});
+    if (hit.visible) return false;
+    // Обычно первая же преграда знакома. Если нет, настоящий луч дальше не поможет: знакомая стенка может стоять вплотную к незнакомой.
+    const bool home = at_home && distance(ground(hit.blocked_at), ground(point)) <= reach_m_;
+    if (home) return true;
+    const CellId cell = ground_.cell_at(ground(hit.blocked_at + way * (inside_m / range)));
+    if (hit.blocker == Blocker::Ground && ground_.height(cell) >= hit.blocked_at.z && knows(cell, nullptr)) return true;
+    return crosses_known(point, way, ray);
+}
+
+// Пересекает ли отрезок хоть что-то знакомое. Невидимое тут ни на что не влияет, его просто не смотрим.
+bool Awareness::crosses_known(Vec3 point, Vec3 way, RayKind ray) {
+    constexpr float touch_m = 1e-3f;
+    const float from[3] = {point.x, point.y, point.z}, delta[3] = {way.x, way.y, way.z};
+    const float inside = inside_m / length(way);
+    const auto cell_after = [&](float t) { return ground_.cell_at(ground(point + way * std::min(t + inside, 1.0f))); };
+    for (const Obstacle& o : obstacles_) {
+        // Ствол стоит внутри листвы. Пулю держит он, и то, что листва видна, о нём не говорит.
+        if (ray == RayKind::Bullet && o.material == Material::Foliage) continue;
+        const float low[3] = {o.min.x, o.min.y, o.min.z}, high[3] = {o.max.x, o.max.y, o.max.z};
+        float enter = 0.0f, leave = 1.0f;
+        for (int axis = 0; axis < 3 && enter <= leave; ++axis) {
+            if (delta[axis] == 0.0f) {
+                if (from[axis] <= low[axis] || from[axis] >= high[axis]) leave = -1.0f;
+                continue;
             }
+            const float a = (low[axis] - from[axis]) / delta[axis], b = (high[axis] - from[axis]) / delta[axis];
+            enter = std::max(enter, std::min(a, b));
+            leave = std::min(leave, std::max(a, b));
         }
-        gone = length(hit.blocked_at + onward - point);
+        if (enter <= leave && knows(cell_after(enter), &o)) return true;
+    }
+    // Земля: по всем клеткам, над которыми проходит отрезок.
+    const float cell_m = static_cast<float>(ground_.cell_m());
+    for (float t = 0.0f; t < 1.0f;) {
+        const Vec3 p = point + way * t;
+        // Клетку берём чуть дальше границы, иначе округление вернуло бы предыдущую.
+        float next = 1.0f;
+        for (int axis = 0; axis < 2; ++axis) {
+            if (delta[axis] == 0.0f) continue;
+            const float at = (from[axis] + delta[axis] * t) / cell_m;
+            const float border = delta[axis] > 0.0f ? std::floor(at + touch_m) + 1.0f : std::ceil(at - touch_m) - 1.0f;
+            next = std::min(next, (border * cell_m - from[axis]) / delta[axis]);
+        }
+        next = std::max(next, t + 1e-6f);
+        const CellId cell = ground_.cell_at(ground(point + way * (0.5f * (t + std::min(next, 1.0f)))));
+        const float lowest = std::min(p.z, point.z + way.z * std::min(next, 1.0f));
+        if (ground_.height(cell) > lowest + touch_m && knows(cell, nullptr)) return true;
+        t = next;
     }
     return false;
 }

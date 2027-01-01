@@ -198,17 +198,73 @@ TEST_CASE("невидимый ствол у края листвы не сдви�
     }
 }
 
-TEST_CASE("невидимая стенка не подсказывает место в кустах") {
-    for (const bool wall : {false, true}) {
-        CAPTURE(wall);
+TEST_CASE("невидимая стенка или насыпь не подсказывает место в кустах") {
+    enum class Secret { None, Wall, Bank };
+    for (const Secret secret : {Secret::None, Secret::Wall, Secret::Bank}) {
+        CAPTURE(static_cast<int>(secret));
         Field f = flat();
         f.put({40, 50, 0}, {60, 50.5f, 2}, Material::Foliage);
-        if (wall) f.put({40, 50.6f, 0}, {60, 50.9f, 1.5f});
+        if (secret == Secret::Wall) f.put({40, 50.6f, 0}, {60, 50.9f, 1.5f});
+        if (secret == Secret::Bank) f.dig({43, 50.75f}, {57, 51.5f}, 1.2f);
         f.build();
         Threat threat = shooter({50, 90, 0});
         threat.saved_by = {Protection::Concealment, Protection::Parapet};
         CHECK(Ask{f, f.at(70, 40), {threat}}.covers().empty());
-        CHECK(Ask{f, f.at(70, 40), {threat}, {{{50, 50, 0}, 3}}}.covers().empty() != wall);
+        CHECK(Ask{f, f.at(70, 40), {threat}, {{{50, 50, 0}, 3}}}.covers().empty() == (secret == Secret::None));
+    }
+}
+
+TEST_CASE("знакомая стенка остаётся укрытием, что бы невидимое к ней ни прислонили") {
+    enum class Secret { None, Wall, Bank };
+    int hid = 0;
+    for (const float thick : {0.25f, 0.3f, 0.4f, 0.5f}) {
+        for (const float gap : {-0.25f, -0.1f, 0.0f, 0.25f, 0.5f}) {
+            for (const float height : {0.6f, 0.9f}) {
+                CAPTURE(thick);
+                CAPTURE(gap);
+                CAPTURE(height);
+                const auto scene = [&](Secret secret, float from_y) {
+                    Field f = flat();
+                    f.put({46, 50, 0}, {58, 50 + thick, 1.5f});
+                    f.put({44, 49, 0}, {44.5f, 53.1f, 1.25f}, Material::Foliage);
+                    if (secret == Secret::Wall) f.put({47, from_y, 0}, {51, from_y + 0.5f, height});
+                    if (secret == Secret::Bank) f.dig({47, from_y}, {51, from_y + 0.5f}, height);
+                    f.build();
+                    return f;
+                };
+                const auto ask = [](const Field& f) { return Ask{f, f.at(35, 56), {shooter({49, 10, 0})}, {}, 40.0f, 20}; };
+                const Field open = scene(Secret::None, 0);
+                const auto before = ask(open).covers();
+                REQUIRE_FALSE(before.empty());
+                for (const Secret secret : {Secret::Wall, Secret::Bank}) {
+                    // Насыпь занимает клетки целиком.
+                    const float y = 50 + thick + gap, from_y = secret == Secret::Bank ? std::ceil(y * 4 - 0.001f) / 4 : y;
+                    if (from_y < 50 || !hidden(open, ask(open).eye(), {{47, from_y, 0}, {51, from_y + 0.5f, height}}, 0.0f)) continue;
+                    CAPTURE(static_cast<int>(secret));
+                    const Field leaned = scene(secret, from_y);
+                    CHECK(same(ask(leaned).covers(), before));
+                    ++hid;
+                }
+            }
+        }
+    }
+    CHECK(hid > 20);
+}
+
+TEST_CASE("место у самого предела расстояния не теряется") {
+    Field f = flat();
+    f.put({40, 50, 0}, {60, 50.3f, 1.2f});
+    f.build();
+    for (float y = 20; y < 46; y += 1.7f) {
+        CAPTURE(y);
+        const auto all = Ask{f, f.at(50, y), {shooter({50, 90, 0})}, {}, 60.0f}.covers();
+        REQUIRE_FALSE(all.empty());
+        for (const CoverSpot& spot : all) {
+            if (spot.is_current) continue;
+            const auto near = Ask{f, f.at(50, y), {shooter({50, 90, 0})}, {}, spot.path_length_m + 0.01f}.covers();
+            CHECK(std::any_of(near.begin(), near.end(), [&](const CoverSpot& other) { return other.path_length_m == spot.path_length_m; }));
+            break;
+        }
     }
 }
 

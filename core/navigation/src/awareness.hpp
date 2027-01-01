@@ -29,12 +29,13 @@ public:
     // Верх известной земли и известных препятствий в клетке.
     float top(CellId cell);
     bool knows_roof(Vec3 p);
-    // Остановит ли луч то, о чём боец знает. Незнакомое пропускаем и ищем дальше.
+    // Остановит ли луч то, о чём боец знает. Незнакомое пропускаем, будто его нет.
     // at_home: рядом с point боец знает всё, потому что это знакомое место.
     bool closed(Vec3 point, Vec3 end, RayKind ray, bool at_home);
 
 private:
     bool sees(CellId cell, const Obstacle* obstacle) const;
+    bool crosses_known(Vec3 point, Vec3 way, RayKind ray);
 
     const Terrain& terrain_;
     const GroundMap& ground_;
