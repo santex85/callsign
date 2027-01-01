@@ -257,7 +257,7 @@
     const pose = battle.pose(i, time);
     const x = sx(pose.x), y = sy(pose.y);
     const side = fighters[i].side;
-    const size = Math.max(8, Math.min(14, view.scale * 0.8));
+    const size = Math.max(crowd ? 5 : 8, Math.min(14, view.scale * 0.8));  // толпа на общем виде мельче, чтобы не слипалась
     g.save();
     g.translate(x, y);
     if (only !== null && side !== only && i !== chosen) g.globalAlpha = 0.25;
@@ -317,9 +317,10 @@
     if (battle.wounds(i, Math.floor(time)).length) {
       g.beginPath();
       const a = size * 0.9, b = -size * 1.1;
-      g.rect(a - 2, b - 6, 4, 12);
-      g.rect(a - 6, b - 2, 12, 4);
-      g.lineWidth = 3;
+      const arm = Math.min(6, size * 0.75), thick = arm / 3;
+      g.rect(a - thick, b - arm, 2 * thick, 2 * arm);
+      g.rect(a - arm, b - thick, 2 * arm, 2 * thick);
+      g.lineWidth = arm / 2;
       g.stroke();
       g.fillStyle = '#d4001a';
       g.fill();
