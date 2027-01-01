@@ -1,0 +1,99 @@
+#include "setups.hpp"
+
+#include <algorithm>
+#include <stdexcept>
+
+#include "big_battle.hpp"
+#include "callsign/app/assemble.hpp"
+#include "callsign/terrain/terrain.hpp"
+
+namespace callsign::live {
+namespace {
+
+constexpr float north = 1.57079633f;
+
+struct Spot {
+    const char* name;  // кто из data/common/fighters.toml, а у противника чьё у него оружие
+    Vec2 place;
+};
+
+// Вторая позиция слева, первая справа. Те же места проверяет tests/maps, кроме места Якоря.
+constexpr Spot our_spots[] = {{"Сыч", {19.5f, 34.25f}}, {"Лис", {26, 31}},      {"Якорь", {35, 34.75f}},   {"Малёк", {39, 32.25f}},
+                              {"Спичка", {60, 32}},     {"Кремень", {66, 34}}, {"Мастер", {68, 33.25f}}, {"Док", {81, 33.75f}}};
+// Восемь идут из лощины, четверо прикрывают их огнём из посадки. Отделение это восемь подряд, поэтому идущие первые.
+constexpr Spot their_spots[] = {{"Лис", {58, 88}}, {"Лис", {59, 90}}, {"Лис", {58, 92}},     {"Лис", {60, 92}},
+                                {"Лис", {60, 94}}, {"Лис", {61, 96}}, {"Лис", {62, 97}},     {"Лис", {62, 99}},
+                                {"Кремень", {14, 88}}, {"Лис", {15.5f, 91}}, {"Лис", {12, 90}}, {"Лис", {10, 93}}};
+static_assert(std::size(our_spots) == most_ours && std::size(their_spots) == most_theirs);
+constexpr std::size_t attackers = 8;
+constexpr Vec2 attack_goal{49, 34};
+
+BattleSetup prototype(const Wish& wish, const Catalog& catalog, const std::filesystem::path& data_dir) {
+    const auto loader = make_data_loader();
+    const std::vector<FighterSpec> people = loader->load_fighters(data_dir / "common/fighters.toml", catalog);
+    BattleSetup setup;
+    setup.seed = wish.seed;
+    setup.map = loader->load_map(data_dir / "maps/prototype.toml");
+    setup.environment.light = 0.3f;
+    setup.environment.haze_visibility_m = 80.0f;
+    const auto land = make_terrain(setup.map);
+    const auto on_ground = [&](Vec2 p) { return Vec3{p.x, p.y, land->height_at(p)}; };
+    const auto fighter_at = [&](const Spot& spot, float facing) {
+        const auto found = std::find_if(people.begin(), people.end(), [&](const FighterSpec& f) { return f.name == spot.name; });
+        if (found == people.end()) throw std::runtime_error("в fighters.toml нет бойца " + std::string(spot.name));
+        FighterSpec fighter = *found;
+        fighter.pose.position = on_ground(spot.place);
+        fighter.pose.facing_rad = facing;
+        return fighter;
+    };
+    for (std::size_t i = 0; i < wish.ours; ++i) {
+        FighterSpec fighter = fighter_at(our_spots[i], north);
+        fighter.side = Side::Ours;
+        fighter.order = {OrderKind::Hold, fighter.pose.position, 8.0f, RiskLimit::SparePeople};
+        fighter.knowledge.familiar.push_back({fighter.pose.position, 12.0f});
+        setup.fighters.push_back(std::move(fighter));
+    }
+    for (std::size_t i = 0; i < wish.theirs; ++i) {
+        FighterSpec fighter = fighter_at(their_spots[i], -north);
+        fighter.name = "Противник " + std::to_string(i + 1);
+        fighter.side = Side::Theirs;
+        fighter.character = {};
+        fighter.state = {};
+        fighter.order = i < attackers ? Order{OrderKind::Take, on_ground(attack_goal), 6.0f, RiskLimit::Normal}
+                                      : Order{OrderKind::Hold, fighter.pose.position, 6.0f, RiskLimit::Normal};
+        setup.fighters.push_back(std::move(fighter));
+    }
+    introduce_squads(setup);
+    return setup;
+}
+
+void check(const char* who, std::uint32_t count, std::uint32_t most) {
+    if (count < 1 || count > most) throw std::invalid_argument(std::string(who) + " может быть от 1 до " + std::to_string(most));
+}
+
+}  // namespace
+
+BattleSetup make_setup(const Wish& wish, const Catalog& catalog, const std::filesystem::path& data_dir) {
+    if (wish.place == Place::Prototype) {
+        check("Наших на этой карте", wish.ours, most_ours);
+        check("Противников на этой карте", wish.theirs, most_theirs);
+        return prototype(wish, catalog, data_dir);
+    }
+    check("Бойцов на сторону", wish.ours, most_per_side);
+    scale::BigBattle big;
+    big.per_side = wish.ours;
+    big.ground = wish.place == Place::Copies ? scale::Ground::Copies : scale::Ground::Open;
+    big.night = wish.night;
+    big.shots_per_minute = 0;  // стреляют, только если решили сами
+    big.seed = wish.seed;
+    return scale::make_big_battle(big, catalog, data_dir);
+}
+
+std::string title_of(const Wish& wish) {
+    const bool equal = wish.place != Place::Prototype;
+    const char* place = wish.place == Place::Prototype ? "Окопы и посадка" : wish.place == Place::Copies ? "Большая карта с окопами" : "Ровное поле";
+    return std::string(place) + (equal && wish.night ? " ночью" : "") + ", " + std::to_string(wish.ours) + " на " +
+           std::to_string(equal ? wish.ours : wish.theirs) + ", бой № " + std::to_string(wish.seed);
+}
+
+}  // namespace callsign::live

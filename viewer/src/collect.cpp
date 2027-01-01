@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "callsign/viewer/viewer.hpp"
+#include "film_part.hpp"
 #include "numbers.hpp"
 
 namespace callsign::viewer {
@@ -57,11 +58,15 @@ std::vector<std::int64_t> numbers(const Threat& t) {
             t.source ? centimeters(t.source->y) : missing};
 }
 
+}  // namespace
+
 class Collector {
 public:
-    Collector(Film& film) : film_(film) { film_.fighters.resize(film_.setup.fighters.size()); }
+    explicit Collector(Film& film) : film_(film) { film_.fighters.resize(film_.setup.fighters.size()); }
 
-    void add(const RecordedFrame& frame) {
+    // Кадр из записи или прямо из цикла боя.
+    template <class AnyFrame>
+    void add(const AnyFrame& frame) {
         const Tick tick = frame.clock.tick;
         std::vector<bool> decided(frame.bodies.size(), false);
         for (const DecisionRecord& record : frame.decisions) {
@@ -73,7 +78,7 @@ public:
             film_.fighters.at(record.fighter.value).choices.push_back(std::move(choice));
         }
         for (std::size_t i = 0; i < frame.bodies.size(); ++i) {
-            add_fighter(film_.fighters.at(i), frame.bodies[i], frame.minds.at(i), tick, decided[i] || tick % known_every == 0);
+            add_fighter(film_.fighters.at(i), frame.bodies[i], frame.minds[i], tick, decided[i] || tick % known_every == 0);
         }
         for (const Event& event : frame.events) add_event(event, frame, tick);
         for (const Projectile& p : frame.projectiles) {
@@ -120,12 +125,13 @@ private:
         if (known.contacts != last.contacts || known.threats != last.threats) film.known.push_back(std::move(known));
     }
 
-    void add_event(const Event& event, const RecordedFrame& frame, Tick tick) {
+    template <class AnyFrame>
+    void add_event(const Event& event, const AnyFrame& frame, Tick tick) {
         Mark mark;
         mark.tick = tick;
         mark.cause = event.cause;
         mark.target = event_target(event.body);
-        if (mark.target) mark.place = frame.bodies.at(mark.target->value).pose.position;
+        if (mark.target) mark.place = frame.bodies[mark.target->value].pose.position;
         std::visit([&](const auto& body) {
             using T = std::decay_t<decltype(body)>;
             if constexpr (std::is_same_v<T, ShotFired>) {
@@ -174,8 +180,6 @@ private:
     std::map<std::string, std::size_t> numbers_;
 };
 
-}  // namespace
-
 void Track::put(Row row) {
     if (!rows.empty() && std::equal(row.begin() + 1, row.end(), rows.back().begin() + 1, rows.back().end())) return;
     rows.push_back(std::move(row));
@@ -204,6 +208,50 @@ Film collect_film(BattleRecord& record, std::string note, std::string file) {
     }
     if (done == 0) throw std::runtime_error("в записи нет ни одного целого шага, показывать нечего");
     return film;
+}
+
+LiveFilm::LiveFilm(const BattleSetup& setup, const Catalog& catalog, std::string title) {
+    film_.setup = setup;
+    film_.catalog = catalog;
+    film_.title = std::move(title);
+    collector_ = std::make_unique<Collector>(film_);
+}
+LiveFilm::~LiveFilm() = default;
+
+void LiveFilm::add(const Frame& frame) {
+    film_.ticks_per_second = frame.clock.ticks_per_second;
+    film_.last_tick = frame.clock.tick;
+    collector_->add(frame);
+}
+
+void LiveFilm::write_page(const std::string& live, std::ostream& out) {
+    forget_sent();
+    film_.first_tick = film_.last_tick;
+    film_.live = live;
+    viewer::write_page(film_, out);
+    texts_sent_ = film_.texts.size();
+}
+
+void LiveFilm::write_part(bool over, std::ostream& out) {
+    write_film_part(film_, film_.first_tick, texts_sent_, over, out);
+    forget_sent();
+    film_.first_tick = film_.last_tick;
+    texts_sent_ = film_.texts.size();
+}
+
+void LiveFilm::forget_sent() {
+    const auto keep_last = [](auto& list) {
+        if (list.size() > 1) list.erase(list.begin(), list.end() - 1);
+    };
+    for (FighterFilm& f : film_.fighters) {
+        for (Track* track : {&f.body, &f.ammo, &f.state, &f.order}) keep_last(track->rows);
+        keep_last(f.wounds);
+        keep_last(f.activity);
+        keep_last(f.known);
+        keep_last(f.choices);
+    }
+    film_.marks.clear();
+    film_.flights.clear();
 }
 
 }  // namespace callsign::viewer

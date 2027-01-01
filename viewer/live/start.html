@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Живой бой</title>
+<style>
+:root { color-scheme: light; --ink: #1f2320; --soft: #5b625c; --line: #d5d8d0; }
+* { box-sizing: border-box; }
+body { margin: 0; background: #f3f4ef; color: var(--ink); font: 17px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+form { max-width: 620px; margin: 6vh auto; padding: 0 20px; }
+h1 { font-size: 28px; margin: 0 0 4px; }
+p { margin: 0 0 20px; color: var(--soft); }
+fieldset { border: 0; margin: 0 0 8px; padding: 0; }
+.place { display: block; background: #fff; border: 2px solid var(--line); border-radius: 10px; padding: 12px 16px; margin: 0 0 10px; cursor: pointer; }
+.place:has(:checked) { border-color: #1d5fc4; }
+.place small { display: block; color: var(--soft); padding-left: 28px; }
+.place input { width: 18px; height: 18px; margin: 0 6px 0 0; vertical-align: -2px; }
+.row { display: flex; flex-wrap: wrap; gap: 12px 24px; margin: 18px 0; }
+.row[hidden] { display: none; }
+.row label { display: grid; gap: 4px; }
+input[type=number], select { font: inherit; width: 9em; padding: 6px 10px; border: 1px solid #b9beb4; border-radius: 8px; background: #fff; color: inherit; }
+button { font: inherit; font-weight: 600; color: #fff; background: #1d5fc4; border: 0; border-radius: 10px; padding: 12px 28px; cursor: pointer; }
+button:disabled { opacity: .6; }
+:focus-visible { outline: 3px solid #e0a100; outline-offset: 2px; }
+details { margin: 0 0 20px; color: var(--soft); }
+</style>
+</head>
+<body>
+<form method="post" action="/start">
+  <h1>Живой бой</h1>
+  <p>Бой считается сейчас, на этом компьютере. Каждый раз он новый, бойцы решают сами.</p>
+  <fieldset>
+    <label class="place"><input type="radio" name="place" value="prototype" checked>Окопы и посадка, 100×100 м
+      <small>Наши держат окопы, противник идёт из лощины и бьёт из посадки</small></label>
+    <label class="place"><input type="radio" name="place" value="copies">Большая карта с окопами
+      <small>Та же местность, повторённая рядами. Растёт вместе с числом бойцов</small></label>
+    <label class="place"><input type="radio" name="place" value="open">Ровное поле
+      <small>Укрыться негде, все видят всех</small></label>
+  </fieldset>
+  <div class="row" id="small">
+    <label>Наших, от 1 до 8<input type="number" name="ours" min="1" max="8" value="8" required></label>
+    <label>Противников, от 1 до 12<input type="number" name="theirs" min="1" max="12" value="12" required></label>
+  </div>
+  <div class="row" id="big" hidden>
+    <label>На каждую сторону, до 500<input type="number" name="side" min="1" max="500" value="100" required></label>
+    <label>Время<select name="light"><option value="day">день</option><option value="night">ночь</option></select></label>
+  </div>
+  <details>
+    <summary>Повторить прежний бой</summary>
+    <div class="row"><label>Номер боя, он написан над картой<input type="number" name="seed" min="0" step="1"></label></div>
+    Тот же номер, карта и число бойцов дают тот же бой, пока не изменилась сама программа.
+  </details>
+  <button>Начать бой</button>
+</form>
+<script>
+'use strict';
+const form = document.forms[0], button = form.querySelector('button');
+const show = () => {
+  const small = form.elements.place.value === 'prototype';
+  for (const [id, on] of [['small', small], ['big', !small]]) {
+    const row = document.getElementById(id);
+    row.hidden = !on;
+    for (const field of row.querySelectorAll('input, select')) field.disabled = !on;
+  }
+};
+form.onchange = show;
+form.onsubmit = () => {
+  button.disabled = true;
+  button.textContent = 'Расставляю бойцов…';
+};
+addEventListener('pageshow', () => {
+  button.disabled = false;
+  button.textContent = 'Начать бой';
+  show();
+});
+</script>
+</body>
+</html>
