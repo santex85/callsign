@@ -91,7 +91,8 @@ assert.ok(battle.events(number('В')).some(e => e.text === 'Ранение: го
 // Важное по времени: контакт и первый выстрел каждой стороны, все раны, все потери. Список по порядку.
 const important = battle.highlights();
 const count = start => important.filter(h => h.text.startsWith(start)).length;
-assert.deepEqual(['Впервые узнал врага', 'Первый выстрел', 'Ранение', 'Попал в своего'].map(count), [2, 2, 3, 0]);
+assert.deepEqual(['Первый контакт', 'Первый выстрел', 'Ранение'].map(count), [2, 2, 3]);
+assert.equal(count('Попал в своего'), 0);
 assert.ok(important.every((h, k) => k === 0 || important[k - 1].tick <= h.tick));
 const death = important.find(h => h.who === number('Противник 4') && h.text === 'Теперь убит');
 assert.ok(death);
@@ -188,7 +189,7 @@ const broken = changed(f => {
   f.fighters[flint].known = [[7, [[number('А'), 1, 0, 0, 0, 90, 7, -1, -1]], []]];
 }).highlights();
 assert.deepEqual(broken.filter(h => h.who === flint && h.text.startsWith('Срыв')).map(h => [h.tick, h.who]), [[20, flint]]);
-assert.ok(broken.some(h => h.tick === 7 && h.text === 'Впервые узнал врага: А, но это свой'));
+assert.ok(broken.some(h => h.tick === 7 && h.text === 'Первый контакт: А, но это свой'));
 
 const walker = number('Г');
 const kept = battle.fighters[walker].choices.map((c, i) => i).filter(i => battle.choice(walker, i).chosen.keep);
