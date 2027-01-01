@@ -65,6 +65,7 @@ private:
         Tick next_think = 0;
         Tick under_fire_until = -1;
         Tick ended_at = 0;  // шаг, на котором кончилось последнее дело
+        Tick shot_at = -1;  // шаг последней своей пули, -1: не стрелял
     };
     // Что дошло до бойца с прошлого шага.
     struct Inbox {
