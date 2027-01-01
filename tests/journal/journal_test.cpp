@@ -5,6 +5,7 @@
 #include <fstream>
 #include <iterator>
 #include <limits>
+#include <random>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -19,15 +20,19 @@ using namespace callsign;
 
 namespace {
 
-// Файл во временной папке, который убирает за собой.
+// Файл в собственной временной папке, которая убирается за собой.
+// Папка у каждого запуска своя: наборы проверок могут идти на одном компьютере одновременно.
 struct TempFile {
-    explicit TempFile(const std::string& name)
-        : path(std::filesystem::temp_directory_path() / ("callsign_journal_test_" + name)) {
-        std::filesystem::remove(path);
+    explicit TempFile(const std::string& name) {
+        std::random_device random;
+        do {
+            folder = std::filesystem::temp_directory_path() / ("callsign_journal_" + std::to_string(random()));
+        } while (!std::filesystem::create_directory(folder));  // false: такая уже есть
+        path = folder / name;
     }
     ~TempFile() {
         std::error_code ignored;
-        std::filesystem::remove(path, ignored);
+        std::filesystem::remove_all(folder, ignored);
     }
     TempFile(const TempFile&) = delete;
     TempFile& operator=(const TempFile&) = delete;
@@ -40,6 +45,7 @@ struct TempFile {
         std::ofstream(path, std::ios::binary | std::ios::trunc) << bytes;
     }
 
+    std::filesystem::path folder;
     std::filesystem::path path;
 };
 
@@ -82,7 +88,7 @@ std::vector<std::uint64_t> record_battle(const std::filesystem::path& file, doub
     parts.journal = std::make_unique<WitnessedJournal>(file, seen);
     LoopSettings settings;
     settings.threads = threads;
-    Battle battle(lively::make_setup(16, 7), std::move(parts), {}, settings);
+    Battle battle(lively::make_setup(16, 7), std::move(parts), lively::make_catalog(), settings);
     battle.run_seconds(seconds);
     battle.finish();
     return seen;
@@ -119,7 +125,7 @@ TEST_CASE("запись: бой восстанавливается шаг за �
     REQUIRE(seen.size() == 601);
 
     const auto record = open_record(file.path);
-    CHECK(record->complete());
+    CHECK(record->state() == RecordState::Complete);
     REQUIRE(record->frame_count() == seen.size());
 
     // Бой должен быть содержательным, иначе проверка ничего не доказывает.
@@ -196,6 +202,7 @@ TEST_CASE("запись: начальная обстановка и катало
     catalog.weapons[1].name = "миномёт";
     catalog.weapons[1].kind = WeaponKind::Mortar;
     catalog.weapons[1].numbers.set("скорость", {0.1, 0.05, 0.2, Provenance::Source, "ссылка"});
+    catalog.body.set(Stance::Crouching, true, {1.0f, 0.9f, 1.2f, 0.3f, 0.4f});
     catalog.threats.push_back({"подлёт", {Protection::Overhead}, CanRespond::Rarely, {}});
 
     const TempFile file("setup");
@@ -204,7 +211,7 @@ TEST_CASE("запись: начальная обстановка и катало
     journal->finish();
 
     const auto record = open_record(file.path);
-    CHECK(record->complete());
+    CHECK(record->state() == RecordState::Complete);
     CHECK(record->frame_count() == 0);
     const BattleSetup& read = record->setup();
     CHECK(read.seed == setup.seed);
@@ -249,6 +256,12 @@ TEST_CASE("запись: начальная обстановка и катало
     REQUIRE(record->catalog().threats.size() == 1);
     CHECK(record->catalog().threats[0].saved_by == std::vector{Protection::Overhead});
     CHECK(record->catalog().threats[0].can_respond == CanRespond::Rarely);
+    const BodyShapes& body = record->catalog().body;
+    REQUIRE(body.contains(Stance::Crouching, true));
+    CHECK(body.at(Stance::Crouching, true).eye_m == 1.0f);
+    CHECK(body.at(Stance::Crouching, true).half_length_m == 0.4f);
+    CHECK_FALSE(body.contains(Stance::Crouching, false));
+    CHECK_FALSE(body.contains(Stance::Prone, true));
 }
 
 TEST_CASE("запись: решение, причина, доводы и отвергнутые варианты читаются как были") {
@@ -334,6 +347,13 @@ TEST_CASE("запись: находит решения без причины и�
     CHECK((found[0].tick == 1 && found[0].no_reason && !found[0].no_rejected));
     CHECK((found[1].tick == 2 && !found[1].no_reason && found[1].no_rejected));
     CHECK((found[2].tick == 3 && found[2].no_reason && !found[2].no_rejected));
+
+    // По оборванной записи ответа нет, а не «всё объяснено».
+    const std::string whole = file.bytes();
+    file.replace(whole.substr(0, whole.size() - 1));
+    const auto torn = open_record(file.path);
+    REQUIRE(torn->state() == RecordState::Torn);
+    CHECK_THROWS_AS(unexplained_decisions(*torn), std::runtime_error);
 }
 
 TEST_CASE("запись: у каждого решения учебного боя есть причина и отвергнутые варианты") {
@@ -348,11 +368,11 @@ TEST_CASE("запись: бой оборвался, записанное до о
         std::vector<std::uint64_t> seen;
         Parts parts = lively::make_parts();
         parts.journal = std::make_unique<WitnessedJournal>(file.path, seen);
-        Battle battle(lively::make_setup(16, 7), std::move(parts), {}, {});
+        Battle battle(lively::make_setup(16, 7), std::move(parts), lively::make_catalog(), {});
         battle.run_seconds(1.0);
         // Файл читается, пока бой ещё идёт: шаги не ждут своей очереди в памяти.
         const auto record = open_record(file.path);
-        CHECK_FALSE(record->complete());
+        CHECK(record->state() == RecordState::Torn);
         REQUIRE(record->frame_count() == seen.size());
         CHECK(digest(record->read(20)) == seen[20]);
     }
@@ -369,7 +389,7 @@ TEST_CASE("запись: бой оборвался, записанное до о
                 CHECK(last_count == 0);  // обрезано само начало
                 continue;
             }
-            CHECK_FALSE(record->complete());
+            CHECK(record->state() == RecordState::Torn);
             REQUIRE(record->frame_count() >= last_count);
             last_count = record->frame_count();
             if (last_count > 0) REQUIRE(digest(record->read(last_count - 1)) == seen[last_count - 1]);
@@ -377,7 +397,7 @@ TEST_CASE("запись: бой оборвался, записанное до о
         // Все шаги на месте, не хватает одного байта в конце.
         file.replace(whole.substr(0, whole.size() - 1));
         const auto record = open_record(file.path);
-        CHECK_FALSE(record->complete());
+        CHECK(record->state() == RecordState::Torn);
         CHECK(record->frame_count() == seen.size());
     }
 }
@@ -396,7 +416,7 @@ TEST_CASE("запись: порча файла видна, а не выдаёт�
         bool trouble = false;
         try {
             const auto record = open_record(file.path);
-            trouble = !record->complete();
+            trouble = record->state() != RecordState::Complete;
             for (std::size_t i = 0; i < record->frame_count(); ++i) {
                 try {
                     const RecordedFrame frame = record->read(i);
@@ -423,6 +443,80 @@ TEST_CASE("запись: порча файла видна, а не выдаёт�
         noticed += trouble ? 1 : 0;
     }
     CHECK(noticed == 30);
+}
+
+TEST_CASE("запись: пропавший, повторённый и испорченный шаг") {
+    // Размеры файла после каждого шага показывают, где в нём какой шаг лежит.
+    struct Sizes final : Journal {
+        Sizes(const std::filesystem::path& file, std::vector<std::size_t>& after_)
+            : path(file), inner(make_journal(file)), after(after_) {}
+        void begin(const BattleSetup& setup, const Catalog& catalog) override {
+            inner->begin(setup, catalog);
+            note();
+        }
+        void record(const Frame& frame) override {
+            inner->record(frame);
+            note();
+        }
+        void finish() override { inner->finish(); }
+        void note() { after.push_back(static_cast<std::size_t>(std::filesystem::file_size(path))); }
+        std::filesystem::path path;
+        std::unique_ptr<Journal> inner;
+        std::vector<std::size_t>& after;
+    };
+    const TempFile file("steps");
+    std::vector<std::size_t> after;  // шаг N занимает байты от after[N] до after[N + 1]
+    Parts parts = lively::make_parts();
+    parts.journal = std::make_unique<Sizes>(file.path, after);
+    Battle battle(lively::make_setup(4, 7), std::move(parts), lively::make_catalog(), {});
+    battle.run_seconds(2.0);
+    battle.finish();
+    const std::string whole = file.bytes();
+    REQUIRE(after.size() == 42);
+    REQUIRE(after.back() < whole.size());
+    std::vector<std::uint64_t> seen;
+    {
+        const auto record = open_record(file.path);
+        REQUIRE(record->state() == RecordState::Complete);
+        for (std::size_t i = 0; i < record->frame_count(); ++i) seen.push_back(digest(record->read(i)));
+    }
+    REQUIRE(seen.size() == 41);
+
+    const auto check_damaged_at = [&](const std::string& bytes, std::size_t step) {
+        file.replace(bytes);
+        const auto record = open_record(file.path);
+        CHECK(record->state() == RecordState::Damaged);
+        REQUIRE(record->frame_count() == step);
+        for (std::size_t i = 0; i < step; ++i) CHECK(digest(record->read(i)) == seen[i]);
+        CHECK_THROWS_AS(record->read(step), std::runtime_error);
+        CHECK_THROWS_AS(unexplained_decisions(*record), std::runtime_error);
+    };
+    const std::string step_10 = whole.substr(after[10], after[11] - after[10]);
+
+    SUBCASE("пропал шаг из середины") {
+        check_damaged_at(whole.substr(0, after[10]) + whole.substr(after[11]), 10);
+    }
+    SUBCASE("пропал последний шаг") {
+        check_damaged_at(whole.substr(0, after[40]) + whole.substr(after[41]), 40);
+    }
+    SUBCASE("шаг повторён") {
+        check_damaged_at(whole.substr(0, after[11]) + step_10 + whole.substr(after[11]), 11);
+    }
+    SUBCASE("лишнее после конца") { check_damaged_at(whole + "x", 41); }
+    SUBCASE("испорчен заголовок шага: это не обрыв") {
+        for (std::size_t i = 0; i < 20; ++i) {
+            std::string bytes = whole;
+            bytes[after[10] + i] = static_cast<char>(bytes[after[10] + i] ^ 1);
+            check_damaged_at(bytes, 10);
+        }
+    }
+    SUBCASE("испорчен любой байт конца") {
+        for (std::size_t i = after[41]; i < whole.size(); ++i) {
+            std::string bytes = whole;
+            bytes[i] = static_cast<char>(bytes[i] ^ 1);
+            check_damaged_at(bytes, 41);
+        }
+    }
 }
 
 TEST_CASE("запись: чужой, старый и отсутствующий файл") {

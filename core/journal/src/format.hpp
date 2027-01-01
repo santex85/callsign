@@ -10,7 +10,10 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <type_traits>
+#include <typeinfo>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -20,6 +23,7 @@
 // Как общие типы превращаются в байты и обратно.
 //
 // Файл: подпись, версия, отпечаток типов, затем куски. Кусок Head один, дальше Frame на каждый шаг, в конце End.
+// У куска Frame есть номер шага, у End число шагов. Поэтому пропавший или повторённый шаг виден сразу при открытии.
 // Кадр состоит из блоков: общий (события, решения, снаряды) и по fighter_blocks на каждого бойца.
 
 namespace callsign::record_format {
@@ -27,8 +31,9 @@ namespace callsign::record_format {
 using Bytes = std::vector<std::uint8_t>;
 
 inline constexpr std::string_view signature = "CALLSIGN";
-// Поднять, если смысл данных изменился, а названия полей нет: например, вставлено значение в середину enum.
-// Новые и переименованные поля ловит schema().
+// Поднять, если смысл данных изменился, а поля нет: вставлено или переставлено значение enum, число стало
+// в других единицах. Это само не поймается. Новое или переименованное поле не даст собрать код,
+// перестановку полей заметит schema().
 inline constexpr std::uint32_t version = 1;
 inline constexpr std::size_t whole_frame_every = 100;
 inline constexpr std::size_t fighter_blocks = 6;
@@ -38,9 +43,29 @@ enum class ChunkKind : std::uint32_t { Head = 1, Frame = 2, End = 3 };
 template <class T>
 concept Scalar = std::is_arithmetic_v<T> || std::is_enum_v<T>;
 
-// Поля перечислены один раз и для записи, и для чтения. Добавил поле в общий тип, и код не соберётся,
-// пока поле не появится здесь.
+template <class Named, class Placed>
+bool same_fields(const Named& named, const Placed& placed) {
+    if constexpr (!std::same_as<Named, Placed>) return false;
+    else {
+        return [&]<std::size_t... I>(std::index_sequence<I...>) {
+            return ((&std::get<I>(named) == &std::get<I>(placed)) && ...);
+        }(std::make_index_sequence<std::tuple_size_v<Named>>{});
+    }
+}
+
+// Поля перечислены один раз и для записи, и для чтения, под настоящими именами.
+// Их число сверяет structured binding, имена сверяет наследник Type##Names: в нём имя значит само поле типа.
+// in_order отвечает, стоят ли поля в типе в том же порядке, что и здесь.
 #define CALLSIGN_FIELDS(Type, ...)                               \
+    struct Type##Names : Type {                                  \
+        auto all() { return std::tie(__VA_ARGS__); }             \
+    };                                                           \
+    inline bool in_order(std::type_identity<Type>) {             \
+        Type##Names object;                                      \
+        const auto named = object.all();                         \
+        auto& [__VA_ARGS__] = static_cast<Type&>(object);        \
+        return same_fields(named, std::tie(__VA_ARGS__));        \
+    }                                                            \
     template <class Archive, class Value>                        \
         requires std::same_as<std::remove_const_t<Value>, Type>  \
     void fields(Archive& archive, Value& object) {               \
@@ -49,9 +74,9 @@ concept Scalar = std::is_arithmetic_v<T> || std::is_enum_v<T>;
         archive(__VA_ARGS__);                                    \
     }
 
-CALLSIGN_FIELDS(FighterId, id)
-CALLSIGN_FIELDS(WeaponId, id)
-CALLSIGN_FIELDS(ThreatTypeId, id)
+CALLSIGN_FIELDS(FighterId, value)
+CALLSIGN_FIELDS(WeaponId, value)
+CALLSIGN_FIELDS(ThreatTypeId, value)
 CALLSIGN_FIELDS(Vec3, x, y, z)
 CALLSIGN_FIELDS(Clock, tick, ticks_per_second)
 CALLSIGN_FIELDS(Pose, position, facing_rad, stance, exposed)
@@ -93,28 +118,39 @@ CALLSIGN_FIELDS(BattleSetup, seed, map, environment, fighters, scripted_launches
 CALLSIGN_FIELDS(Parameter, value, min, max, provenance, note)
 CALLSIGN_FIELDS(WeaponType, name, kind, numbers)
 CALLSIGN_FIELDS(ThreatType, name, saved_by, can_respond, numbers)
-CALLSIGN_FIELDS(Catalog, weapons, threats)
+CALLSIGN_FIELDS(BodyShape, eye_m, muzzle_m, top_m, half_width_m, half_length_m)
+CALLSIGN_FIELDS(Catalog, weapons, threats, body)
 
 #undef CALLSIGN_FIELDS
+
+// Размеры тела спрятаны внутри типа, поэтому перебираются по позам.
+template <class Visit>
+void each_body_shape(Visit&& visit) {
+    static_assert(sizeof(BodyShapes) == 6 * sizeof(std::optional<BodyShape>), "добавилась поза: перечислить её здесь");
+    for (const Stance stance : {Stance::Standing, Stance::Crouching, Stance::Prone}) {
+        for (const bool exposed : {false, true}) visit(stance, exposed);
+    }
+}
 
 // Блоки бойца: то, что меняется вместе, лежит вместе, тогда разница с прошлым шагом короткая.
 // Число вызовов block равно fighter_blocks.
 template <class BodyT, class MindT, class Block>
 void each_fighter_block(BodyT& body, MindT& mind, Block&& block) {
-    auto& [character, state, knowledge, order, activity, reason, decided_at] = mind;
+    // Новое поле не даст собрать код, пока не попадёт в один из блоков.
+    [[maybe_unused]] auto& [f1, f2, f3, f4, f5, f6, f7] = mind;
     block(body);
-    block(character, order);
-    block(state);
-    block(knowledge);
-    block(activity);
-    block(reason, decided_at);
+    block(mind.character, mind.order);
+    block(mind.state);
+    block(mind.knowledge);
+    block(mind.activity);
+    block(mind.reason, mind.decided_at);
 }
 
 // Общий блок кадра. Бойцы из bodies и minds идут своими блоками.
 template <class FrameT, class Block>
 void common_block(FrameT& frame, Block&& block) {
-    auto& [clock, bodies, minds, projectiles, events, decisions] = frame;
-    block(clock, projectiles, events, decisions);
+    [[maybe_unused]] auto& [f1, f2, f3, f4, f5, f6] = frame;
+    block(frame.clock, frame.projectiles, frame.events, frame.decisions);
 }
 
 class Writer {
@@ -168,6 +204,11 @@ private:
     void put(const ParameterTable& v) {
         put_size(v.all().size());
         for (const auto& [name, parameter] : v.all()) (*this)(name, parameter);
+    }
+    void put(const BodyShapes& v) {
+        each_body_shape([&](Stance stance, bool exposed) {
+            put(v.contains(stance, exposed) ? std::optional(v.at(stance, exposed)) : std::nullopt);
+        });
     }
     template <class T>
     void put(const T& v) {
@@ -252,6 +293,14 @@ private:
             v.set(std::move(name), std::move(parameter));
         }
     }
+    void get(BodyShapes& v) {
+        v = {};
+        each_body_shape([&](Stance stance, bool exposed) {
+            std::optional<BodyShape> shape;
+            get(shape);
+            if (shape) v.set(stance, exposed, *shape);
+        });
+    }
     template <class T>
     void get(T& v) {
         fields(*this, v);
@@ -297,8 +346,16 @@ private:
         text_ += '%';
         describe(std::type_identity<Parameter>{});
     }
+    void describe(std::type_identity<BodyShapes>) {
+        text_ += '#';
+        describe(std::type_identity<BodyShape>{});
+    }
     template <class T>
-    void describe(std::type_identity<T>) {
+    void describe(std::type_identity<T> type) {
+        if (!in_order(type)) {
+            throw std::logic_error("поля общего типа переставлены, поправить порядок в core/journal/src/format.hpp: " +
+                                   std::string(typeid(T).name()));
+        }
         T value{};
         fields(*this, value);
     }
@@ -390,17 +447,18 @@ inline void unpack(std::span<const std::uint8_t>& in, Bytes& block) {
 
 struct ChunkHeader {
     ChunkKind kind = ChunkKind::End;
+    std::uint32_t number = 0;  // Frame: номер шага. End: сколько всего шагов
     std::uint32_t size = 0;
     std::uint32_t hash = 0;  // содержимого
     std::uint32_t self_check = 0;
 
     std::uint32_t expected_self_check() const {
         Digest digest;
-        digest.all(kind, size, hash);
+        digest.all(kind, number, size, hash);
         return static_cast<std::uint32_t>(digest.value());
     }
 };
-inline constexpr std::size_t chunk_header_size = 16;
+inline constexpr std::size_t chunk_header_size = 20;
 inline constexpr std::size_t file_header_size = 8 + 4 + 8;
 
 inline std::uint32_t chunk_hash(std::span<const std::uint8_t> bytes) {

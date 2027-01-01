@@ -22,14 +22,22 @@ namespace callsign {
 // Не удалось записать: std::runtime_error. Шаги не по порядку: std::logic_error.
 std::unique_ptr<Journal> make_journal(std::filesystem::path file);
 
+enum class RecordState {
+    Complete,
+    Torn,     // файл кончился раньше боя: игра упала, или бой ещё идёт
+    Damaged,  // шаг с номером frame_count() испорчен, пропал или повторён, дальше читать нельзя
+};
+
 class BattleRecord : public RecordReader {
 public:
-    // false: у файла нет конца, бой оборвался или хвост испорчен. Кадры до обрыва доступны.
-    virtual bool complete() const = 0;
+    // Порядок и число шагов сверены при открытии. Содержимое шага сверяется в read.
+    // Если запись не целая, шаги до frame_count() всё равно доступны.
+    virtual RecordState state() const = 0;
 };
 
 // Не запись, другая версия или испорченное начало: std::runtime_error сразу.
-// Испорченный кадр: std::runtime_error из read. Номер больше последнего: std::out_of_range.
+// Испорченный шаг, в том числе всё после места порчи: std::runtime_error из read.
+// Шаг, которого в бою не было: std::out_of_range.
 // Одним читателем пользоваться из одного потока.
 std::unique_ptr<BattleRecord> open_record(const std::filesystem::path& file);
 
@@ -42,6 +50,7 @@ struct UnexplainedDecision {
 };
 
 // Проходит всю запись. Пустой ответ: у каждого решения есть причина и отвергнутые варианты.
-std::vector<UnexplainedDecision> unexplained_decisions(RecordReader& record);
+// Запись не Complete: std::runtime_error, потому что про остаток боя ничего не известно.
+std::vector<UnexplainedDecision> unexplained_decisions(BattleRecord& record);
 
 }  // namespace callsign

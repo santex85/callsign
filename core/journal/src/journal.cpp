@@ -33,7 +33,7 @@ public:
         Writer{now_}(setup, catalog);
         chunk_.clear();
         pack({}, now_, chunk_);
-        write_chunk(ChunkKind::Head);
+        write_chunk(ChunkKind::Head, 0);
     }
 
     void record(const Frame& frame) override {
@@ -63,7 +63,7 @@ public:
                 std::swap(*before++, now_);
             });
         }
-        write_chunk(ChunkKind::Frame);
+        write_chunk(ChunkKind::Frame, frames_);
         ++frames_;
     }
 
@@ -71,8 +71,7 @@ public:
         if (stage_ != Stage::Open) throw std::logic_error("журнал не начат или уже закончен");
         stage_ = Stage::Finished;
         chunk_.clear();
-        Writer{chunk_}(static_cast<std::uint64_t>(frames_));
-        write_chunk(ChunkKind::End);
+        write_chunk(ChunkKind::End, frames_);
         file_.close();
         check_file();
     }
@@ -87,11 +86,12 @@ private:
         file_.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
         check_file();
     }
-    void write_chunk(ChunkKind kind) {
-        if (chunk_.size() > UINT32_MAX) throw std::length_error("шаг боя слишком велик для записи");
-        ChunkHeader header{kind, static_cast<std::uint32_t>(chunk_.size()), chunk_hash(chunk_)};
+    void write_chunk(ChunkKind kind, std::size_t number) {
+        if (chunk_.size() > UINT32_MAX || number > UINT32_MAX) throw std::length_error("бой слишком велик для записи");
+        ChunkHeader header{kind, static_cast<std::uint32_t>(number), static_cast<std::uint32_t>(chunk_.size()),
+                           chunk_hash(chunk_)};
         Bytes bytes;
-        Writer{bytes}(header.kind, header.size, header.hash, header.expected_self_check());
+        Writer{bytes}(header.kind, header.number, header.size, header.hash, header.expected_self_check());
         write(bytes);
         write(chunk_);
         file_.flush();
@@ -127,9 +127,12 @@ public:
     const BattleSetup& setup() const override { return setup_; }
     const Catalog& catalog() const override { return catalog_; }
     std::size_t frame_count() const override { return frames_.size(); }
-    bool complete() const override { return complete_; }
+    RecordState state() const override { return state_; }
 
     RecordedFrame read(std::size_t frame) override {
+        if (frame >= frames_.size() && state_ == RecordState::Damaged) {
+            fail("файл испорчен, прочитать можно только шаги до " + std::to_string(frames_.size()));
+        }
         if (frame >= frames_.size()) {
             throw std::out_of_range("в записи нет шага " + std::to_string(frame) + ", всего их " +
                                     std::to_string(frames_.size()));
@@ -162,14 +165,18 @@ private:
         return static_cast<bool>(file_);
     }
 
-    // Пусто: дальше целых кусков нет.
+    // Пусто: целого куска здесь нет, причина в state_.
     std::optional<Chunk> read_chunk_header(std::uint64_t at) {
+        state_ = RecordState::Torn;
         Bytes bytes;
         if (!read_bytes(at, chunk_header_size, bytes)) return std::nullopt;
         Chunk chunk{at + chunk_header_size, {}};
         ChunkHeader& header = chunk.header;
-        Reader{bytes}(header.kind, header.size, header.hash, header.self_check);
-        if (header.self_check != header.expected_self_check()) return std::nullopt;
+        Reader{bytes}(header.kind, header.number, header.size, header.hash, header.self_check);
+        if (header.self_check != header.expected_self_check()) {
+            state_ = RecordState::Damaged;
+            return std::nullopt;
+        }
         if (header.size > file_size_ - chunk.at) return std::nullopt;
         return chunk;
     }
@@ -211,11 +218,14 @@ private:
         std::uint64_t at = frames_at_;
         while (const auto chunk = read_chunk_header(at)) {
             at = chunk->at + chunk->header.size;
-            if (chunk->header.kind == ChunkKind::Frame) {
+            const ChunkHeader& header = chunk->header;
+            const bool expected = header.number == frames_.size();
+            if (header.kind == ChunkKind::Frame && expected) {
                 frames_.push_back(*chunk);
                 continue;
             }
-            complete_ = chunk->header.kind == ChunkKind::End && at == file_size_;
+            const bool end = header.kind == ChunkKind::End && expected && at == file_size_;
+            state_ = end ? RecordState::Complete : RecordState::Damaged;
             return;
         }
     }
@@ -261,7 +271,7 @@ private:
     BattleSetup setup_;
     Catalog catalog_;
     std::vector<Chunk> frames_;
-    bool complete_ = false;
+    RecordState state_ = RecordState::Torn;
     std::vector<Bytes> blocks_;  // первый общий, дальше блоки бойцов
     std::size_t ready_ = 0;
     Bytes chunk_;
@@ -286,7 +296,10 @@ std::unique_ptr<BattleRecord> open_record(const std::filesystem::path& file) {
     return std::make_unique<FileRecord>(file);
 }
 
-std::vector<UnexplainedDecision> unexplained_decisions(RecordReader& record) {
+std::vector<UnexplainedDecision> unexplained_decisions(BattleRecord& record) {
+    if (record.state() != RecordState::Complete) {
+        throw std::runtime_error("запись боя не целая, обо всех решениях по ней судить нельзя");
+    }
     std::vector<UnexplainedDecision> result;
     for (std::size_t i = 0; i < record.frame_count(); ++i) {
         const RecordedFrame frame = record.read(i);
