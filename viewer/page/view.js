@@ -1,0 +1,737 @@
+// Рисование и кнопки. Весь счёт в battle.js.
+'use strict';
+(() => {
+  const $ = id => document.getElementById(id);
+  const battle = openBattle(JSON.parse($('film').textContent));
+  const {film, words, fighters, perSecond} = battle;
+  const COLOR = {side: ['#1d5fc4', '#c4261d'], belief: '#7a1fa2', bullet: '#e07b00', guess: '#6b5a3c'};
+  const mapSize = {x: film.map.width * film.map.cell_mm / 1000, y: film.map.height * film.map.cell_mm / 1000};
+
+  let time = 0;          // в шагах, дробное
+  let playing = false;
+  let chosen = null;     // номер бойца
+  let drawn = true;      // пора перерисовать
+  const view = {x: mapSize.x / 2, y: mapSize.y / 2, scale: 1};  // центр в метрах, точек экрана на метр
+
+  // --- Мелочи для разметки. Текст из записи попадает на страницу только как текст ---
+  function make(tag, props = {}, ...children) {
+    const {class: name, style, ...rest} = props;
+    const node = Object.assign(document.createElement(tag), rest);
+    if (name) node.className = name;
+    if (style) Object.assign(node.style, style);
+    node.append(...children.filter(c => c !== null && c !== undefined));
+    return node;
+  }
+  // JSON превратил бы «не число» и бесконечность в одно и то же.
+  const keyOf = v => JSON.stringify(v, (_, x) => (typeof x === 'number' ? String(x) : x));
+  const share = v => (Number.isFinite(v) ? v : 0);  // длина полоски, само число рядом словом
+  const capital = s => s.charAt(0).toUpperCase() + s.slice(1);
+
+  // --- Земля: рисуется один раз, точка на клетку ---
+  const ground = (() => {
+    const {width, height} = film.map;
+    const h = battle.heights();
+    const canvas = make('canvas', {width, height});
+    const g = canvas.getContext('2d');
+    const image = g.createImageData(width, height);
+    const mix = (a, b, t) => a + (b - a) * Math.min(1, t);
+    for (let y = 0; y < height; ++y) {
+      for (let x = 0; x < width; ++x) {
+        const at = y * width + x;
+        const up = h[at] / 100;
+        const deep = [66, 50, 30], flat = [219, 207, 162], high = [158, 98, 48];
+        const to = up < 0 ? deep : high;
+        const share = up < 0 ? Math.sqrt(-up / 2.5) : Math.sqrt(up / 1.5);
+        // Свет с северо-запада, чтобы были видны скаты.
+        const west = h[at - (x > 0 ? 1 : 0)], north = h[at + (y + 1 < height ? width : 0)];
+        const shade = Math.max(-28, Math.min(28, (h[at] * 2 - west - north) * 0.5));
+        const out = ((height - 1 - y) * width + x) * 4;
+        for (let c = 0; c < 3; ++c) image.data[out + c] = mix(flat[c], to[c], share) + shade;
+        image.data[out + 3] = 255;
+      }
+    }
+    g.putImageData(image, 0, 0);
+    return canvas;
+  })();
+  const MATERIAL = ['#8a6a3c', '#6b4a26', '#a5523a', '#8f9296', '#6d7780', '#5f8a45'];
+  const FOLIAGE = 5;
+
+  // --- Карта ---
+  const map = $('map');
+  const g = map.getContext('2d');
+  let wide = 0, tall = 0;
+  const sx = x => wide / 2 + (x - view.x) * view.scale;
+  const sy = y => tall / 2 - (y - view.y) * view.scale;
+  const wholeScale = () => Math.min(wide / mapSize.x, tall / mapSize.y) * 0.98;
+
+  function fit() {
+    const old = wholeScale();
+    const atWhole = !wide || Math.abs(view.scale - old) < 1e-6;
+    const ratio = devicePixelRatio || 1;
+    const box = $('field').getBoundingClientRect();
+    wide = box.width;
+    tall = box.height;
+    map.width = Math.round(wide * ratio);
+    map.height = Math.round(tall * ratio);
+    g.setTransform(ratio, 0, 0, ratio, 0, 0);
+    if (atWhole) showWhole();
+    drawn = true;
+  }
+  function showWhole() {
+    view.x = mapSize.x / 2;
+    view.y = mapSize.y / 2;
+    view.scale = wholeScale();
+    drawn = true;
+  }
+  function zoom(factor, px = wide / 2, py = tall / 2) {
+    const x = view.x + (px - wide / 2) / view.scale, y = view.y - (py - tall / 2) / view.scale;
+    view.scale = Math.max(wholeScale() * 0.8, Math.min(120, view.scale * factor));
+    view.x = x - (px - wide / 2) / view.scale;
+    view.y = y + (py - tall / 2) / view.scale;
+    drawn = true;
+  }
+
+  function drawGround() {
+    g.fillStyle = '#c9ccc0';
+    g.fillRect(0, 0, wide, tall);
+    g.drawImage(ground, sx(0), sy(mapSize.y), mapSize.x * view.scale, mapSize.y * view.scale);
+    for (const [x0, y0, x1, y1, , material] of film.map.obstacles) {
+      g.globalAlpha = material === FOLIAGE ? 0.55 : 0.85;
+      g.fillStyle = MATERIAL[material];
+      g.fillRect(sx(x0 / 100), sy(y1 / 100), (x1 - x0) / 100 * view.scale, (y1 - y0) / 100 * view.scale);
+    }
+    g.globalAlpha = 1;
+  }
+
+  function line(points, color, width, dash = []) {
+    g.beginPath();
+    points.forEach((p, i) => (i ? g.lineTo(sx(p.x), sy(p.y)) : g.moveTo(sx(p.x), sy(p.y))));
+    g.strokeStyle = color;
+    g.lineWidth = width;
+    g.setLineDash(dash);
+    g.stroke();
+    g.setLineDash([]);
+  }
+  function ring(x, y, radius, color, width, dash = []) {
+    g.beginPath();
+    g.arc(sx(x), sy(y), radius, 0, 7);
+    g.strokeStyle = color;
+    g.lineWidth = width;
+    g.setLineDash(dash);
+    g.stroke();
+    g.setLineDash([]);
+  }
+
+  function tag(text, x, y, color) {
+    g.font = 'bold 12px system-ui, sans-serif';
+    g.textBaseline = 'middle';
+    g.lineWidth = 4;
+    g.strokeStyle = '#ffffffd0';
+    g.strokeText(text, x, y);
+    g.fillStyle = color;
+    g.fillText(text, x, y);
+  }
+
+  // Что в голове у выбранного бойца: приказ, маршрут, цель, отвергнутые места, где он думает, что враг.
+  function drawMind(i, tick) {
+    const pose = battle.pose(i, time);
+    if (pose.condition !== OUT.active) return;
+    for (const t of battle.known(i, tick).threats) {
+      const spread = Math.max(0.05, t.error);
+      g.beginPath();
+      g.moveTo(sx(pose.x), sy(pose.y));
+      g.arc(sx(pose.x), sy(pose.y), 14 * view.scale, -t.direction - spread, -t.direction + spread);
+      g.closePath();
+      g.globalAlpha = 0.12 + 0.3 * t.confidence / 100;
+      g.fillStyle = COLOR.belief;
+      g.fill();
+      g.globalAlpha = 1;
+      if (t.source) {
+        line([{x: t.source.x - 1, y: t.source.y - 1}, {x: t.source.x + 1, y: t.source.y + 1}], COLOR.belief, 3);
+        line([{x: t.source.x - 1, y: t.source.y + 1}, {x: t.source.x + 1, y: t.source.y - 1}], COLOR.belief, 3);
+      }
+    }
+    const order = battle.order(i, tick);
+    if (order.kind !== 0) {
+      ring(order.x, order.y, Math.max(5, order.radius * view.scale), '#2c7d4f', 2, [10, 6]);
+      tag('приказ', sx(order.x) + 7, sy(order.y), '#1d6039');
+    }
+    const choice = battle.choice(i, battle.choiceIndex(i, tick));
+    (choice ? choice.rejected : []).forEach((o, k) => {
+      if (!battle.hasTarget(o.kind)) return;
+      ring(o.x, o.y, 8, '#555', 1.5);
+      tag(String(k + 1), sx(o.x) - 3, sy(o.y), '#555');
+    });
+    for (const c of battle.known(i, tick).contacts) {
+      const seen = battle.contactView(i, c, tick);
+      if (seen.friend && !seen.wrong) continue;  // своих, узнанных верно, не обводим
+      g.globalAlpha = 0.35 + 0.65 * share(c.confidence) / 100;
+      ring(c.x, c.y, Math.max(13, c.error * view.scale), COLOR.belief, 2, [5, 4]);
+      g.globalAlpha = 1;
+      if (seen.wrong) tag(seen.friend ? 'думает: свой' : 'думает: враг', sx(c.x) + 16, sy(c.y), COLOR.belief);
+    }
+    const a = battle.activity(i, tick);
+    if (a.phase !== 0) return;
+    if (a.kind === 1) {
+      const rest = a.route.length ? a.route.slice(nearestLeg(pose, a.route)) : [{x: a.x, y: a.y}];
+      line([pose, ...rest], '#fff', 5);
+      line([pose, ...rest], COLOR.side[fighters[i].side], 2.5, [8, 5]);
+      ring(a.x, a.y, 6, COLOR.side[fighters[i].side], 2.5);
+    } else if (battle.hasTarget(a.kind)) {
+      line([pose, {x: a.x, y: a.y}], COLOR.side[fighters[i].side] + '90', 1.5, [3, 5]);
+    }
+  }
+  // К какой точке маршрута боец сейчас идёт: конец отрезка, к которому он ближе всего.
+  function nearestLeg(pose, route) {
+    let best = 0, least = Infinity;
+    for (let k = 1; k < route.length; ++k) {
+      const a = route[k - 1], b = route[k];
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const t = Math.max(0, Math.min(1, ((pose.x - a.x) * dx + (pose.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+      const far = Math.hypot(a.x + dx * t - pose.x, a.y + dy * t - pose.y);
+      if (far < least - 0.01) [best, least] = [k, far];
+    }
+    return least < 0.5 ? best : 0;
+  }
+
+  const flares = battle.marks.filter(m => m.kind === MARK.flare);
+  function drawFlares(tick) {
+    for (const m of flares) {
+      if (tick < m.tick || tick - m.tick >= m.detail) continue;
+      const glow = g.createRadialGradient(sx(m.x), sy(m.y), 0, sx(m.x), sy(m.y), 45 * view.scale);
+      glow.addColorStop(0, '#fff6a8a0');
+      glow.addColorStop(1, '#fff6a800');
+      g.fillStyle = glow;
+      g.fillRect(0, 0, wide, tall);
+      ring(m.x, m.y, 7, '#b88a00', 3);
+    }
+  }
+
+  function drawFire(tick) {
+    for (const f of battle.flightsBetween(tick - 2, tick)) {
+      const slow = Math.hypot(f.x1 - f.x0, f.y1 - f.y0) < 5;  // мина или граната: точка, а не черта
+      if (slow && f.tick !== tick) continue;
+      if (!slow) line([{x: f.x0, y: f.y0}, {x: f.x1, y: f.y1}], COLOR.bullet, 1.5);
+      else {
+        g.beginPath();
+        g.arc(sx(f.x1), sy(f.y1), 4, 0, 7);
+        g.fillStyle = '#222';
+        g.fill();
+      }
+    }
+    for (const m of battle.marksBetween(tick - 2 * perSecond, tick)) {
+      const age = (time - m.tick) / perSecond;
+      if (m.kind === MARK.shot && age < 0.2) {
+        g.beginPath();
+        g.arc(sx(m.x), sy(m.y), 6, 0, 7);
+        g.fillStyle = '#ffd23c';
+        g.fill();
+        if (m.cause >= 0) {
+          const a = battle.pose(m.cause, m.tick).facing;
+          line([m, {x: m.x + 5 * Math.cos(a), y: m.y + 5 * Math.sin(a)}], COLOR.guess, 1.5, [2, 3]);
+        }
+      } else if ((m.kind === MARK.nearMiss || m.kind === MARK.hit) && m.from && age < 0.25) {
+        line([m.from, m], COLOR.guess, 1.5, [2, 3]);
+      } else if (m.kind === MARK.explosion) {
+        g.globalAlpha = Math.max(0, 1 - age / 1.6);
+        g.beginPath();
+        g.arc(sx(m.x), sy(m.y), (1 + 4 * Math.min(1, age * 2)) * view.scale, 0, 7);
+        g.fillStyle = '#4a3a2a90';
+        g.fill();
+        g.strokeStyle = '#ff8a1e';
+        g.lineWidth = 3;
+        g.stroke();
+        g.globalAlpha = 1;
+      } else if (m.kind === MARK.incoming && age < 1.5) {
+        ring(m.x, m.y, 10 + 10 * (1 - age / 1.5), '#a02000', 2, [4, 4]);
+      }
+      if (m.kind === MARK.hit && age < 1.5) {
+        const p = battle.pose(m.target, time);
+        ring(p.x, p.y, 14 + 10 * age, '#d4001a', 4);
+      }
+    }
+  }
+
+  function drawFighter(i) {
+    const pose = battle.pose(i, time);
+    const x = sx(pose.x), y = sy(pose.y);
+    const side = fighters[i].side;
+    const size = Math.max(8, Math.min(14, view.scale * 0.8));
+    g.save();
+    g.translate(x, y);
+    if (i === chosen) {
+      g.beginPath();
+      g.arc(0, 0, size + 7, 0, 7);
+      g.strokeStyle = '#ffd400';
+      g.lineWidth = 4;
+      g.stroke();
+    }
+    if (pose.condition === OUT.dead) {
+      g.beginPath();
+      for (const k of [-1, 1]) {
+        g.moveTo(-size * 0.7, -size * 0.7 * k);
+        g.lineTo(size * 0.7, size * 0.7 * k);
+      }
+      g.strokeStyle = '#fff';
+      g.lineWidth = 6;
+      g.stroke();
+      g.strokeStyle = '#4a4a4a';
+      g.lineWidth = 3;
+      g.stroke();
+      g.restore();
+      return;
+    }
+    g.rotate(-pose.facing);
+    if (pose.condition === OUT.active) {
+      g.beginPath();
+      g.moveTo(size * 2.1, 0);
+      g.lineTo(size * 0.7, -size * 0.7);
+      g.lineTo(size * 0.7, size * 0.7);
+      g.closePath();
+      g.fillStyle = pose.exposed ? '#111' : '#fff';
+      g.strokeStyle = COLOR.side[side];
+      g.lineWidth = 1.5;
+      g.fill();
+      g.stroke();
+    }
+    // Стоит: крупный. Пригнулся: меньше. Лежит: вытянут.
+    const long = pose.stance === 2 ? size * 1.35 : pose.stance === 1 ? size * 0.8 : size;
+    const across = pose.stance === 2 ? size * 0.62 : long;
+    g.beginPath();
+    if (side === 0) g.ellipse(0, 0, long, across, 0, 0, 7);
+    else {
+      g.moveTo(long * 1.25, 0);
+      g.lineTo(0, across * 1.25);
+      g.lineTo(-long * 1.25, 0);
+      g.lineTo(0, -across * 1.25);
+      g.closePath();
+    }
+    g.fillStyle = pose.condition === OUT.active ? COLOR.side[side] : '#777';
+    g.strokeStyle = '#fff';
+    g.lineWidth = 2;
+    g.fill();
+    g.stroke();
+    g.rotate(pose.facing);
+    if (battle.wounds(i, Math.floor(time)).length) {
+      g.beginPath();
+      const a = size * 0.9, b = -size * 1.1;
+      g.rect(a - 2, b - 6, 4, 12);
+      g.rect(a - 6, b - 2, 12, 4);
+      g.lineWidth = 3;
+      g.stroke();
+      g.fillStyle = '#d4001a';
+      g.fill();
+    }
+    g.restore();
+  }
+
+  // --- Причины над бойцами. Подписи не должны закрывать друг друга и других бойцов ---
+  const places = new Map();  // где подпись стояла в прошлый раз, чтобы не прыгала
+  function wrap(text, limit) {
+    const lines = [''];
+    for (const word of text.split(' ')) {
+      if (lines[lines.length - 1] && (lines[lines.length - 1] + ' ' + word).length > limit) lines.push(word);
+      else lines[lines.length - 1] += (lines[lines.length - 1] ? ' ' : '') + word;
+    }
+    return lines;
+  }
+  function drawLabels(tick) {
+    const mode = $('labels').value;
+    // Углы заняты кнопками и условными знаками.
+    const taken = [{x: wide - 190, y: 0, w: 190, h: 46}, {x: 0, y: tall - 46, w: 140, h: 46}];
+    const boxes = [];
+    const spots = fighters.map((_, i) => {
+      const p = battle.pose(i, time);
+      return {i, x: sx(p.x), y: sy(p.y), condition: p.condition};
+    });
+    const hits = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+    const free = box => box.x >= 2 && box.y >= 2 && box.x + box.w <= wide - 2 && box.y + box.h <= tall - 2 &&
+      !taken.some(t => hits(box, t)) && !spots.some(s => hits(box, {x: s.x - 8, y: s.y - 8, w: 16, h: 16}));
+    const shown = s => mode === 'all' || (mode === 'ours' && fighters[s.i].side === 0) || s.i === chosen;
+    const order = [...spots].sort((a, b) => (b.i === chosen) - (a.i === chosen) || a.i - b.i);
+    for (const s of order) {
+      if (s.x < 0 || s.y < 0 || s.x > wide || s.y > tall) continue;
+      const f = fighters[s.i];
+      const index = battle.choiceIndex(s.i, tick);
+      const text = s.condition !== OUT.active ? words.condition[s.condition]
+        : index < 0 ? 'ещё ничего не решал' : battle.choice(s.i, index).chosen.text || 'причина не записана';
+      const variants = mode !== 'none' && shown(s) ? [wrap(text, 24), []] : [[]];
+      for (const lines of variants) {
+        g.font = '12px system-ui, sans-serif';
+        let w = Math.max(0, ...lines.map(l => g.measureText(l).width));
+        g.font = 'bold 12px system-ui, sans-serif';
+        w = Math.max(w, g.measureText(f.name).width) + 12;
+        const h = 18 + 14 * lines.length;
+        const around = [];
+        for (const gap of [14, 40, 75]) {
+          around.push([-w / 2, -h - gap], [-w / 2, gap], [gap, -h / 2], [-w - gap, -h / 2],
+            [gap * 0.7, -h - gap * 0.7], [-w - gap * 0.7, -h - gap * 0.7], [gap * 0.7, gap * 0.7], [-w - gap * 0.7, gap * 0.7]);
+        }
+        const key = s.i + ':' + (lines.length > 0);
+        const first = places.get(key);
+        const tries = first === undefined ? around.keys() : [first, ...around.keys()];
+        let box = null;
+        for (const k of tries) {
+          const b = {x: s.x + around[k][0], y: s.y + around[k][1], w, h};
+          if (!free(b)) continue;
+          box = b;
+          places.set(key, k);
+          break;
+        }
+        if (!box) continue;
+        taken.push(box);
+        boxes.push({...box, s, f, lines});
+        break;
+      }
+    }
+    // Сначала все выноски, потом все подписи: линия не должна зачёркивать чужой текст.
+    for (const {x, y, w, h, s, f} of boxes) {
+      g.beginPath();
+      g.moveTo(s.x, s.y);
+      g.lineTo(Math.max(x, Math.min(s.x, x + w)), Math.max(y, Math.min(s.y, y + h)));
+      g.strokeStyle = COLOR.side[f.side];
+      g.lineWidth = 1.5;
+      g.stroke();
+    }
+    g.textBaseline = 'top';
+    for (const {x, y, w, h, s, f, lines} of boxes) {
+      g.fillStyle = s.i === chosen ? '#fff6c9' : '#fffffff0';
+      g.beginPath();
+      g.roundRect(x, y, w, h, 4);
+      g.fill();
+      g.fillStyle = COLOR.side[f.side];
+      g.fillRect(x, y, 3, h);
+      g.fillStyle = '#1f2320';
+      g.font = 'bold 12px system-ui, sans-serif';
+      g.fillText(f.name, x + 7, y + 3);
+      g.font = '12px system-ui, sans-serif';
+      lines.forEach((l, k) => g.fillText(l, x + 7, y + 17 + 14 * k));
+    }
+  }
+
+  function drawScale() {
+    const span = [1, 2, 5, 10, 20, 50, 100].find(m => m * view.scale >= 60) || 200;
+    const x = wide - 14 - span * view.scale, y = tall - 14;
+    g.strokeStyle = g.fillStyle = '#1f2320';
+    g.lineWidth = 2;
+    g.beginPath();
+    g.moveTo(x, y - 5);
+    g.lineTo(x, y);
+    g.lineTo(wide - 14, y);
+    g.lineTo(wide - 14, y - 5);
+    g.stroke();
+    g.font = '12px system-ui, sans-serif';
+    g.textBaseline = 'bottom';
+    g.textAlign = 'right';
+    g.fillText(span + ' м, север вверху', wide - 14, y - 6);
+    g.textAlign = 'left';
+  }
+
+  // --- Правая колонка. Каждый кусок перестраивается, только когда изменился ---
+  const pieces = new Map();
+  function piece(name, key, build) {
+    let p = pieces.get(name);
+    if (!p) {
+      p = {key: null, node: make('div')};
+      pieces.set(name, p);
+      $('panel').append(p.node);
+    }
+    if (p.key === key) return;
+    p.key = key;
+    p.node.replaceChildren(...build().filter(Boolean));
+  }
+  function clearPanel() {
+    pieces.clear();
+    $('panel').replaceChildren();
+  }
+  function weights(list) {
+    const most = Math.max(1, ...list.map(a => Math.abs(share(a.weight))));
+    return make('div', {class: 'bars'}, ...[...list].sort((a, b) => Math.abs(share(b.weight)) - Math.abs(share(a.weight))).flatMap(a => [
+      make('span', {}, a.name),
+      make('i', {}, make('b', {class: a.weight >= 0 ? 'for' : 'against', style: {width: Math.abs(share(a.weight)) / most * 50 + '%'}})),
+      make('span', {}, signedText(a.weight)),
+    ]));
+  }
+  function levels(list) {
+    return make('div', {class: 'bars level'}, ...list.flatMap(([name, value]) => [
+      make('span', {}, name), make('i', {}, make('b', {style: {width: Math.max(0, Math.min(100, share(value))) + '%'}})), make('span', {}, percentText(value)),
+    ]));
+  }
+
+  function jumpList(items, tick, limit) {
+    const now = lastAt(items.length, k => items[k].tick, tick);
+    const from = Math.max(0, Math.min(now - Math.floor(limit / 2), items.length - limit));
+    return make('ol', {}, ...items.slice(from, from + limit).map((e, k) =>
+      make('li', {class: [e.event ? 'event' : '', from + k === now ? 'now' : '', e.tick > tick ? 'later' : ''].join(' ')},
+        make('button', {onclick: () => jump(e.tick)}, make('span', {class: 'soft'}, battle.clock(e.tick)), make('span', {}, e.text)))));
+  }
+
+  let story = {who: undefined, items: []};
+  function storyOf(who) {
+    if (story.who === who) return story.items;
+    const own = i => [
+      ...battle.turns(i).map(t => ({tick: t.tick, text: t.text || 'причина не записана'})),
+      ...battle.events(i).map(e => ({...e, event: true})),
+    ];
+    const items = who !== null ? own(who)
+      : fighters.flatMap((f, i) => battle.events(i).filter(e => /^(Ранение|Теперь|Перевязался|Страх)/.test(e.text))
+        .map(e => ({tick: e.tick, text: f.name + '. ' + e.text, event: true})));
+    items.sort((a, b) => a.tick - b.tick);
+    story = {who, items};
+    return items;
+  }
+
+  function showPanel(tick) {
+    const items = storyOf(chosen);
+    const now = lastAt(items.length, k => items[k].tick, tick);
+    if (chosen === null) {
+      piece('hello', '', () => [
+        make('h2', {style: {borderColor: 'transparent', paddingLeft: 0}}, 'Нажми на бойца'),
+        make('p', {}, 'Здесь появится, что он делает и почему, от чего отказался, что знает о враге и как себя чувствует.'),
+        make('p', {class: 'soft'}, 'Пробел: пуск и пауза. Стрелки: к прошлому и следующему решению. Колесо приближает карту.'),
+        make('h3', {}, 'Главное в бою'),
+      ]);
+      piece('story', now, () => [items.length ? jumpList(items, tick, 30) : make('p', {}, 'Раненых в этом бою нет.')]);
+      return;
+    }
+    const i = chosen, f = fighters[i];
+    const pose = battle.pose(i, tick);
+    const a = battle.activity(i, tick);
+    const index = battle.choiceIndex(i, tick);
+    const c = battle.choice(i, index);
+    const wounds = battle.wounds(i, tick);
+    const ammo = battle.ammo(i, tick);
+    const head = [pose.condition, pose.stance, pose.exposed, a.kind, a.phase, a.since, keyOf(ammo), keyOf(wounds)].join();
+    piece('head', head, () => [
+      make('h2', {class: f.side ? 'theirs' : 'ours'}, f.name),
+      make('p', {}, pose.condition !== OUT.active ? capital(words.condition[pose.condition])
+        : capital(words.stance[pose.stance]) + (pose.exposed ? ', высунулся' : '') + '. ' +
+          (index < 0 ? 'Ещё ничего не делал' : 'Дело: ' + words.action[a.kind] + ' (' + words.phase[a.phase] + ')')),
+      make('p', {class: 'soft'}, (f.weapon < 0 ? 'Без оружия' : words.weapon[f.weapon] + ': ' + ammo.loaded + ', в запасе ' + ammo.spare) +
+        '. Гранат ' + ammo.grenades + ', бинтов ' + ammo.bandages),
+      ...wounds.map(w => make('p', {style: {color: '#b00014'}}, 'Рана: ' + words.region[w.region] + ', тяжесть ' + percentText(w.severity) + ', ' +
+        (w.bleeding === 0 ? 'кровь остановлена' : 'кровь идёт, ' + percentText(w.bleeding)))),
+    ]);
+    piece('why', index + ',' + pose.condition, () => !c ? [make('h3', {}, 'Почему'), make('p', {}, 'Решений ещё не было.')] : [
+      make('h3', {}, battle.whyTitle(i, tick)),
+      make('p', {class: 'why'}, c.chosen.text || 'Причина не записана'),
+      make('p', {class: 'soft'}, battle.chosenText(i, index) + ', ' + scoreText(c.chosen.score)),
+      weights(c.chosen.arguments),
+      make('h3', {}, 'От чего отказался'),
+      ...(c.rejected.length ? c.rejected.map((o, k) => make('div', {class: 'other'},
+        make('p', {}, make('b', {}, k + 1 + '. ' + battle.optionText(i, c.tick, o)), ' ', make('span', {class: 'soft'}, scoreText(o.score))),
+        make('p', {}, o.text || 'Причина не записана'), weights(o.arguments)))
+        : [make('p', {}, 'Других вариантов не записано.')]),
+    ]);
+    const order = battle.orderText(i, tick);
+    piece('order', order, () => [make('h3', {}, 'Приказ'), make('p', {}, order)]);
+    const s = battle.state(i, tick);
+    piece('state', keyOf(s), () => [
+      make('h3', {}, 'Состояние: ' + words.fear[s.fearStage]),
+      levels([['подавлен огнём', s.suppression], ['страх', s.fear], ['усталость', s.fatigue], ['стресс', s.stress],
+        ['потеря крови', s.bloodLoss], ['верит командиру', s.trust], ['опыт', s.experience]]),
+      s.hoursAwake === 0 ? null : make('p', {class: 'soft'}, 'Без сна, часов: ' + (Number.isFinite(s.hoursAwake) ? s.hoursAwake : 'не число')),
+    ]);
+    const known = battle.known(i, tick);
+    const threats = known.threats.map(t => battle.threatText(i, t, tick));
+    // Сначала ошибки, потом враги и неопознанные, свои в конце.
+    const people = known.contacts.map(k => battle.contactView(i, k, tick)).sort((x, y) => y.wrong - x.wrong || x.friend - y.friend);
+    piece('known', keyOf([threats, people]), () => [
+      make('h3', {}, 'Что знает о бое (может ошибаться)'),
+      ...threats.map(t => make('p', {}, t)),
+      ...people.map(k => make('p', k.wrong ? {style: {color: COLOR.belief, fontWeight: 600}} : {}, k.text)),
+      threats.length + people.length ? null : make('p', {}, 'Ничего'),
+    ]);
+    piece('character', '', () => [
+      make('h3', {}, 'Характер'),
+      levels(['хладнокровие', 'дисциплина', 'инициатива', 'забота о своих', 'наблюдательность', 'выносливость'].map((n, k) => [n, f.character[k]])),
+    ]);
+    piece('story', now, () => [make('h3', {}, 'Весь его бой, нажми, чтобы перейти'), jumpList(items, tick, 24)]);
+  }
+
+  // --- Список бойцов ---
+  const buttons = fighters.map((f, i) => {
+    const b = make('button', {class: f.side ? 'theirs' : 'ours', onclick: () => choose(i)}, make('b', {}, f.name), make('small', {}));
+    return b;
+  });
+  for (const [side, title] of [[0, 'Свои'], [1, 'Противник']]) {
+    $('roster').append(make('h2', {}, title), ...buttons.filter((_, i) => fighters[i].side === side));
+  }
+  function showRoster(tick) {
+    buttons.forEach((b, i) => {
+      const {condition} = battle.pose(i, tick);
+      const index = battle.choiceIndex(i, tick);
+      const text = condition !== OUT.active ? words.condition[condition] : index < 0 ? '' : battle.choice(i, index).chosen.text;
+      if (b.lastChild.textContent !== text) b.lastChild.textContent = b.title = text;
+      b.classList.toggle('out', condition !== OUT.active);
+      b.setAttribute('aria-pressed', i === chosen);
+    });
+  }
+
+  // --- Полоса времени: сверху взрывы и ранения, снизу решения ---
+  const strip = $('strip');
+  function drawStrip() {
+    const ratio = devicePixelRatio || 1;
+    const w = strip.clientWidth, c = strip.getContext('2d');
+    strip.width = Math.round(w * ratio);
+    strip.height = Math.round(26 * ratio);
+    c.setTransform(ratio, 0, 0, ratio, 0, 0);
+    const at = tick => 8 + (w - 16) * tick / Math.max(1, battle.lastTick);
+    for (const m of battle.marks) {
+      if (m.kind !== MARK.explosion && m.kind !== MARK.hit) continue;
+      c.fillStyle = m.kind === MARK.hit ? '#d4001a' : '#a79f90';
+      c.fillRect(at(m.tick) - 1, m.kind === MARK.hit ? 0 : 4, m.kind === MARK.hit ? 3 : 2, m.kind === MARK.hit ? 13 : 9);
+    }
+    fighters.forEach((f, i) => {
+      if (chosen !== null && chosen !== i) return;
+      c.fillStyle = COLOR.side[f.side];
+      c.globalAlpha = chosen === null ? 0.35 : 1;
+      for (const t of battle.turns(i)) c.fillRect(at(t.tick) - 1, 16, 2, 10);
+    });
+    c.globalAlpha = 1;
+    $('whose').textContent = 'Полоса: красное ранения, серое взрывы, снизу решения' + (chosen === null ? ' всех' : ': ' + fighters[chosen].name);
+  }
+
+  // --- Управление ---
+  function choose(i) {
+    chosen = i === chosen ? null : i;
+    clearPanel();
+    $('panel').scrollTop = 0;
+    drawStrip();
+    drawn = true;
+  }
+  function jump(tick) {
+    time = Math.max(0, Math.min(battle.lastTick, tick));
+    drawn = true;
+  }
+  function play(on) {
+    if (on && time >= battle.lastTick) time = 0;
+    playing = on;
+    $('play').textContent = on ? '❚❚ Пауза' : '▶ Пуск';
+  }
+  function step(way) {
+    play(false);
+    const tick = battle.nextChoice(chosen, Math.floor(time), way);
+    jump(tick === null ? (way > 0 ? battle.lastTick : 0) : tick);
+  }
+  $('play').onclick = () => play(!playing);
+  $('back').onclick = () => step(-1);
+  $('forward').onclick = () => step(1);
+  $('closer').onclick = () => zoom(1.5);
+  $('farther').onclick = () => zoom(1 / 1.5);
+  $('whole').onclick = showWhole;
+  $('labels').onchange = e => {
+    e.target.blur();
+    drawn = true;
+  };
+  $('speed').onchange = e => e.target.blur();
+  $('seek').max = battle.lastTick;
+  $('seek').oninput = e => jump(Number(e.target.value));
+  strip.onclick = e => jump(Math.round((e.offsetX - 8) / (strip.clientWidth - 16) * battle.lastTick));
+  addEventListener('keydown', e => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.target.tagName === 'SELECT') return;
+    if (e.code === 'Space') {
+      // Иначе пробел ещё раз нажал бы кнопку, на которую только что нажали мышью. Кнопки нажимает Enter.
+      if (e.target !== document.body) e.target.blur();
+      play(!playing);
+    }
+    else if (e.code === 'ArrowLeft') step(-1);
+    else if (e.code === 'ArrowRight') step(1);
+    else if (e.code === 'Escape' && chosen !== null) choose(chosen);
+    else return;
+    e.preventDefault();
+  });
+
+  const fingers = new Map();
+  let moved = 0;
+  map.onpointerdown = e => {
+    map.setPointerCapture(e.pointerId);
+    if (!fingers.size) moved = 0;
+    fingers.set(e.pointerId, {x: e.offsetX, y: e.offsetY});
+  };
+  map.onpointermove = e => {
+    const old = fingers.get(e.pointerId);
+    if (!old) return;
+    const other = [...fingers].find(([id]) => id !== e.pointerId);
+    if (other) {
+      const o = other[1];
+      const before = Math.hypot(old.x - o.x, old.y - o.y), after = Math.hypot(e.offsetX - o.x, e.offsetY - o.y);
+      if (before > 0 && after > 0) zoom(after / before, (e.offsetX + o.x) / 2, (e.offsetY + o.y) / 2);
+      moved = 99;
+    } else {
+      view.x -= (e.offsetX - old.x) / view.scale;
+      view.y += (e.offsetY - old.y) / view.scale;
+      moved += Math.hypot(e.offsetX - old.x, e.offsetY - old.y);
+    }
+    fingers.set(e.pointerId, {x: e.offsetX, y: e.offsetY});
+    drawn = true;
+  };
+  map.onpointercancel = e => fingers.delete(e.pointerId);
+  map.onpointerup = e => {
+    fingers.delete(e.pointerId);
+    if (moved > 5) return;
+    let best = null, least = 22;
+    fighters.forEach((_, i) => {
+      const p = battle.pose(i, time);
+      const far = Math.hypot(sx(p.x) - e.offsetX, sy(p.y) - e.offsetY);
+      if (far < least) [best, least] = [i, far];
+    });
+    if (best !== null ? best !== chosen : chosen !== null) choose(best === null ? chosen : best);
+  };
+  map.addEventListener('wheel', e => {
+    e.preventDefault();
+    zoom(Math.exp(-e.deltaY * 0.0015), e.offsetX, e.offsetY);
+  }, {passive: false});
+
+  // --- Кадр ---
+  let before = null, rested = 0;
+  function frame(now) {
+    if (playing && before !== null) {
+      time = Math.min(battle.lastTick, time + Math.min(250, now - before) / 1000 * perSecond * Number($('speed').value));
+      if (time >= battle.lastTick) play(false);
+      drawn = true;
+    }
+    before = now;
+    if (drawn) {
+      drawn = false;
+      const tick = Math.floor(time);
+      drawGround();
+      drawFlares(tick);
+      if (chosen !== null) drawMind(chosen, tick);
+      for (const want of [false, true]) {  // упавшие снизу, чтобы не закрывали живых
+        fighters.forEach((_, i) => { if ((battle.pose(i, time).condition === OUT.active) === want) drawFighter(i); });
+      }
+      drawFire(tick);
+      drawLabels(tick);
+      drawScale();
+      $('seek').value = tick;
+      $('clock').textContent = battle.clock(tick) + ' из ' + battle.clock(battle.lastTick);
+      // Текст чаще десяти раз в секунду не прочитать.
+      if (!playing || now - rested > 100) {
+        rested = now;
+        showPanel(tick);
+        showRoster(tick);
+      }
+    }
+    requestAnimationFrame(frame);
+  }
+
+  if (film.note) {
+    $('note').textContent = film.note;
+    $('note').hidden = false;
+  }
+  if (film.state !== 'complete') {
+    $('broken').textContent = film.state === 'torn' ? 'Запись оборвана: бой показан до места обрыва.' : 'Запись испорчена: показана только целая часть боя.';
+    $('broken').hidden = false;
+  }
+  if (film.file) document.title = film.file + ', бой сверху';
+  $('setting').textContent = (film.file ? 'Запись: ' + film.file + '. ' : '') + 'Бойцов ' + fighters.length + ', свет ' + film.light + '%' + (film.haze_m ? ', в дымке видно на ' + film.haze_m + ' м' : '');
+  new ResizeObserver(() => { fit(); drawStrip(); }).observe($('field'));
+
+  // Ссылка вида #t=75&f=Б открывает нужный миг и бойца.
+  const wanted = new URLSearchParams(location.hash.slice(1));
+  if (wanted.has('t')) jump(Math.round(Number(wanted.get('t')) * perSecond) || 0);
+  const who = fighters.findIndex(f => f.name === wanted.get('f'));
+  if (who >= 0) choose(who);
+  requestAnimationFrame(frame);
+})();
