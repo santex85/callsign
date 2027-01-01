@@ -123,7 +123,7 @@ TEST_CASE("от мин сверху укрывают щели и блиндаж,
     for (const Vec2 p : {Vec2{31, 25}, Vec2{79, 25}, Vec2{74, 14}}) {
         const Vec3 floor{p.x, p.y, land().height_at(p)};
         INFO(p.x, " ", p.y);
-        CHECK(floor.z <= -1.5f);
+        CHECK(floor.z + body_shape(Stance::Standing, false).top_m <= 0.0f);  // стоящий не упирается в перекрытие
         CHECK(land().has_overhead_cover(floor));
     }
     for (const Vec2 p : defenders) CHECK_FALSE(land().has_overhead_cover({p.x, p.y, land().height_at(p)}));
@@ -156,6 +156,20 @@ TEST_CASE("пулемёт из посадки достаёт левую ячей
         CHECK_FALSE(sees(gun, aiming(right_cell)));
         CHECK_FALSE(can_hit(gun, aiming(right_cell)));
         CHECK_FALSE(can_hit(aiming(right_cell), gun));
+    }
+}
+
+TEST_CASE("с левого края второй позиции пулемётчика не видно, правее видно") {
+    const Pose gunner = at(enemy_gun, Stance::Crouching, true);
+    for (const Vec2 p : {Vec2{18, 35}, defenders[0], defenders[1], Vec2{33.5f, 34.35f}}) {
+        INFO(p.x, " ", p.y);
+        CHECK_FALSE(sees(aiming(p), gunner));
+    }
+    // Вслепую сквозь листву долетает часть пуль. От самого края, (18, 35), все линии закрыты стволами.
+    for (const Vec2 p : {defenders[0], defenders[1]}) CHECK(can_hit(aiming(p), gunner));
+    for (const Vec2 p : {Vec2{35, 35}, defenders[2], defenders[3], left_cell}) {
+        INFO(p.x, " ", p.y);
+        CHECK(sees(aiming(p), gunner));
     }
 }
 
