@@ -1,0 +1,60 @@
+#include "callsign/app/assemble.hpp"
+
+#include <string>
+
+#include "callsign/actions/stub.hpp"
+#include "callsign/ballistics/stub.hpp"
+#include "callsign/decision/stub.hpp"
+#include "callsign/journal/stub.hpp"
+#include "callsign/knowledge/stub.hpp"
+#include "callsign/navigation/stub.hpp"
+#include "callsign/perception/stub.hpp"
+#include "callsign/state/stub.hpp"
+#include "callsign/terrain/stub.hpp"
+
+namespace callsign {
+namespace {
+
+void add_group(BattleSetup& setup, std::uint32_t count, Side side, float first_row_m, float row_step_m, float facing_rad) {
+    constexpr std::uint32_t in_row = 24;
+    for (std::uint32_t i = 0; i < count; ++i) {
+        FighterSpec fighter;
+        fighter.name = (side == Side::Ours ? "свой " : "чужой ") + std::to_string(i + 1);
+        fighter.side = side;
+        fighter.pose.position = {4.0f + 4.0f * static_cast<float>(i % in_row),
+                                 first_row_m + row_step_m * static_cast<float>(i / in_row), 0.0f};
+        fighter.pose.facing_rad = facing_rad;
+        setup.fighters.push_back(fighter);
+    }
+}
+
+}  // namespace
+
+// Приняли часть: заменить её строку на настоящую, остальные не трогать.
+Parts assemble_parts(const MapDesc& map) {
+    Parts parts;
+    parts.terrain = make_stub_terrain(map);
+    parts.navigation = make_stub_navigation();
+    parts.perception = make_stub_perception();
+    parts.knowledge = make_stub_knowledge();
+    parts.state = make_stub_state();
+    parts.decision = make_stub_decision();
+    parts.actions = make_stub_actions();
+    parts.ballistics = make_stub_ballistics();
+    parts.journal = make_stub_journal();
+    return parts;
+}
+
+BattleSetup make_empty_battle(std::uint32_t ours, std::uint32_t theirs, std::uint64_t seed) {
+    constexpr float half_pi = 1.57079633f;
+    BattleSetup setup;
+    setup.seed = seed;
+    setup.map = make_flat_map(100.0f, 100.0f);
+    // Ряды сжимаются, чтобы любое число бойцов поместилось в свою половину карты.
+    const auto step = [](std::uint32_t count) { return 40.0f / static_cast<float>(count / 24 + 1); };
+    add_group(setup, ours, Side::Ours, 5.0f, step(ours), half_pi);
+    add_group(setup, theirs, Side::Theirs, 95.0f, -step(theirs), -half_pi);
+    return setup;
+}
+
+}  // namespace callsign

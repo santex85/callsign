@@ -1,0 +1,76 @@
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <variant>
+
+#include "callsign/contracts/fighter.hpp"
+#include "callsign/contracts/ids.hpp"
+#include "callsign/contracts/math.hpp"
+
+namespace callsign {
+
+struct ShotFired {
+    WeaponId weapon;
+    Vec3 muzzle;
+};
+
+// Пуля, осколок или взрыв прошли рядом с бойцом.
+struct NearMiss {
+    FighterId target;
+    WeaponId weapon;
+    Vec3 closest_point;
+    Vec3 travel_direction;  // единичный вектор, куда летело
+    float distance_m = 0.0f;
+};
+
+struct Hit {
+    FighterId target;
+    WeaponId weapon;
+    Vec3 travel_direction;
+    Wound wound;
+};
+
+struct Explosion {
+    WeaponId weapon;
+    Vec3 position;
+};
+
+enum class SoundKind : std::uint8_t { Shot, BulletCrack, Incoming, Explosion, Footsteps, Reload, Voice };
+
+// Звук слышат те, кто ближе audible_radius_m. Точное место знает только часть «зрение и слух».
+struct Sound {
+    SoundKind kind = SoundKind::Shot;
+    Vec3 origin;
+    float audible_radius_m = 0.0f;
+};
+
+// Боец закончил перевязку себя. Рану меняет часть «состояние».
+struct SelfAid {
+    FighterId target;
+    std::uint32_t wound_index = 0;
+    float bleeding_stopped = 0.0f;  // 0..1, сколько кровотечения убрано
+};
+
+using EventBody = std::variant<ShotFired, NearMiss, Hit, Explosion, Sound, SelfAid>;
+
+// Событие с настоящим виновником. Виновника видит журнал, бойцам цикл отдаёт только body.
+struct Event {
+    std::optional<FighterId> cause;
+    EventBody body;
+};
+
+// Кого событие касается лично. Пусто: никого конкретного.
+inline std::optional<FighterId> event_target(const EventBody& body) {
+    if (const auto* miss = std::get_if<NearMiss>(&body)) return miss->target;
+    if (const auto* hit = std::get_if<Hit>(&body)) return hit->target;
+    if (const auto* aid = std::get_if<SelfAid>(&body)) return aid->target;
+    return std::nullopt;
+}
+
+// Резкая опасность: боец думает сразу, не дожидаясь своей очереди.
+inline bool is_sharp_danger(const EventBody& body) {
+    return std::holds_alternative<NearMiss>(body) || std::holds_alternative<Hit>(body);
+}
+
+}  // namespace callsign

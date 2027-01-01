@@ -1,0 +1,6 @@
+callsign_add_tests(contracts)
+foreach(part IN LISTS CALLSIGN_PARTS)
+  add_subdirectory(${part})
+endforeach()
+callsign_add_tests(loop LINK callsign_loop)
+callsign_add_tests(app LINK callsign_app)

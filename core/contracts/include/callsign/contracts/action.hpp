@@ -1,0 +1,68 @@
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "callsign/contracts/fighter.hpp"
+#include "callsign/contracts/math.hpp"
+
+namespace callsign {
+
+enum class ActionKind : std::uint8_t {
+    Wait,
+    MoveTo,
+    ChangeStance,
+    Peek,
+    Shoot,
+    Reload,
+    ThrowGrenade,
+    BandageSelf,
+};
+
+struct Action {
+    ActionKind kind = ActionKind::Wait;
+    Vec3 target;  // куда бежать, смотреть, стрелять. Это мнение бойца, а не правда
+    Stance stance = Stance::Crouching;
+};
+
+enum class ActionPhase : std::uint8_t { Running, Done, Failed, Interrupted };
+
+// Ход выполнения. Всё, что нужно запомнить между шагами, лежит здесь, а не внутри части.
+struct ActionProgress {
+    Action action;
+    ActionPhase phase = ActionPhase::Done;
+    float elapsed_s = 0.0f;
+    std::vector<Vec3> route;
+    std::uint32_t route_step = 0;
+};
+
+// Доводы, из которых складывается решение.
+enum class Argument : std::uint8_t { Threat, State, Character, Order, RiskLimit, Trust, Knowledge, Supplies, Cover };
+
+struct WeighedArgument {
+    Argument argument = Argument::Threat;
+    float weight = 0.0f;  // плюс за поступок, минус против
+};
+
+// Причина: короткая фраза для игрока и доводы для разбора.
+struct Reason {
+    std::string text;
+    std::vector<WeighedArgument> arguments;
+};
+
+struct RejectedOption {
+    Action action;
+    float score = 0.0f;
+    Reason reason;
+};
+
+struct Decision {
+    bool keep_current = false;  // продолжать начатое, поле action тогда не читается
+    Action action;
+    float score = 0.0f;
+    Reason reason;
+    std::vector<RejectedOption> rejected;
+};
+
+}  // namespace callsign

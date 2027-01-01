@@ -1,0 +1,2 @@
+add_library(callsign_contracts INTERFACE)
+target_include_directories(callsign_contracts INTERFACE include)

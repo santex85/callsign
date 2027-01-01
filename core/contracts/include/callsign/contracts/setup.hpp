@@ -1,0 +1,44 @@
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "callsign/contracts/ballistics.hpp"
+#include "callsign/contracts/fighter.hpp"
+#include "callsign/contracts/knowledge.hpp"
+#include "callsign/contracts/map.hpp"
+
+namespace callsign {
+
+struct FighterSpec {
+    std::string name;
+    Side side = Side::Ours;
+    Pose pose;
+    Loadout loadout;
+    Character character;
+    FighterState state;
+    Order order;
+    Knowledge knowledge;  // что боец уже знает к началу боя
+};
+
+struct Environment {
+    float light = 1.0f;  // 0 полная темнота, 1 ясный день
+};
+
+// Огонь по сценарию: миномёт из-за края карты или пуля неизвестно откуда.
+struct ScriptedLaunch {
+    Tick tick = 0;
+    Launch launch;
+};
+
+// Всё, с чего начинается бой. Число бойцов это длина списка fighters.
+struct BattleSetup {
+    std::uint64_t seed = 0;
+    MapDesc map;
+    Environment environment;
+    std::vector<FighterSpec> fighters;
+    std::vector<ScriptedLaunch> scripted_launches;
+};
+
+}  // namespace callsign

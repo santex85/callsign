@@ -1,0 +1,109 @@
+#pragma once
+
+#include <cstdint>
+#include <memory>
+#include <span>
+#include <vector>
+
+#include "callsign/contracts/parts.hpp"
+#include "callsign/loop/workers.hpp"
+
+namespace callsign {
+
+// Все числа здесь временные, пока их не уточнит замер на настоящих частях.
+// Двадцать шагов в секунду взяты из плана.
+struct LoopSettings {
+    int ticks_per_second = 20;
+    unsigned threads = 1;  // 0: сколько есть у процессора
+
+    // Как часто боец принимает решение, в шагах.
+    int think_under_fire_ticks = 4;  // 5 раз в секунду
+    int think_contact_ticks = 7;     // около 3 раз в секунду
+    int think_quiet_ticks = 20;      // раз в секунду
+    float under_fire_s = 5.0f;       // сколько после пули рядом боец считается под огнём
+
+    float cover_search_m = 30.0f;
+    std::uint32_t cover_count = 8;
+    float nearby_cell_m = 10.0f;
+};
+
+struct LoopStats {
+    std::uint64_t decisions = 0;
+    std::uint64_t sharp_reactions = 0;  // решения вне очереди из-за резкой опасности
+};
+
+// Один бой. Каждый шаг состоит из двух половин:
+// 1. Думают все сразу, в нескольких потоках, глядя на неизменный мир прошлого шага.
+//    Каждый пишет только в свою ячейку.
+// 2. Изменения применяются в одном потоке по порядку номеров.
+// Поэтому результат не зависит от числа потоков.
+//
+// События шага доходят до бойцов на следующем шаге, через 50 мс.
+class Battle {
+public:
+    Battle(BattleSetup setup, Parts parts, const Catalog& catalog, LoopSettings settings);
+
+    void step();
+    void run_seconds(double seconds);
+    // Закрывает журнал. После этого шагать нельзя.
+    void finish();
+
+    const Clock& clock() const { return clock_; }
+    std::span<const Body> bodies() const { return bodies_; }
+    std::span<const Mind> minds() const { return minds_; }
+    std::span<const Event> events() const { return events_; }
+    std::span<const DecisionRecord> decisions() const { return decisions_; }
+    const Projectiles& projectiles() const { return projectiles_; }
+    const LoopStats& stats() const { return stats_; }
+    unsigned threads() const { return workers_.threads(); }
+
+    // Отпечаток всего состояния боя, включая события и решения последнего шага.
+    std::uint64_t digest() const;
+
+private:
+    struct Schedule {
+        Tick next_think = 0;
+        Tick under_fire_until = -1;
+    };
+    // Что дошло до бойца с прошлого шага.
+    struct Inbox {
+        std::vector<EventBody> own_events;
+        std::vector<Sound> sounds;
+    };
+    struct Thought {
+        Knowledge knowledge;
+        FighterState state;
+        std::optional<Decision> decision;
+        Schedule schedule;
+        bool sharp = false;
+    };
+
+    void deliver_events();
+    Thought think(std::size_t index) const;
+    void apply();
+    int think_period(const Schedule& schedule, const Knowledge& knowledge) const;
+    WorldView world() const;
+    void record();
+
+    BattleSetup setup_;
+    Parts parts_;
+    LoopSettings settings_;
+    Workers workers_;
+    Clock clock_;
+
+    std::vector<Body> bodies_;
+    std::vector<Mind> minds_;
+    std::vector<Schedule> schedules_;
+    Projectiles projectiles_;
+    std::vector<Event> events_;
+    std::vector<DecisionRecord> decisions_;
+    std::size_t next_scripted_ = 0;
+
+    SpatialIndex nearby_;
+    std::vector<Inbox> inboxes_;
+    std::vector<Thought> thoughts_;
+    LoopStats stats_;
+    bool finished_ = false;
+};
+
+}  // namespace callsign

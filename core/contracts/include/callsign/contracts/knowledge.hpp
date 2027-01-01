@@ -1,0 +1,61 @@
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <variant>
+#include <vector>
+
+#include "callsign/contracts/clock.hpp"
+#include "callsign/contracts/event.hpp"
+#include "callsign/contracts/fighter.hpp"
+#include "callsign/contracts/threat.hpp"
+
+namespace callsign {
+
+// Ощущения: единственный путь, которым сведения о мире попадают в голову бойца.
+
+struct SeenFighter {
+    FighterId subject;  // только чтобы узнать того же человека снова
+    std::optional<Side> side;  // пусто: не понял, свой или чужой
+    Vec3 position;             // как показалось
+    float position_error_m = 0.0f;
+    Stance stance = Stance::Standing;
+    bool firing = false;
+};
+
+struct HeardSound {
+    SoundKind kind = SoundKind::Shot;
+    Vec3 direction;
+    float direction_error_rad = 0.0f;
+    std::optional<float> distance_m;
+};
+
+// Почувствовал на себе: пролетело рядом или попало.
+struct FeltDanger {
+    WeaponId weapon;
+    Vec3 from_direction;
+    float direction_error_rad = 0.0f;
+    float distance_m = 0.0f;  // ноль: попало
+};
+
+using Percept = std::variant<SeenFighter, HeardSound, FeltDanger>;
+
+// Что боец помнит о другом человеке.
+struct Contact {
+    std::uint32_t id = 0;              // номер внутри памяти этого бойца
+    std::optional<FighterId> subject;  // пусто: только слышал
+    std::optional<Side> side;
+    Vec3 last_position;
+    float position_error_m = 0.0f;
+    float confidence = 0.0f;  // 0..1, падает со временем
+    Tick last_noticed = 0;
+};
+
+// Картина боя в голове бойца. Может быть неверной.
+struct Knowledge {
+    std::vector<Contact> contacts;
+    std::vector<Threat> threats;
+    std::uint32_t next_contact_id = 0;
+};
+
+}  // namespace callsign

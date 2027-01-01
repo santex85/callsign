@@ -1,0 +1,222 @@
+#include "callsign/loop/battle.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <stdexcept>
+#include <string>
+#include <utility>
+
+#include "callsign/contracts/digest.hpp"
+
+namespace callsign {
+namespace {
+
+void require(bool ok, const char* message) {
+    if (!ok) throw std::invalid_argument(message);
+}
+
+void check_settings(const LoopSettings& s) {
+    require(s.ticks_per_second > 0, "ticks_per_second должно быть больше нуля");
+    require(s.think_under_fire_ticks > 0 && s.think_contact_ticks > 0 && s.think_quiet_ticks > 0,
+            "частота решений должна быть больше нуля");
+    require(s.nearby_cell_m > 0.0f, "nearby_cell_m должно быть больше нуля");
+}
+
+void check_parts(const Parts& p) {
+    require(p.terrain && p.navigation && p.perception && p.knowledge && p.state && p.decision && p.actions &&
+                p.ballistics && p.journal,
+            "не все части подключены");
+}
+
+void check_position(const Body& body) {
+    if (!is_finite(body.pose.position)) {
+        throw std::logic_error("у бойца " + std::to_string(body.id.value) + " положение не число");
+    }
+}
+
+}  // namespace
+
+Battle::Battle(BattleSetup setup, Parts parts, const Catalog& catalog, LoopSettings settings)
+    : setup_(std::move(setup)),
+      parts_(std::move(parts)),
+      settings_((check_settings(settings), settings)),
+      workers_(settings.threads) {
+    check_parts(parts_);
+    clock_.ticks_per_second = settings_.ticks_per_second;
+
+    const std::size_t count = setup_.fighters.size();
+    for (std::size_t i = 0; i < count; ++i) {
+        const FighterSpec& spec = setup_.fighters[i];
+        const FighterId id{static_cast<std::uint32_t>(i)};
+        bodies_.push_back(Body{id, spec.side, spec.pose, spec.loadout, spec.state.condition});
+        check_position(bodies_.back());
+        minds_.push_back(Mind{spec.character, spec.state, spec.knowledge, spec.order, ActionProgress{}});
+        schedules_.emplace_back();
+    }
+    inboxes_.resize(count);
+    thoughts_.resize(count);
+    std::stable_sort(setup_.scripted_launches.begin(), setup_.scripted_launches.end(),
+                     [](const ScriptedLaunch& a, const ScriptedLaunch& b) { return a.tick < b.tick; });
+    nearby_.rebuild(bodies_, settings_.nearby_cell_m);
+
+    parts_.journal->begin(setup_, catalog);
+    record();
+}
+
+WorldView Battle::world() const { return {bodies_, nearby_, setup_.environment}; }
+
+void Battle::step() {
+    if (finished_) throw std::logic_error("бой уже закончен");
+    ++clock_.tick;
+    deliver_events();
+    workers_.for_each(bodies_.size(), [this](std::size_t i) { thoughts_[i] = think(i); });
+    apply();
+    record();
+}
+
+void Battle::run_seconds(double seconds) {
+    const auto ticks = static_cast<Tick>(std::llround(seconds * settings_.ticks_per_second));
+    for (Tick i = 0; i < ticks; ++i) step();
+}
+
+void Battle::finish() {
+    if (finished_) return;
+    finished_ = true;
+    parts_.journal->finish();
+}
+
+void Battle::deliver_events() {
+    for (Inbox& inbox : inboxes_) {
+        inbox.own_events.clear();
+        inbox.sounds.clear();
+    }
+    for (const Event& event : events_) {
+        if (const auto target = event_target(event.body)) inboxes_.at(target->value).own_events.push_back(event.body);
+        if (const auto* sound = std::get_if<Sound>(&event.body)) {
+            nearby_.for_each_near(ground(sound->origin), sound->audible_radius_m,
+                                  [&](FighterId id) { inboxes_[id.value].sounds.push_back(*sound); });
+        }
+    }
+}
+
+int Battle::think_period(const Schedule& schedule, const Knowledge& knowledge) const {
+    if (clock_.tick <= schedule.under_fire_until) return settings_.think_under_fire_ticks;
+    if (!knowledge.contacts.empty() || !knowledge.threats.empty()) return settings_.think_contact_ticks;
+    return settings_.think_quiet_ticks;
+}
+
+Battle::Thought Battle::think(std::size_t index) const {
+    const Body& body = bodies_[index];
+    const Mind& mind = minds_[index];
+    const Inbox& inbox = inboxes_[index];
+    const RandomSource random(setup_.seed, clock_.tick);
+
+    Thought thought{mind.knowledge, mind.state, std::nullopt, schedules_[index], false};
+    if (body.condition == Condition::Dead) return thought;
+
+    bool sharp = std::any_of(inbox.own_events.begin(), inbox.own_events.end(), is_sharp_danger);
+    if (sharp) {
+        thought.schedule.under_fire_until =
+            clock_.tick + static_cast<Tick>(std::lround(settings_.under_fire_s * static_cast<float>(settings_.ticks_per_second)));
+    }
+
+    if (body.condition == Condition::Active) {
+        const std::vector<Percept> percepts = parts_.perception->observe(
+            {clock_, random.stream(RandomUse::Perception, body.id), world(), body, mind.character, mind.state,
+             inbox.own_events, inbox.sounds});
+        KnowledgeResult known = parts_.knowledge->update({clock_, random.stream(RandomUse::Knowledge, body.id), body.pose,
+                                                          mind.character, mind.state, mind.knowledge, percepts});
+        thought.knowledge = std::move(known.knowledge);
+        sharp = sharp || known.sharp_danger;
+    }
+
+    thought.state = parts_.state->update({clock_, random.stream(RandomUse::State, body.id), mind.character, mind.state,
+                                          thought.knowledge, mind.activity, inbox.own_events});
+    if (thought.state.condition != Condition::Active) return thought;
+
+    const bool on_schedule = clock_.tick >= thought.schedule.next_think;
+    // Закончил дело: сразу решает, что дальше, а не стоит до своей очереди.
+    const bool idle = mind.activity.phase != ActionPhase::Running;
+    if (!on_schedule && !sharp && !idle) return thought;
+
+    std::vector<CoverSpot> covers;
+    if (!thought.knowledge.threats.empty()) {
+        covers = parts_.navigation->find_cover(
+            {body.pose.position, thought.knowledge.threats, settings_.cover_search_m, settings_.cover_count});
+    }
+    thought.decision = parts_.decision->decide({clock_, random.stream(RandomUse::Decision, body.id), body, mind.character,
+                                                thought.state, thought.knowledge, mind.order, mind.activity, covers});
+    thought.sharp = sharp && !on_schedule;
+    // Сдвиг на номер бойца: иначе все думали бы в один и тот же шаг, и он был бы самым долгим.
+    const Tick period = think_period(thought.schedule, thought.knowledge);
+    thought.schedule.next_think = clock_.tick + period - (clock_.tick + static_cast<Tick>(index)) % period;
+    return thought;
+}
+
+void Battle::apply() {
+    const RandomSource random(setup_.seed, clock_.tick);
+    events_.clear();
+    decisions_.clear();
+    std::vector<Launch> launches;
+
+    for (std::size_t i = 0; i < bodies_.size(); ++i) {
+        Body& body = bodies_[i];
+        Mind& mind = minds_[i];
+        Thought& thought = thoughts_[i];
+        mind.knowledge = std::move(thought.knowledge);
+        mind.state = std::move(thought.state);
+        body.condition = mind.state.condition;
+        schedules_[i] = thought.schedule;
+
+        if (body.condition != Condition::Active) {
+            if (mind.activity.phase == ActionPhase::Running) mind.activity.phase = ActionPhase::Interrupted;
+            continue;
+        }
+        if (thought.decision) {
+            ++stats_.decisions;
+            if (thought.sharp) ++stats_.sharp_reactions;
+            // Продолжать нечего, если прошлое дело уже закончено: тогда боец просто ждёт решения дальше.
+            if (!thought.decision->keep_current) {
+                mind.activity = ActionProgress{thought.decision->action, ActionPhase::Running, 0.0f, {}, 0};
+            }
+            decisions_.push_back({body.id, std::move(*thought.decision)});
+        }
+        if (mind.activity.phase != ActionPhase::Running) continue;
+
+        ActionResult result = parts_.actions->advance(
+            {clock_, random.stream(RandomUse::Actions, body.id), body, mind.character, mind.state, mind.activity});
+        body.pose = result.pose;
+        body.loadout = result.loadout;
+        check_position(body);
+        mind.activity = std::move(result.progress);
+        for (Launch& launch : result.launches) {
+            launch.shooter = body.id;
+            launches.push_back(launch);
+        }
+        for (EventBody& event : result.events) events_.push_back({body.id, std::move(event)});
+    }
+
+    for (; next_scripted_ < setup_.scripted_launches.size(); ++next_scripted_) {
+        const ScriptedLaunch& scripted = setup_.scripted_launches[next_scripted_];
+        if (scripted.tick > clock_.tick) break;
+        launches.push_back(scripted.launch);
+    }
+
+    nearby_.rebuild(bodies_, settings_.nearby_cell_m);
+    BallisticsResult flight = parts_.ballistics->advance({clock_, random, world(), projectiles_, launches});
+    projectiles_ = std::move(flight.projectiles);
+    for (Event& event : flight.events) events_.push_back(std::move(event));
+}
+
+void Battle::record() {
+    parts_.journal->record({clock_, bodies_, minds_, projectiles_.flying, events_, decisions_});
+}
+
+std::uint64_t Battle::digest() const {
+    Digest d;
+    d.all(clock_.tick, bodies_, minds_, projectiles_, events_, decisions_);
+    for (const Schedule& s : schedules_) d.all(s.next_think, s.under_fire_until);
+    return d.value();
+}
+
+}  // namespace callsign

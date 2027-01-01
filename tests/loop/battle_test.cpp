@@ -1,0 +1,243 @@
+#include "callsign/loop/battle.hpp"
+
+#include <atomic>
+#include <limits>
+#include <mutex>
+#include <set>
+#include <stdexcept>
+#include <string>
+
+#include "doctest/doctest.h"
+#include "lively_parts.hpp"
+
+using namespace callsign;
+
+namespace {
+
+LoopSettings with_threads(unsigned threads) {
+    LoopSettings settings;
+    settings.threads = threads;
+    return settings;
+}
+
+// Отпечаток после каждого шага: расхождение видно там, где началось.
+std::vector<std::uint64_t> history(unsigned threads, std::uint64_t seed, int ticks) {
+    Battle battle(lively::make_setup(60, seed), lively::make_parts(), {}, with_threads(threads));
+    std::vector<std::uint64_t> result;
+    for (int i = 0; i < ticks; ++i) {
+        battle.step();
+        result.push_back(battle.digest());
+    }
+    return result;
+}
+
+FighterSpec at(float x, float y) {
+    FighterSpec fighter;
+    fighter.pose.position = {x, y, 0};
+    return fighter;
+}
+
+// Решение, которое только считает вызовы.
+struct CountingDecision final : DecisionPart {
+    std::vector<Tick>* calls;
+    explicit CountingDecision(std::vector<Tick>& c) : calls(&c) {}
+    Decision decide(const DecisionInput& in) const override {
+        calls->push_back(in.clock.tick);
+        return {};
+    }
+};
+
+struct EndlessActions final : Actions {
+    ActionResult advance(const ActionInput& in) const override {
+        return {in.self.pose, in.self.loadout, in.progress, {}, {}};
+    }
+};
+
+// Превращает каждый выстрел в пролёт рядом с бойцом 0.
+struct AlwaysNearMiss final : Ballistics {
+    BallisticsResult advance(const BallisticsInput& in) const override {
+        BallisticsResult result;
+        for (const Launch& launch : in.launches) result.events.push_back({launch.shooter, NearMiss{{0}, {}, {}, {}, 1.0f}});
+        return result;
+    }
+};
+
+struct Silent final : Ballistics {
+    BallisticsResult advance(const BallisticsInput& in) const override { return {in.previous, {}}; }
+};
+
+}  // namespace
+
+TEST_CASE("насыщенный бой совпадает на каждом шаге при любом числе потоков") {
+    const auto expected = history(1, 11, 400);
+    CHECK(history(1, 11, 400) == expected);
+    for (const unsigned threads : {2u, 3u, 4u, 8u}) {
+        CAPTURE(threads);
+        CHECK(history(threads, 11, 400) == expected);
+    }
+}
+
+TEST_CASE("другое зерно даёт другой бой") { CHECK(history(1, 11, 20).back() != history(1, 12, 20).back()); }
+
+TEST_CASE("насыщенный бой и правда насыщенный") {
+    std::set<std::size_t> kinds;
+    bool shells = false;
+    Parts parts = lively::make_parts();
+    auto journal = std::make_unique<lively::Journal>();
+    journal->on_frame = [&](const Frame& frame) {
+        for (const Event& event : frame.events) kinds.insert(event.body.index());
+        shells = shells || !frame.projectiles.empty();
+    };
+    parts.journal = std::move(journal);
+    Battle battle(lively::make_setup(60, 11), std::move(parts), {}, with_threads(1));
+    battle.run_seconds(20.0);
+    CHECK(kinds.count(EventBody(ShotFired{}).index()) == 1);
+    CHECK(kinds.count(EventBody(NearMiss{}).index()) == 1);
+    CHECK(kinds.count(EventBody(Hit{}).index()) == 1);
+    CHECK(kinds.count(EventBody(Sound{}).index()) == 1);
+    CHECK(shells);
+    CHECK(battle.stats().sharp_reactions > 0);
+    int down = 0;
+    for (const Body& body : battle.bodies()) down += body.condition != Condition::Active;
+    CHECK(down > 0);
+    CHECK(down < 60);
+}
+
+TEST_CASE("частота решений: в тылу раз в секунду, после пули рядом сразу и чаще") {
+    std::vector<Tick> calls;
+    Parts parts = lively::make_parts();
+    parts.decision = std::make_unique<CountingDecision>(calls);
+    parts.actions = std::make_unique<EndlessActions>();
+    parts.ballistics = std::make_unique<AlwaysNearMiss>();
+    BattleSetup setup;
+    setup.fighters = {at(0, 0)};
+    setup.scripted_launches = {{50, {}}};
+    LoopSettings settings;
+    settings.under_fire_s = 1.0f;
+    Battle battle(std::move(setup), std::move(parts), {}, settings);
+    battle.run_seconds(5.0);
+
+    // Пуля прошла на шаге 50, боец узнал на 51. Под огнём до шага 71, затем снова раз в 20 шагов.
+    CHECK(calls == std::vector<Tick>{1, 20, 40, 51, 52, 56, 60, 64, 68, 72, 80, 100});
+    CHECK(battle.stats().sharp_reactions == 1);
+}
+
+TEST_CASE("спокойные бойцы думают вразнобой, а не все в один шаг") {
+    Parts parts = lively::make_parts();
+    parts.actions = std::make_unique<EndlessActions>();
+    parts.ballistics = std::make_unique<Silent>();
+    std::size_t most = 0;
+    auto journal = std::make_unique<lively::Journal>();
+    journal->on_frame = [&](const Frame& frame) {
+        if (frame.clock.tick > 20) most = std::max(most, frame.decisions.size());
+    };
+    parts.journal = std::move(journal);
+    BattleSetup setup;
+    for (int i = 0; i < 200; ++i) setup.fighters.push_back(at(static_cast<float>(i), 0));
+    Battle battle(std::move(setup), std::move(parts), {}, {});
+    battle.run_seconds(5.0);
+    CHECK(most == 10);  // 200 бойцов на 20 шагов
+}
+
+TEST_CASE("изменения применяются по порядку номеров") {
+    Parts parts = lively::make_parts();
+    auto journal = std::make_unique<lively::Journal>();
+    bool ordered = true;
+    journal->on_frame = [&](const Frame& frame) {
+        for (std::size_t i = 1; i < frame.decisions.size(); ++i) {
+            ordered = ordered && frame.decisions[i - 1].fighter < frame.decisions[i].fighter;
+        }
+    };
+    parts.journal = std::move(journal);
+    Battle battle(lively::make_setup(60, 3), std::move(parts), {}, with_threads(4));
+    battle.run_seconds(5.0);
+    CHECK(ordered);
+}
+
+TEST_CASE("звук доходит только до тех, кто рядом") {
+    struct Ears final : Perception {
+        std::vector<std::atomic<int>>* heard;
+        std::vector<Percept> observe(const PerceptionInput& in) const override {
+            (*heard)[in.self.id.value] += static_cast<int>(in.sounds.size());
+            return {};
+        }
+    };
+    struct Bang final : Ballistics {
+        BallisticsResult advance(const BallisticsInput& in) const override {
+            BallisticsResult result;
+            for (const Launch& launch : in.launches) {
+                result.events.push_back({launch.shooter, Sound{SoundKind::Explosion, launch.muzzle, 50.0f}});
+            }
+            return result;
+        }
+    };
+    std::vector<std::atomic<int>> heard(3);
+    Parts parts = lively::make_parts();
+    auto ears = std::make_unique<Ears>();
+    ears->heard = &heard;
+    parts.perception = std::move(ears);
+    parts.actions = std::make_unique<EndlessActions>();
+    parts.ballistics = std::make_unique<Bang>();
+    BattleSetup setup;
+    setup.fighters = {at(0, 0), at(49, 0), at(51, 0)};
+    setup.scripted_launches = {{2, {}}};
+    Battle battle(std::move(setup), std::move(parts), {}, {});
+    battle.run_seconds(1.0);
+    CHECK(heard[0] == 1);
+    CHECK(heard[1] == 1);
+    CHECK(heard[2] == 0);
+}
+
+TEST_CASE("погибший не думает и не действует, начатое дело прервано") {
+    std::vector<Tick> calls;
+    Parts parts = lively::make_parts();
+    parts.decision = std::make_unique<CountingDecision>(calls);
+    BattleSetup setup;
+    setup.fighters = {at(0, 0)};
+    setup.fighters[0].state.condition = Condition::Dead;
+    Battle battle(std::move(setup), std::move(parts), {}, {});
+    battle.run_seconds(3.0);
+    CHECK(calls.empty());
+    CHECK(battle.bodies()[0].pose.position == Vec3{});
+}
+
+TEST_CASE("ошибка в части выходит наружу из любого потока") {
+    struct Broken final : Perception {
+        std::vector<Percept> observe(const PerceptionInput& in) const override {
+            if (in.self.id.value == 37) throw std::runtime_error("сломалось");
+            return {};
+        }
+    };
+    for (const unsigned threads : {1u, 4u}) {
+        Parts parts = lively::make_parts();
+        parts.perception = std::make_unique<Broken>();
+        Battle battle(lively::make_setup(60, 1), std::move(parts), {}, with_threads(threads));
+        CHECK_THROWS_WITH_AS(battle.step(), "сломалось", std::runtime_error);
+    }
+}
+
+TEST_CASE("плохие настройки и неполный набор частей отвергаются") {
+    LoopSettings bad;
+    bad.think_quiet_ticks = 0;
+    CHECK_THROWS_AS(Battle({}, lively::make_parts(), {}, bad), std::invalid_argument);
+    Parts parts = lively::make_parts();
+    parts.state.reset();
+    CHECK_THROWS_AS(Battle({}, std::move(parts), {}, {}), std::invalid_argument);
+    BattleSetup setup;
+    setup.fighters = {at(std::numeric_limits<float>::quiet_NaN(), 0)};
+    CHECK_THROWS_AS(Battle(std::move(setup), lively::make_parts(), {}, {}), std::logic_error);
+}
+
+TEST_CASE("журнал закрывается один раз, дальше шагать нельзя") {
+    int finished = 0;
+    Parts parts = lively::make_parts();
+    auto journal = std::make_unique<lively::Journal>();
+    journal->finished = &finished;
+    parts.journal = std::move(journal);
+    Battle battle({}, std::move(parts), {}, {});
+    battle.run_seconds(1.0);
+    battle.finish();
+    battle.finish();
+    CHECK(finished == 1);
+    CHECK_THROWS_AS(battle.step(), std::logic_error);
+}
