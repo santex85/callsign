@@ -83,7 +83,8 @@ std::vector<std::uint8_t> CoverFinder::cells_near_walls(const MapDesc& map) cons
 
 CoverFinder::CoverFinder(const MapDesc& map, const Terrain& terrain, const GroundMap& ground, const BodyShapes& body,
                          const CoverNumbers& numbers)
-    : terrain_(terrain), ground_(ground), body_(body), numbers_(numbers), obstacles_(map.obstacles) {
+    : terrain_(terrain), ground_(ground), body_(body), numbers_(numbers), obstacles_(map.obstacles),
+      index_(obstacles_, static_cast<float>(ground.cell_m() * ground.columns()), static_cast<float>(ground.cell_m() * ground.rows())) {
     for (const Obstacle& o : obstacles_) {
         if (o.material != Material::Foliage) solids_.push_back(&o);
     }
@@ -534,7 +535,7 @@ void CoverFinder::for_each_place(Vec2 center, double radius_m, Visit&& visit) co
 std::vector<CoverSpot> CoverFinder::find(const CoverQuery& query) const {
     const Vec2 from = ground(query.from);
     if (query.max_count == 0 || !is_finite(query.from) || !is_finite(query.eye) || !terrain_.contains(from)) return {};
-    Awareness aware(terrain_, ground_, obstacles_, solids_, query, numbers_.shield_reach_m);
+    Awareness aware(terrain_, ground_, obstacles_, solids_, index_, query, numbers_.shield_reach_m);
     const Dangers dangers = read_threats(query, aware);
     if (dangers.all.empty()) return {};
 
