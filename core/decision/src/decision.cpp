@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <numeric>
 #include <optional>
 #include <stdexcept>
@@ -271,6 +272,7 @@ struct Option {
     Intent intent = Intent::Hide;
     Action action;
     bool current = false;  // это уже начатое дело
+    bool started = false;  // цель та же, по которой он уже начал
     std::array<float, argument_count> sums{};
     std::vector<Entry> entries;
 
@@ -648,18 +650,21 @@ const Tick since = in_.clock.tick - running_ticks();
         const Contact* contact = nullptr;
         float worth = 0.0f;
         bool safe = false;
+        bool started = false;  // это тот, по кому он уже начал
     };
     template <class Worth, class Endangers>
     Target best_target(ActionKind kind, Worth worth_of, Endangers endangers) const {
         Target best, started;
-        float nearest = n_.same_target_m;
+        float nearest = std::numeric_limits<float>::max();
         for (const Contact& c : in_.knowledge.contacts) {
             if (!is_foe(c) || out_of_action(c)) continue;
             const float worth = worth_of(c);
             if (worth <= 0.0f) continue;
             const bool safe = !endangers(c.last_position);
             const float moved = flat_distance(c.last_position, in_.activity.action.target);
-            if (safe && doing(kind) && moved < nearest) nearest = moved, started = {&c, worth, true};
+            // Место врага он всё время уточняет, тем сильнее, чем хуже его знал.
+            const bool same = moved < n_.same_target_m + c.position_error_m;
+            if (safe && same && doing(kind) && moved < nearest) nearest = moved, started = {&c, worth, true, true};
             if (!best.contact || (safe != best.safe ? safe : worth > best.worth)) best = {&c, worth, safe};
         }
         if (started.contact) return started;  // начал по этому, по нему и продолжает
@@ -671,6 +676,7 @@ const Tick since = in_.clock.tick - running_ticks();
     // Со времени последней очереди, если помнит. Сидел или смотрел: пауза идёт.
     float since_shot_s() const {
         const ActionKind last = in_.activity.action.kind;
+        if (last == ActionKind::Shoot && running_) return n_.pause_s * (1.0f + n_.thrift_pause);  // ещё целится
         if (last == ActionKind::Shoot) return 0.0f;
         if (last == ActionKind::Wait && !running_) return n_.pause_s * (1.0f + n_.thrift_pause);  // ещё ничего не делал
         return last == ActionKind::Peek || last == ActionKind::Wait || last == ActionKind::ChangeStance ? in_.activity.elapsed_s : n_.pause_s * (1.0f + n_.thrift_pause);
@@ -698,6 +704,7 @@ const Tick since = in_.clock.tick - running_ticks();
         Option& option = make(Intent::Shoot, {ActionKind::Shoot, target ? target->last_position : *guess->source, rising_stance()});
         if (target) option.action.target_stance = target->stance;  // каким запомнил, таким и представляет
         weigh_rising(option);
+        option.started = target ? found.started : is_same_target(*guess->source);
         if (friend_in_line(option.action.target)) option.add(Argument::Knowledge, -n_.forbid_weight, "там свои");
         option.add(Argument::State, -n_.fear_weight * state_.fear, "страшно");
         option.add(Argument::Knowledge, n_.shoot_weight * best, seen ? "вижу врага" : "враг где-то там");
@@ -748,7 +755,7 @@ const Tick since = in_.clock.tick - running_ticks();
 
     void throw_grenade() {
         if (!grenade_ || self_.loadout.grenades <= 0) return;
-        const auto [target, best, safe] = best_target(
+        const auto [target, best, safe, started] = best_target(
             ActionKind::ThrowGrenade,
             [&](const Contact& c) {
                 if (flat_distance(c.last_position, self_.pose.position) > grenade_->range_m) return 0.0f;
@@ -770,6 +777,7 @@ const Tick since = in_.clock.tick - running_ticks();
         if (!shelter && flat_distance(target->last_position, self_.pose.position) < grenade_->fragments_m) {
             option.add(Argument::Cover, -n_.forbid_weight, "укрыться от осколков негде");
         }
+        option.started = started;
         if (!safe) option.add(Argument::Knowledge, -n_.forbid_weight, "там свои");
     }
 
@@ -926,8 +934,8 @@ const Tick since = in_.clock.tick - running_ticks();
             case ActionKind::ChangeStance: return a.stance == b.stance;
             case ActionKind::Wait: return a.target == b.target || a.target == Vec3{};  // дождался взрыва и лежит дальше
             // Другая цель это другое дело. И своё дело не продолжает, если туда вышел свой.
-            case ActionKind::Shoot: return is_same_target(a.target) && !friend_in_line(b.target);
-            case ActionKind::ThrowGrenade: return is_same_target(a.target) && !friend_near(b.target);
+            case ActionKind::Shoot: return option.started && !friend_in_line(b.target);
+            case ActionKind::ThrowGrenade: return option.started && !friend_near(b.target);
             case ActionKind::Peek:   // повернуть голову это не новое дело, а оглянуться новое
                 return flat_distance(a.target, b.target) < n_.look_turn_m;
             default: return true;
