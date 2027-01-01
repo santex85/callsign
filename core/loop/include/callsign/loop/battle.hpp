@@ -124,6 +124,7 @@ private:
     struct Move {
         bool acts = false;
         bool may_find_path = true;
+        std::vector<Neighbour> neighbours;
         std::optional<ActionProgress> interrupted;
         ActionResult result;
     };
@@ -135,6 +136,7 @@ private:
     void decide(std::size_t index);
     std::vector<CoverSpot> remembered_covers(const CoverMemory& memory, Vec3 position, std::span<const Threat> threats) const;
     void accept_thoughts();
+    void find_neighbours(std::size_t index);
     ActionInput action_input(std::size_t index) const;
     void share_path_searches();
     void apply();
