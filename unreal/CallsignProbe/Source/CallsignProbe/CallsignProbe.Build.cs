@@ -7,7 +7,7 @@ public class CallsignProbe : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PrivateDependencyModuleNames.AddRange(new string[] {
-			"Core", "CoreUObject", "Engine", "RenderCore", "RHI", "MeshDescription", "StaticMeshDescription"
+			"ApplicationCore", "Core", "CoreUObject", "Engine", "RenderCore", "RHI", "MeshDescription", "StaticMeshDescription"
 		});
 		// Только заголовок границы на чистом C. Сама библиотека ядра открывается при запуске по пути из командной строки.
 		PrivateIncludePaths.Add(Path.GetFullPath(Path.Combine(ModuleDirectory, "../../../bridge")));

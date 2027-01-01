@@ -14,6 +14,7 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/PlatformApplicationMisc.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
@@ -111,7 +112,7 @@ void AProbeBattle::Fail(const FString& Why)
 {
 	UE_LOG(LogProbe, Error, TEXT("%s"), *Why);
 	if (!OutPath.IsEmpty()) FFileHelper::SaveStringToFile(Why, *(OutPath + TEXT("-error.txt")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
-	bDone = true;
+	bFailed = true;
 	FPlatformMisc::RequestExit(false);
 }
 
@@ -429,8 +430,8 @@ void AProbeBattle::MoveCamera()
 	}
 	else
 	{
-		Place = WatchedPlace + FVector(60.0, 300.0, 230.0);
-		Look = FRotator(-8.0, -90.0, 0.0);
+		Place = WatchedPlace + FVector(60.0, 400.0, 230.0);
+		Look = FRotator(-15.0, -90.0, 0.0);
 	}
 	Camera->SetActorLocationAndRotation(Place, Look);
 	if (APlayerController* Player = GetWorld()->GetFirstPlayerController())
@@ -449,8 +450,6 @@ void AProbeBattle::RecordFrame(double Now)
 	F.RenderMs = FPlatformTime::ToMilliseconds(GRenderThreadTime);
 	F.RhiMs = FPlatformTime::ToMilliseconds(GRHIThreadTime);
 	F.GpuMs = FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles(0));
-	F.Draws = GNumDrawCallsRHI[0];
-	F.Triangles = GNumPrimitivesDrawnRHI[0];
 	F.CpuSeconds = Bridge->process_cpu_s();
 	F.ShadersLeft = GShaderCompilingManager ? GShaderCompilingManager->GetNumRemainingJobs() : 0;
 	F.bFocus = FApp::HasFocus();
@@ -461,7 +460,7 @@ void AProbeBattle::RecordFrame(double Now)
 void AProbeBattle::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	if (!Battle || (bDone && !bHold)) return;
+	if (!Battle || bFailed) return;
 	const double Now = FPlatformTime::Seconds();
 	if (!bDone) RecordFrame(Now);
 	PreviousFrame = Now;
@@ -469,6 +468,12 @@ void AProbeBattle::Tick(float DeltaSeconds)
 	if (BattleBegan < 0.0)
 	{
 		if (Frames.Last().ShadersLeft > 0) QuietSince = Now;
+		// Программу, запущенную из терминала, система вперёд не выводит, а окно без фокуса может притормозить.
+		if (!FApp::HasFocus() && Now - AskedFocusAt > 1.0)
+		{
+			AskedFocusAt = Now;
+			FPlatformApplicationMisc::ActivateApplication();
+		}
 		if (Now - QuietSince >= QuietBeforeBattle)
 		{
 			BattleBegan = Now;
@@ -482,16 +487,12 @@ void AProbeBattle::Tick(float DeltaSeconds)
 		if (Passed >= OneCamera * CameraCount)
 		{
 			Finish();
-			if (!bHold) return;
 		}
 		CurrentCamera = FMath::Min(static_cast<int32>(Passed / OneCamera), CameraCount - 1);
-		// Снимок в середине ожидания, чтобы его задержка не попала в замер.
-		if (!bScreenshotTaken[CurrentCamera] && Passed - CurrentCamera * OneCamera > SettleSeconds / 2.0)
-		{
-			bScreenshotTaken[CurrentCamera] = true;
-			Frames.Last().bShot = true;
-			FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s-%s.png"), *OutPath, CameraNames[CurrentCamera]), false, false);
-		}
+	}
+	else
+	{
+		TakePictures();
 	}
 	ShowBattle();
 	MoveCamera();
@@ -501,11 +502,11 @@ void AProbeBattle::Finish()
 {
 	bDone = true;
 	TArray<FString> Lines;
-	Lines.Add(TEXT("time_s,camera,measured,frame_ms,game_ms,render_ms,rhi_ms,gpu_ms,cpu_s,draws,triangles,shaders_left,focus,shot"));
+	Lines.Add(TEXT("time_s,camera,measured,frame_ms,game_ms,render_ms,rhi_ms,gpu_ms,cpu_s,shaders_left,focus"));
 	for (const FFrameRow& F : Frames)
 	{
-		Lines.Add(FString::Printf(TEXT("%.5f,%s,%d,%.4f,%.4f,%.4f,%.4f,%.4f,%.5f,%d,%d,%d,%d,%d"), F.Time, CameraNames[F.Camera], F.bMeasured ? 1 : 0, F.FrameMs,
-			F.GameMs, F.RenderMs, F.RhiMs, F.GpuMs, F.CpuSeconds, F.Draws, F.Triangles, F.ShadersLeft, F.bFocus ? 1 : 0, F.bShot ? 1 : 0));
+		Lines.Add(FString::Printf(TEXT("%.5f,%s,%d,%.4f,%.4f,%.4f,%.4f,%.4f,%.5f,%d,%d"), F.Time, CameraNames[F.Camera], F.bMeasured ? 1 : 0, F.FrameMs,
+			F.GameMs, F.RenderMs, F.RhiMs, F.GpuMs, F.CpuSeconds, F.ShadersLeft, F.bFocus ? 1 : 0));
 	}
 	const auto Encoding = FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM;
 	bool bSaved = FFileHelper::SaveStringArrayToFile(Lines, *(OutPath + TEXT("-frames.csv")), Encoding);
@@ -531,6 +532,9 @@ void AProbeBattle::Finish()
 	Lines.Add(FString(TEXT("build=")) + LexToString(FApp::GetBuildConfiguration()) + (WITH_EDITOR ? TEXT(" editor -game") : TEXT(" packaged")));
 	Lines.Add(TEXT("gpu=") + GRHIAdapterName);
 	Lines.Add(FString::Printf(TEXT("resolution=%.0fx%.0f"), Size.X, Size.Y));
+	// На Mac в окне кадры всегда привязаны к экрану, r.VSync снимает это только в настоящем полном экране (MetalViewport.cpp).
+	const FViewport* Viewport = GEngine->GameViewport ? GEngine->GameViewport->Viewport : nullptr;
+	Lines.Add(FString::Printf(TEXT("exclusive_fullscreen=%d"), Viewport && Viewport->IsExclusiveFullscreen() ? 1 : 0));
 	Lines.Add(FString::Printf(TEXT("side=%d\nbattle=%s\nscene=%s\nquality=%s\nfps_limit=%.0f"), Side, *BattleKind, *Scene, *Quality, GEngine->GetMaxFPS()));
 	Lines.Add(FString::Printf(TEXT("core_threads=%u\ncore_state=%d"), Info.threads, Bridge->finished(Battle)));
 	Lines.Add(FString::Printf(TEXT("planned_s=%.3f"), CameraCount * (SettleSeconds + MeasureSeconds)));
@@ -544,5 +548,23 @@ void AProbeBattle::Finish()
 	bSaved &= FFileHelper::SaveStringArrayToFile(Lines, *(OutPath + TEXT("-run.txt")), Encoding);
 	if (!bSaved) UE_LOG(LogProbe, Error, TEXT("результат не записан: %s"), *OutPath);
 	UE_LOG(LogProbe, Display, TEXT("замер закончен: %s"), *OutPath);
-	if (!bHold) FPlatformMisc::RequestExit(false);
+}
+
+// Снимки экрана после замера: первый снимок останавливает картинку на секунды.
+void AProbeBattle::TakePictures()
+{
+	constexpr int32 FramesPerCamera = 90;
+	constexpr int32 ShotAt = 60;  // картинка успевает устояться
+	const int32 Turn = PictureFrames / FramesPerCamera;
+	if (Turn >= CameraCount)
+	{
+		if (!bHold) FPlatformMisc::RequestExit(false);
+		return;
+	}
+	CurrentCamera = Turn;
+	if (PictureFrames % FramesPerCamera == ShotAt)
+	{
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s-%s.png"), *OutPath, CameraNames[Turn]), false, false);
+	}
+	++PictureFrames;
 }

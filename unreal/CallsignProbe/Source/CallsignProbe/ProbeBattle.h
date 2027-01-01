@@ -40,8 +40,8 @@ private:
 		double FrameMs = 0.0;
 		float GameMs = 0.0f, RenderMs = 0.0f, RhiMs = 0.0f, GpuMs = 0.0f;
 		double CpuSeconds = 0.0;
-		int32 Camera = 0, Draws = 0, Triangles = 0, ShadersLeft = 0;
-		bool bMeasured = false, bFocus = false, bShot = false;
+		int32 Camera = 0, ShadersLeft = 0;
+		bool bMeasured = false, bFocus = false;
 	};
 
 	bool IsSceneEmpty() const { return Scene == TEXT("empty"); }
@@ -58,6 +58,7 @@ private:
 	void MoveCamera();
 	void RecordFrame(double Now);
 	void Finish();
+	void TakePictures();
 	void Fail(const FString& Why);
 
 	UPROPERTY() TObjectPtr<UStaticMesh> Cube;
@@ -85,8 +86,10 @@ private:
 	double BattleBegan = -1.0;  // -1: ещё ждём
 	double PreviousFrame = 0.0;
 	int32 CurrentCamera = 0;
-	bool bScreenshotTaken[3] = {false, false, false};
-	bool bDone = false;
+	double AskedFocusAt = 0.0;
+	int32 PictureFrames = 0;
+	bool bDone = false;    // замер записан, дальше только снимки экрана
+	bool bFailed = false;
 	TArray<FFrameRow> Frames;
 	TArray<FTransform> Scratch[3], HeadPlaces, RiflePlaces, TracerPlaces;
 };

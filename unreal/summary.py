@@ -6,7 +6,6 @@ from pathlib import Path
 
 STEP_LIMIT_MS = 50.0
 STEPS_PER_SECOND = 20
-SHOT_PAUSE_S = 1.0  # столько после снимка экрана шаги не считаем: снимок мешает и им
 CAMERAS = {"top": "весь бой сверху", "command": "вид командира", "shoulder": "из-за плеча"}
 BATTLES = {"still": "бой стоит", "battle": "обычный", "heavy": "тяжёлый"}
 
@@ -56,7 +55,7 @@ def camera_rows(run, frames):
         head = [side_of(run), picture_of(run), BATTLES[run["battle"]], limit_of(run), title]
         part = [f for f in frames if f["camera"] == camera and f["measured"] == "1"]
         if len(part) < 2:
-            rows.append(row(*head, "нет кадров", *[""] * 6))
+            rows.append(row(*head, "нет кадров", *[""] * 5))
             continue
         times = [float(f["frame_ms"]) for f in part]
         wall = float(part[-1]["time_s"]) - float(part[0]["time_s"])
@@ -66,20 +65,8 @@ def camera_rows(run, frames):
             number(1000 / statistics.mean(times), 0),
             f"{number(statistics.mean(times))} / {number(percentile(times, 0.99))} / {number(max(times))}",
             number(mean_of(part, "game_ms")), number(mean_of(part, "render_ms")), number(mean_of(part, "gpu_ms")),
-            number(cores), number(mean_of(part, "triangles") / 1e6, 2)))
+            number(cores)))
     return rows
-
-
-def without_shots(steps, frames):
-    """Шаги без тех, что попали на снимок экрана."""
-    shots = [float(f["time_s"]) for f in frames if f["shot"] == "1"]
-
-    def touched(step):
-        ended = float(step["ended_s"])
-        began = ended - float(step["step_ms"]) / 1000
-        return any(ended >= shot and began <= shot + SHOT_PAUSE_S for shot in shots)
-
-    return [s for s in steps if not touched(s)]
 
 
 def lost_steps(steps, seconds):
@@ -136,6 +123,8 @@ def warnings(name, run, frames, steps, alone):
     if float(run["fps_limit"]) == 0:
         if run["smooth_frame_rate"] != "0" or run["fixed_frame_rate"] != "0" or run["r.VSync"] != "0":
             found.append("предел кадров не снят: включено сглаживание, постоянная частота или ожидание экрана")
+        if run["exclusive_fullscreen"] != "1":
+            found.append("не настоящий полный экран, на Mac кадры в нём привязаны к экрану")
         found += held_back(frames)
     measured = [f for f in frames if f["measured"] == "1"]
     if any(f["focus"] == "0" for f in measured):
@@ -199,10 +188,9 @@ def main(folder):
         steps = read_csv(folder / f"{name}-steps.csv")
         pair = alone.get((run["side"], run["battle"]))
         frame_rows += camera_rows(run, frames)
-        clean = without_shots(steps, frames)
-        if len(clean) > 1:
+        if len(steps) > 1:
             label = f"{picture_of(run)}, предел кадров {limit_of(run)}"
-            steps_rows.append((int(run["side"]), run["battle"], order, step_row(run["side"], run["battle"], label, clean, pair)))
+            steps_rows.append((int(run["side"]), run["battle"], order, step_row(run["side"], run["battle"], label, steps, pair)))
         notes += warnings(name, run, frames, steps, pair)
         gpu = folder / f"{name}-gpu-percent.txt"
         samples = [int(x) for x in gpu.read_text().split()] if gpu.exists() else []
@@ -212,14 +200,14 @@ def main(folder):
     for file in ("version.txt", "computer.txt"):
         if (folder / file).exists():
             print("- " + ", ".join((folder / file).read_text().splitlines()))
-    for title in ("engine", "build", "gpu", "resolution", "core_threads", "smooth_frame_rate", "r.VSync"):
+    for title in ("engine", "build", "gpu", "resolution", "core_threads", "smooth_frame_rate", "r.VSync", "exclusive_fullscreen"):
         print(f"- {title}: {', '.join(sorted({run.get(title, '?') for run, _ in runs}))}")
     print("\n## Кадры\n\nКамеры идут по очереди и снимают разные минуты боя. Строки камер в бою между собой прямо не сравнивать, "
           "только с той же камерой в другом прогоне.\n")
     print(table(["На сторону", "Качество", "Бой", "Предел кадров", "Камера", "Кадров в секунду", "Кадр, мс: средний / 99 из 100 / самый долгий",
-                 "Игровой поток, мс", "Поток рисования, мс", "Видеокарта, мс", "Занято ядер процессора", "Треугольников, млн"], frame_rows))
+                 "Игровой поток, мс", "Поток рисования, мс", "Видеокарта, мс", "Занято ядер процессора"], frame_rows))
     print("\n## Шаг ядра\n\nПредел 50 мс. «Медленнее» сравнивает те же шаги того же боя с прогоном без графики. "
-          "Первый шаг и секунда после каждого снимка экрана не в счёт.\n")
+          "Первый шаг не в счёт.\n")
     print(table(["На сторону", "Бой", "Графика", "В среднем, мс", "99 из 100", "Самый долгий", "Остаётся в среднем", "Остаётся в худшем шаге",
                  "Дольше 50 мс", "Наибольшее опоздание, мс", "Медленнее, раз"], [r[3] for r in sorted(steps_rows, key=lambda r: r[:3])]))
     if gpu_rows:
