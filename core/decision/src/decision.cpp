@@ -43,7 +43,7 @@ struct Numbers {
     float retreat_weight, retreat_experience, retreat_fear_from, retreat_threat, retreat_cost, retreat_initiative;
     float retreat_gain_m, retreat_close_m, retreat_max_m, no_ammo_retreat;
     float order_weight, order_discipline, order_fear, order_trust, risk_spare, risk_any_cost;
-    float bandage_weight, bandage_base, bandage_later, bandage_endurance;
+    float bandage_weight, bandage_base, bandage_later, bandage_quiet, bandage_endurance;
     float commit_weight, commit_discipline, commit_first, commit_first_s, failed_weight;
     float same_place_m, taken_m, same_target_m, danger_from, fresh_from, look_ahead_m, look_turn_m, blind_share, thrift_start;
     float suppression_busy, busy_covered, bandage_started, effort_start, effort_crawl, effort_covered, path_cost, path_keep;
@@ -193,6 +193,7 @@ struct Numbers {
         part("thrift_start", thrift_start);
         part("busy_covered", busy_covered);
         part("bandage_started", bandage_started);
+        part("bandage_quiet", bandage_quiet);
         part("effort_start", effort_start);
         part("effort_crawl", effort_crawl);
         part("effort_covered", effort_covered);
@@ -717,7 +718,11 @@ const Tick since = in_.clock.tick - running_ticks();
             nearest = std::min(nearest, flat_distance(other.last_position, c.last_position));
         }
         own = unit(own + n_.unknown_near * (foe_m - friend_m) / n_.unknown_near_m);
-        if (c.fired_at_me && static_cast<float>(in_.clock.tick - *c.fired_at_me) * in_.clock.dt() <= n_.fired_at_me_s) own *= n_.unknown_fired;
+        // Чья была пуля, он мог и ошибиться: уверенность проходит, сначала медленно. Кто с тех пор затих, тот, может быть, уже выбыл.
+        if (c.fired_at_me && !c.still_since) {
+            const float passed = unit(static_cast<float>(in_.clock.tick - *c.fired_at_me) * in_.clock.dt() / n_.fired_at_me_s);
+            own *= n_.unknown_fired + (1.0f - n_.unknown_fired) * passed * passed;
+        }
         return own;
     }
 
@@ -1113,6 +1118,9 @@ const Tick since = in_.clock.tick - running_ticks();
         weigh_leaving(option);
     }
 
+    // Начал перевязываться, а вокруг тихо: лежать тут же без бинта или оглядываться незачем.
+    bool is_treating_in_quiet() const { return doing(ActionKind::BandageSelf) && state_.suppression < n_.bandage_quiet; }
+
     void commit() {
         for (Option& option : options_) option.current = matches(option);
         // Туда вышел неопознанный: решает заново, как будто ещё не начинал. Почти наверняка чужой решимости почти не сбивает.
@@ -1143,8 +1151,11 @@ const Tick since = in_.clock.tick - running_ticks();
         // Побежал: первые шаги не раздумывает, даже если стреляют. На полпути опаснее, чем там или тут.
         const bool set_off = doing(ActionKind::MoveTo) && in_.activity.elapsed_s < n_.commit_first_s && !incoming_;
         const bool throwing = is_throwing();
+        const bool treating = is_treating_in_quiet();
         for (Option& option : options_) {
             if (throwing && !option.current) option.add(Argument::State, -n_.forbid_weight, "граната уже в руке", true);
+            const bool idle = option.action.kind == ActionKind::Wait || option.action.kind == ActionKind::Peek;
+            if (treating && idle) option.add(Argument::State, -n_.commit_first, "начатое доводит до конца", true);
             if (set_off && !option.current) option.add(Argument::State, -n_.commit_first, "начатое доводит до конца", true);
             if (going_down && is_raised(option.action.kind)) option.add(Argument::State, -n_.commit_first, "начатое доводит до конца", true);
             if (just_up && !option.current && can_wait(option)) option.add(Argument::State, -n_.commit_first * sure, in_.activity.elapsed_s < n_.commit_first_s ? "только что поднялся" : "уже целится", true);
@@ -1182,9 +1193,10 @@ const Tick since = in_.clock.tick - running_ticks();
     void act_on_impulse() {
         Random random = in_.random;
         const float size = n_.impulse * (1.0f + n_.impulse_fatigue * state_.fatigue);
+        const bool treating = is_treating_in_quiet();
         for (Option& option : options_) {
-            // Изредка порыв сильный.
-            const bool strong = random.chance(n_.impulse_rare);
+            // Изредка порыв сильный, но с перевязки в тишине он не сбивает.
+            const bool strong = random.chance(n_.impulse_rare) && !treating;
             const float swing = random.between(-1.0f, 1.0f);
             option.add(Argument::State, swing * (strong ? n_.impulse_strong : size), impulse_note);
         }

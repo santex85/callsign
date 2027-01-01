@@ -151,6 +151,7 @@ bandage_weight = { value = 1, min = 0.3, max = 3, provisional = "желание 
 bandage_base = { value = 0.4, min = 0.1, max = 1, provisional = "желание перевязать любую кровоточащую рану" }
 bandage_later = { value = 1.2, min = 0, max = 3, provisional = "слабую кровь под огнём не лечат: сначала огонь и укрытие" }
 bandage_started = { value = 0.3, min = 0, max = 1, provisional = "начатую перевязку огонь прерывает реже, доля" }
+bandage_quiet = { value = 0.5, min = 0.2, max = 0.9, provisional = "подавлен меньше этого: вокруг тихо, начатую перевязку зря не бросает" }
 bandage_endurance = { value = 0.15, min = 0, max = 0.5, provisional = "выносливый откладывает перевязку" }
 
 # --- Начатое дело ---
