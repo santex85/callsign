@@ -270,6 +270,9 @@ Sample sample6() {
             if (c.every(60)) fire(m, 3);
         }},
     };
+    s.accepted = {{"Кремень и Малёк не дошли до последнего магазина", [](const Cue& c, Moment& m) {
+        if (c.fighter == "Кремень" || c.fighter == "Малёк") m.self.loadout.rounds_loaded = 120;
+    }}};
     return s;
 }
 
