@@ -492,22 +492,26 @@ std::vector<CoverSpot> CoverFinder::find(const CoverQuery& query) const {
         if (!candidate.checked) {
             candidate.checked = true;
             const Vec3 p = on_ground(ground_.stand(candidate.place->cell));
+            // Знает ли боец о месте, спрашиваем до проверки тела: это несколько лучей вместо сотен.
             float& shield = candidate.promise.shield_m;
             if (shield > 0.0f && !wide_shield(*candidate.place, dangers)) {
                 shield = 0.0f;
                 candidate.promise.saves = candidate.promise.saves_unshielded;
                 if (candidate.promise.saves == 0) return candidate.shelter;
             }
+            if (!knows(p, query)) return candidate.shelter;
             candidate.shelter = shelter_at(p, candidate.place->pit_m, candidate.place->roof, dangers,
                                            candidate.place->walls_near ? Shields::Near : Shields::Ground, candidate.promise.shield_m);
-            if (candidate.shelter && !knows(p, query)) candidate.shelter.reset();
         }
         return candidate.shelter;
     };
     // Годится ли лучшее, чем это место может оказаться. Стрельбу проверяем, только когда от неё зависит ответ.
+    const bool concealment_helps = std::any_of(dangers.begin(), dangers.end(), [](const Danger& d) { return d.by_concealment; });
     const auto may_be = [&](Candidate& candidate, auto&& good) {
-        const Stance highest = highest_stance(*candidate.place, candidate.promise);
-        const auto hope = [&](bool fire) { return Merit{candidate.promise.saves, fire, -static_cast<int>(highest)}; };
+        // Листву прикидка не видит, а от взгляда она закрывает и выше преграды: тогда обещаем всё.
+        const Stance highest = concealment_helps ? Stance::Standing : highest_stance(*candidate.place, candidate.promise);
+        const std::size_t saves = concealment_helps ? dangers.size() : candidate.promise.saves;
+        const auto hope = [&](bool fire) { return Merit{saves, fire, -static_cast<int>(highest)}; };
         if (!good(hope(true))) return false;
         if (good(hope(false))) return true;
         if (!candidate.may_fire) candidate.may_fire = may_return_fire(*candidate.place, highest, dangers);
