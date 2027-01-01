@@ -47,7 +47,7 @@ struct Numbers {
     float commit_weight, commit_discipline, commit_first, commit_first_s, failed_weight;
     float same_place_m, taken_m, same_target_m, danger_from, fresh_from, look_ahead_m, look_turn_m, blind_share, thrift_start;
     float suppression_busy, busy_covered, bandage_started, effort_start, effort_crawl, effort_covered, path_cost, path_keep;
-    float rush_weight, rush_m, cover_bonus, rival_share, friends_stay, friend_known_from, friend_error_m;
+    float head_known_from, rush_weight, rush_m, cover_bonus, rival_share, friends_stay, friend_known_from, friend_error_m;
     float unknown_weight, unknown_discipline, unknown_experience, unknown_own, unknown_near, unknown_near_m, unknown_fired, fired_at_me_s;
     float identify_weight, empty_m;
     std::size_t rejected_max;
@@ -80,6 +80,7 @@ struct Numbers {
         weight("suppression_weight", suppression_weight);
         weight("rush_weight", rush_weight);
         size("rush_m", rush_m);
+        size("head_known_from", head_known_from);
         weight("fresh_weight", fresh_weight);
         size("fresh_s", fresh_s);
         weight("suppression_move", suppression_move);
@@ -483,9 +484,10 @@ private:
         const float down = std::min({risk(Stance::Prone, false, here_), risk(Stance::Crouching, false, here_), risk(Stance::Standing, false, here_)});
         weigh_risk(option, down + (up - down) * n_.glance_share, "высунуться опасно");
         // Из-за укрытия показывает только голову и тут же прячется: пули прижимают его слабее во столько же раз, во сколько там безопаснее.
-        // Бросая гранату, показывается дольше и не только головой.
+        // Это знает опытный, а новичок под пулями об этом не думает. Бросая гранату, показывается дольше и не только головой.
         const bool head_only = here_ && is_covered() && option.intent != Intent::Grenade;
-        option.add(Argument::State, -n_.suppression_weight * state_.suppression * (head_only ? n_.exposure_raised * n_.glance_share : 1.0f), "прижат огнём");
+        const float knows = head_only ? unit(state_.experience / n_.head_known_from) : 0.0f;
+        option.add(Argument::State, -n_.suppression_weight * state_.suppression * (1.0f - knows * (1.0f - n_.exposure_raised * n_.glance_share)), "прижат огнём");
         option.add(Argument::State, -n_.fresh_weight * (just_fired_at_ ? 1.0f : unit((state_.suppression - n_.fresh_from) / (1.0f - n_.fresh_from))), "пуля только что прошла рядом");
         if (incoming_) option.add(Argument::Threat, -n_.incoming_weight, "летит мина");
         // Испуганный думает не об этом, а как уцелеть сейчас.
