@@ -69,5 +69,5 @@ spread_mrad = { value = 3, min = 0, max = 15, provisional = "рассеиван�
 elevation_deg = { value = 65, min = 45, max = 85, source = "vk", comment = "в источнике 45–85, взята середина; слабый источник, нужно наставление" }
 incoming_sound_s = { value = 2, min = 1, max = 3, provisional = "сколько секунд слышен подлёт: догадка, измерений не нашли. То же число, что warning_time_s в data/common/threats.toml" }
 incoming_audible_m = { value = 300, min = 100, max = 1000, provisional = "дальность слышимости подлёта: в источниках не нашли" }
-near_miss_m = { value = 70, min = 50, max = 90, source = "fs", comment = "взрыв мины 81 мм в 58–87 м подавлял половину, взята середина" }
+near_miss_m = { value = 90, min = 50, max = 90, source = "fs", comment = "взрыв мины 81 мм в 58–87 м подавлял половину бойцов; взят дальний край с округлением, дальше решает часть «состояние»" }
 explosion_audible_m = { value = 3000, min = 1000, max = 10000, provisional = "дальность слышимости: в источниках не нашли" }
