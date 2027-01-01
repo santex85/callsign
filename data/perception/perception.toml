@@ -1,0 +1,71 @@
+# Зрение и слух. Как числа складываются вместе, написано в core/perception/src/perception.cpp.
+# «Видимое расстояние»: на каком расстоянии днём так же трудно заметить стоящего в рост человека.
+# Малая видимая часть тела, темнота и дымка увеличивают его.
+
+[sources]
+hum = "https://apps.dtic.mil/sti/pdfs/AD0743158.pdf"
+moon = "https://apps.dtic.mil/sti/pdfs/AD0438001.pdf"
+nap = "https://nap.nationalacademies.org/read/4563/chapter/11"
+lux = "https://en.wikipedia.org/wiki/Daylight"
+ear = "https://apps.dtic.mil/sti/pdfs/AD0618374.pdf"
+shot = "https://eprints.soton.ac.uk/397341/1/Zoe_20Bevis.pdf"
+
+[numbers]
+# Сколько в среднем ищут идущего человека, который ничем не закрыт
+notice_10m_s = { value = 1, min = 0.3, max = 2, provisional = "вблизи измерений не нашли" }
+notice_100m_s = { value = 2.6, min = 2, max = 3, source = "hum", comment = "движущийся в камуфляже, США, 1972; единица в источнике не указана, вероятно секунды" }
+notice_200m_s = { value = 3.9, min = 3, max = 8, source = "hum", comment = "как выше" }
+notice_300m_s = { value = 17.6, min = 10, max = 40, source = "hum", comment = "как выше" }
+sight_limit_m = { value = 400, min = 300, max = 600, provisional = "дальше этого видимого расстояния не замечают совсем: прикидка" }
+still_factor = { value = 2, min = 1, max = 5, provisional = "днём неподвижного ищут во столько раз дольше: измерений не нашли" }
+still_factor_night = { value = 1, min = 0.5, max = 2, provisional = "то же ночью: источник противоречит сам себе, поэтому влияния нет" }
+moving_mps = { value = 0.5, min = 0.2, max = 1.5, provisional = "с этой скорости человек считается идущим: прикидка" }
+
+# Куда смотрит: от направления лица в каждую сторону
+sharp_half_angle_deg = { value = 45, min = 30, max = 60, provisional = "здесь замечает в полную силу, с поворотом головы: прикидка" }
+blind_half_angle_deg = { value = 110, min = 90, max = 130, provisional = "дальше не видит совсем, между ними ровный спад: прикидка" }
+
+# За кем уже следит
+track_memory_s = { value = 2, min = 1, max = 5, provisional = "столько после потери из виду он ещё держит взгляд на том месте: прикидка" }
+track_interval_s = { value = 0.3, min = 0.1, max = 1, provisional = "так часто уточняет место того, за кем следит: прикидка" }
+track_count = { value = 4, min = 1, max = 8, provisional = "за столькими людьми следит сразу, чужие и ближние первыми: прикидка" }
+track_half_angle_deg = { value = 10, min = 5, max = 20, provisional = "враг ушёл дальше этого от места, куда смотрят, и его ищут заново: прикидка" }
+
+# Что понял
+side_known_m = { value = 200, min = 100, max = 300, provisional = "до этого видимого расстояния отличает своего от чужого: прикидка" }
+condition_known_m = { value = 50, min = 20, max = 100, provisional = "до этого видимого расстояния отличает раненого и убитого от залёгшего: прикидка" }
+range_error = { value = 0.1, min = 0.05, max = 0.3, provisional = "ошибка на глаз вдоль взгляда, доля расстояния: прикидка" }
+side_error_deg = { value = 0.5, min = 0.1, max = 2, provisional = "ошибка на глаз поперёк взгляда: прикидка" }
+
+# Свет. Освещённость в люксах = day_lux * light ^ light_power, и к ней добавляется свет осветительных мин
+day_lux = { value = 10000, min = 10000, max = 120000, design = "light = 1 это ясный день" }
+light_power = { value = 5, min = 4, max = 6, design = "light = 0.05 это безлунная ясная ночь, 0.2 сумерки" }
+full_sight_lux = { value = 400, min = 40, max = 1000, provisional = "с такой освещённости видно как днём: прикидка, в источнике о свете это восход в ясный день" }
+starlight_lux = { value = 0.002, min = 0.0001, max = 0.01, source = "lux", comment = "ясная ночь без луны" }
+starlight_sight_m = { value = 25, min = 10, max = 35, source = "moon", comment = "один солдат на траве без луны. Считаем, что это то же, что 300 м днём" }
+
+# Вспышка выстрела. Доля замеченных, если она не закрыта и боец смотрит в ту сторону
+flash_noticed_day = { value = 0.3, min = 0, max = 0.6, provisional = "измерений не нашли" }
+flash_noticed_night = { value = 0.95, min = 0.7, max = 1, provisional = "измерений не нашли" }
+flash_foliage = { value = 0.5, min = 0, max = 1, provisional = "во сколько раз реже замечают ночью отсвет сквозь листву: прикидка; днём ноль" }
+flash_sight_m = { value = 1000, min = 500, max = 3000, provisional = "дальше вспышку не ищем: прикидка" }
+flash_range_error = { value = 0.3, min = 0.1, max = 0.5, provisional = "ошибка расстояния по вспышке, доля: прикидка" }
+
+# Внимание
+awake_day_factor = { value = 0.75, min = 0.65, max = 0.85, source = "nap", comment = "минус 25% умственной работы за каждые сутки без сна" }
+fatigue_loss = { value = 0.3, min = 0, max = 0.6, provisional = "сколько внимания отнимает полная усталость: прикидка" }
+observation_factor = { value = 2, min = 1.2, max = 3, provisional = "во сколько раз быстрее среднего замечает самый наблюдательный и медленнее самый рассеянный: прикидка" }
+false_alarms_per_min = { value = 2, min = 0.5, max = 5, provisional = "шаги, которых нет, в темноте при полной потере внимания от бессонницы: прикидка" }
+false_alarm_near_m = { value = 5, min = 2, max = 10, provisional = "где они чудятся: прикидка" }
+false_alarm_far_m = { value = 30, min = 15, max = 50, provisional = "где они чудятся: прикидка" }
+
+# Слух
+hear_clear_share = { value = 0.5, min = 0.3, max = 0.9, provisional = "до этой доли дальности слышимости слышно наверняка: прикидка" }
+hear_edge_chance = { value = 0.2, min = 0, max = 0.5, provisional = "доля услышанного на самом краю слышимости: прикидка" }
+quiet_error_deg = { value = 3.5, min = 3, max = 15, source = "ear", comment = "шаги, перезарядка, голос. В источнике средняя ошибка по горизонту на зуммер в 9 м, в поле и в темноте" }
+shot_error_deg = { value = 33.7, min = 15, max = 40, source = "shot", comment = "один выстрел SA80, среднеквадратичная ошибка в наушниках; в поле может быть меньше" }
+crack_error_deg = { value = 45, min = 34, max = 60, provisional = "щелчок пули: источник говорит, что хуже выстрела, числа нет" }
+incoming_error_deg = { value = 30, min = 10, max = 60, provisional = "подлёт мины: измерений не нашли" }
+explosion_error_deg = { value = 15, min = 5, max = 35, provisional = "взрыв: измерений не нашли" }
+distance_factor = { value = 2, min = 1.3, max = 4, provisional = "во сколько раз можно ошибиться в расстоянии на слух: прикидка" }
+felt_error_deg = { value = 30, min = 10, max = 60, provisional = "откуда прилетело, по пролёту или попаданию: прикидка" }
