@@ -82,7 +82,7 @@ std::vector<Item> read_list(const fs::path& data_dir, const std::vector<fs::path
                             const char* file_name) {
     std::vector<Item> items;
     const TomlFile common(data_dir / "common" / file_name, {"sources", field});
-    common.for_each(field, [&](const toml::table& record) {
+    common.for_each_required(field, [&](const toml::table& record) {
         Item item;
         item.name = common.text(record, "name");
         if (find(items, item.name)) common.fail(record, item.name + ": такая запись уже есть");
@@ -171,6 +171,7 @@ void lay_strip(const TomlFile& file, const toml::table& record, MapDesc& map) {
     const double along_x = to[0] - from[0];
     const double along_y = to[1] - from[1];
     const double length_squared = along_x * along_x + along_y * along_y;
+    bool on_map = false;
     for (MapTile& tile : map.tiles) {
         for (std::size_t i = 0; i < tile.heights.size(); ++i) {
             const int column = static_cast<int>(i) % map.tile_cells;
@@ -183,19 +184,25 @@ void lay_strip(const TomlFile& file, const toml::table& record, MapDesc& map) {
             const double dy = y - from[1] - t * along_y;
             const double outside = std::sqrt(dx * dx + dy * dy) - half_width;
             if (outside > 0.0 && outside >= slope) continue;
+            on_map = true;
             const double share = outside > 0.0 ? 1.0 - outside / slope : 1.0;
             const double before = static_cast<double>(tile.heights[i]);
             tile.heights[i] = static_cast<float>(before + (height - before) * share);
         }
     }
+    if (!on_map) file.fail(record, "полоса целиком за краем карты");
 }
 
-Obstacle read_obstacle(const TomlFile& file, const toml::table& record) {
+Obstacle read_obstacle(const TomlFile& file, const toml::table& record, const MapDesc& map) {
     file.allow_only(record, {"min_m", "max_m", "material"});
     const auto min = file.marked_point<3>(record, "min_m");
     const auto max = file.marked_point<3>(record, "max_m");
     for (std::size_t i = 0; i < 3; ++i) {
         if (!(min[i] < max[i])) file.fail(record, "min_m должно быть меньше max_m по каждой оси");
+    }
+    if (max[0] <= 0.0 || max[1] <= 0.0 || min[0] >= static_cast<double>(map.width_m()) ||
+        min[1] >= static_cast<double>(map.depth_m())) {
+        file.fail(record, "препятствие целиком за краем карты");
     }
     const auto point = [](const std::array<double, 3>& p) {
         return Vec3{static_cast<float>(p[0]), static_cast<float>(p[1]), static_cast<float>(p[2])};
@@ -226,8 +233,11 @@ public:
 
     std::vector<FighterSpec> load_fighters(const fs::path& path, const Catalog& catalog) const override {
         const TomlFile file(path, {"sources", "marks", "fighter"});
+        file.check_marks({"rounds_loaded", "rounds_spare", "grenades", "bandages", "composure", "discipline", "initiative",
+                          "care", "observation", "endurance", "experience", "stress", "trust_in_commander", "fatigue",
+                          "hours_awake"});
         std::vector<FighterSpec> fighters;
-        file.for_each("fighter", [&](const toml::table& record) {
+        file.for_each_required("fighter", [&](const toml::table& record) {
             FighterSpec fighter = read_fighter(file, record, catalog);
             if (find(fighters, fighter.name)) file.fail(record, fighter.name + ": такой боец уже есть");
             fighters.push_back(std::move(fighter));
@@ -237,6 +247,7 @@ public:
 
     MapDesc load_map(const fs::path& path) const override {
         const TomlFile file(path, {"sources", "marks", "size_m", "base_height_m", "strip", "obstacle"});
+        file.check_marks({"size_m", "base_height_m", "from_m", "to_m", "width_m", "height_m", "slope_m", "min_m", "max_m"});
         // Предел: карта 2 на 2 км занимает 256 МБ. Больше пока не нужно, а лишний ноль в файле съел бы всю память.
         const auto size = file.marked_point<2>(file.root(), "size_m", {1.0, 2000.0});
         MapDesc map = make_flat_map(static_cast<float>(size[0]), static_cast<float>(size[1]));
@@ -247,7 +258,7 @@ public:
         for (MapTile& tile : map.tiles) std::fill(tile.heights.begin(), tile.heights.end(), base);
         // Полосы ложатся по порядку: следующая поверх предыдущей.
         file.for_each("strip", [&](const toml::table& record) { lay_strip(file, record, map); });
-        file.for_each("obstacle", [&](const toml::table& record) { map.obstacles.push_back(read_obstacle(file, record)); });
+        file.for_each("obstacle", [&](const toml::table& record) { map.obstacles.push_back(read_obstacle(file, record, map)); });
         return map;
     }
 };
