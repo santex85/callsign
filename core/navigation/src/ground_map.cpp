@@ -8,6 +8,7 @@ namespace callsign::navigation {
 namespace {
 
 constexpr double touch_m = 1e-4;  // касание препятствия не мешает
+constexpr double ledge_m = 0.05;  // уступ уже этого не ступень: стенки до него и после него берут за один раз
 constexpr int stand_side = 5;     // в клетке пять на пять мест, где можно встать
 constexpr std::uint8_t no_stand = 255;
 constexpr double infinity = std::numeric_limits<double>::infinity();
@@ -155,13 +156,16 @@ std::optional<double> GroundMap::climb_between(CellId from, CellId to) const {
     return std::max(rise, 0.0);
 }
 
-// Ровно через угол: боец идёт по той из двух боковых клеток, где легче.
+// Ровно через угол. Тело задевает обе боковые клетки, поэтому обе должны быть по силам, как и весь перепад сразу:
+// на самом углу ступить некуда. Подъём считаем по той, где легче.
 std::optional<double> GroundMap::climb_over_corner(CellId from, int dx, int dy) const {
     const CellId to = from + dy * columns_ + dx;
+    if (!climb_between(from, to)) return std::nullopt;
     std::optional<double> best;
     for (const CellId side : {from + dx, from + dy * columns_}) {
         const auto first = climb_between(from, side), second = climb_between(side, to);
-        if (first && second && (!best || *first + *second < *best)) best = *first + *second;
+        if (!first || !second) return std::nullopt;
+        if (!best || *first + *second < *best) best = *first + *second;
     }
     return best;
 }
@@ -172,7 +176,7 @@ double GroundMap::step_climb(CellId cell, int direction) const {
     return climb_between(cell, cell + step.dy * columns_ + step.dx).value_or(infinity);
 }
 
-std::optional<double> GroundMap::climb_along(Vec2 a, Vec2 b, bool leaving) const {
+std::optional<double> GroundMap::climb_along(Vec2 a, Vec2 b, Start start) const {
     const double from[2] = {a.x, a.y};
     const double delta[2] = {double{b.x} - a.x, double{b.y} - a.y};
     const double touch = touch_m / std::max(std::hypot(delta[0], delta[1]), touch_m);
@@ -188,8 +192,12 @@ std::optional<double> GroundMap::climb_along(Vec2 a, Vec2 b, bool leaving) const
             const double wide = radius_m_ - touch_m;
             // У края низкого перекрытия голову пригибают, поэтому ширина тела тут не мешает.
             const bool overhead = box.z0 >= floor + bent_m_;
-            const bool pressed = leaving && hits(wide, 0.0, 0.0);
-            if (hits(overhead || pressed ? -touch_m : wide, t0, t1)) return true;
+            double margin = overhead ? -touch_m : wide;
+            if (!overhead && start != Start::Clear && hits(wide, 0.0, 0.0)) {
+                const double gap = std::max({box.x0 - from[0], from[0] - box.x1, box.y0 - from[1], from[1] - box.y1});
+                margin = start == Start::Away ? gap - touch_m : -touch_m;
+            }
+            if (hits(margin, t0, t1)) return true;
         }
         return false;
     };
@@ -200,6 +208,8 @@ std::optional<double> GroundMap::climb_along(Vec2 a, Vec2 b, bool leaving) const
     const auto border = [&](int axis, CellId cell, int step) {
         return ((cell + (step > 0 ? 1 : 0)) * cell_m_ - from[axis]) / delta[axis];
     };
+    const double ledge = ledge_m / std::max(std::hypot(delta[0], delta[1]), ledge_m);
+    CellId before = no_cell;  // клетка, из которой только что вышли
     double climb = 0.0, t = 0.0;
     while (true) {
         const double next_x = left_x > 0 ? border(0, x, step_x) : infinity;
@@ -216,8 +226,11 @@ std::optional<double> GroundMap::climb_along(Vec2 a, Vec2 b, bool leaving) const
                                  : climb_between(cell, along_x ? cell + step_x : cell + step_y * columns_);
         if (!rise) return std::nullopt;
         climb += *rise;
+        const bool narrow = before != no_cell && next - t < ledge;
         if (along_x) x += step_x, --left_x;
         if (along_y) y += step_y, --left_y;
+        if (narrow && !climb_between(before, id(x, y))) return std::nullopt;
+        before = cell;
         t = next;
     }
 }

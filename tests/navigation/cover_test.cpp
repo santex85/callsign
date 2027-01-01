@@ -143,6 +143,18 @@ TEST_CASE("преграда, которой боец не видит, в счё�
         REQUIRE_FALSE(known.empty());
         CHECK(known.front().is_current);
     }
+    SUBCASE("ствол внутри листвы: листву видно, а ствола нет") {
+        for (const bool trunk : {true, false}) {
+            CAPTURE(trunk);
+            Field tree = flat();
+            tree.put({48, 50, 0}, {52, 53, 2.5f}, Material::Foliage);
+            if (trunk) tree.put({49, 51, 0}, {51, 51.5f, 2}, Material::Wood);
+            tree.build();
+            CHECK(Ask{tree, tree.at(50, 40), {shooter(enemy)}}.covers().empty());
+            CHECK(Ask{tree, tree.at(50, 49.5f), {shooter(enemy)}}.covers().empty());
+            CHECK(Ask{tree, tree.at(50, 40), {shooter(enemy)}, {{{50, 51, 0}, 3}}}.covers().empty() != trunk);
+        }
+    }
     SUBCASE("насыпь за листвой") {
         f.dig({40, 50.5f}, {60, 51.5f}, 1);
         f.build();
@@ -372,8 +384,8 @@ TEST_CASE("карта прототипа: каждое место из отве�
     Random random(11, 1);
     int spots = 0, empty = 0;
     for (int i = 0; i < 60; ++i) {
-        const Vec3 from = f.at(random.between(2, 98), random.between(2, 98));
-        const Vec3 enemy = f.at(random.between(2, 98), random.between(2, 98));
+        const Vec3 from = random_place(f, random, 2, 98);
+        const Vec3 enemy = random_place(f, random, 2, 98);
         if (f.touches(ground(from), 0.25f) || length(from - enemy) < 15.0f) continue;
         CAPTURE(from.x); CAPTURE(from.y); CAPTURE(enemy.x); CAPTURE(enemy.y);
         Ask ask{f, from, {shooter(enemy)}};

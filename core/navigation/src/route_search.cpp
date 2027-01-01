@@ -46,10 +46,10 @@ RouteSearch::Node& RouteSearch::Nodes::at(CellId cell) {
 }
 
 RouteSearch::RouteSearch(const GroundMap& map, Vec2 from, double climb_cost, double max_length_m)
-    : map_(map), from_(from), climb_cost_(climb_cost), max_length_m_(max_length_m), starts_(links(from, true)), nodes_(map) {}
+    : map_(map), from_(from), climb_cost_(climb_cost), max_length_m_(max_length_m), starts_(starts()), nodes_(map) {}
 
 // Клетки рядом с точкой, до которых можно дойти по прямой.
-std::vector<RouteSearch::Link> RouteSearch::links(Vec2 point, bool leaving) const {
+std::vector<RouteSearch::Link> RouteSearch::links(Vec2 point, std::optional<GroundMap::Start> leaving) const {
     std::vector<Link> result;
     const CellId home = map_.cell_at(point);
     const CellId x = home % map_.columns(), y = home / map_.columns();
@@ -57,13 +57,18 @@ std::vector<RouteSearch::Link> RouteSearch::links(Vec2 point, bool leaving) cons
         for (CellId nx = x - 1; nx <= x + 1; ++nx) {
             if (!map_.has(nx, ny) || map_.component(map_.id(nx, ny)) < 0) continue;
             const Vec2 center = map_.stand(map_.id(nx, ny));
-            const auto climb = leaving ? map_.climb_along(point, center, true) : map_.climb_along(center, point);
+            const auto climb = leaving ? map_.climb_along(point, center, *leaving) : map_.climb_along(center, point);
             if (!climb) continue;
             const double length = distance(point, center);
             result.push_back({map_.id(nx, ny), length + climb_cost_ * *climb, length});
         }
     }
     return result;
+}
+
+std::vector<RouteSearch::Link> RouteSearch::starts() const {
+    std::vector<Link> result = links(from_, GroundMap::Start::Away);
+    return result.empty() ? links(from_, GroundMap::Start::Squeeze) : result;
 }
 
 bool RouteSearch::connected(CellId cell) const {
@@ -74,12 +79,12 @@ bool RouteSearch::connected(CellId cell) const {
 std::optional<Route> RouteSearch::to(Vec2 goal) {
     // Дешевле прямой без лишних подъёмов пути не бывает, искать нечего.
     const double rise = std::max(double{map_.height(goal)} - map_.height(from_), 0.0);
-    if (const auto climb = map_.climb_along(from_, goal, true); climb && *climb <= rise + rounding_m) {
+    if (const auto climb = map_.climb_along(from_, goal, GroundMap::Start::Away); climb && *climb <= rise + rounding_m) {
         const double length = distance(from_, goal);
         if (length > max_length_m_) return std::nullopt;
         return Route{{goal}, length};
     }
-    std::vector<Link> ends = links(goal, false);
+    std::vector<Link> ends = links(goal, std::nullopt);
     std::erase_if(ends, [&](const Link& end) { return !connected(end.cell); });
     if (ends.empty()) return std::nullopt;
 
@@ -100,7 +105,7 @@ std::optional<Route> RouteSearch::to(Vec2 goal) {
 std::optional<double> RouteSearch::length_to(Vec2 goal) {
     const double straight = distance(from_, goal);
     if (straight > max_length_m_) return std::nullopt;
-    if (map_.climb_along(from_, goal, true)) return straight;
+    if (map_.climb_along(from_, goal, GroundMap::Start::Away)) return straight;
     const auto route = to(goal);
     if (!route) return std::nullopt;
     return route->length_m;
@@ -187,12 +192,12 @@ Route RouteSearch::pull_straight(const Link& end, Vec2 goal) {
 
     std::vector<double> climbed{0.0};
     for (std::size_t i = 1; i < line.size(); ++i) {
-        climbed.push_back(climbed.back() + map_.climb_along(line[i - 1], line[i], i == 1).value_or(0.0));
+        climbed.push_back(climbed.back() + map_.climb_along(line[i - 1], line[i], i == 1 ? GroundMap::Start::Squeeze : GroundMap::Start::Clear).value_or(0.0));
     }
     Route route;
     for (std::size_t anchor = 0; anchor + 1 < line.size();) {
         const auto straight = [&](std::size_t next) {
-            const auto climb = map_.climb_along(line[anchor], line[next], anchor == 0);
+            const auto climb = map_.climb_along(line[anchor], line[next], anchor == 0 ? GroundMap::Start::Away : GroundMap::Start::Clear);
             return climb && *climb <= climbed[next] - climbed[anchor] + rounding_m;
         };
         // Сначала шаг удваивается, потом половинится: каждый клочок пути проверяем несколько раз, а не сотни.
