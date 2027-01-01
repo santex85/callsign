@@ -6,6 +6,7 @@
 #include <numbers>
 #include <optional>
 
+#include "crowd.hpp"
 #include "numbers.hpp"
 
 namespace callsign {
@@ -14,6 +15,8 @@ namespace {
 constexpr float pi = std::numbers::pi_v<float>;
 constexpr float gravity_mps2 = 9.80665f;
 constexpr float probe_m = 0.125f;       // на столько вперёд смотрим под ноги: половина клетки земли
+constexpr float graze_m = 0.03f;        // так мелко ищем на пути углы стенок: срезанный угол это уже подъём
+constexpr float around_m = 10.0f;       // на столько вперёд смотрим, есть ли на пути стенки
 constexpr float waist_m = 0.5f;         // на этой высоте боец упирается в препятствие; задана вместе с поиском пути
 constexpr float renew_m = 10.0f;        // столько осталось до промежуточной точки: пора искать путь дальше
 constexpr float aligned_rad = 0.02f;    // повернулся
@@ -68,21 +71,23 @@ public:
             return out;
         }
 
+        const Crowd crowd(shapes_, in);
         if (out.progress.action.kind == ActionKind::MoveTo) {
-            move(in, out);
+            move(in, out, crowd);
             return out;
         }
         settle(out.pose, in.clock.dt());
+        make_room(in, out, crowd);
         Stage stage = Stage::unpack(out.progress.route_step);
         switch (out.progress.action.kind) {
             case ActionKind::Wait: assume(with(out.pose, out.pose.stance, false), in, out, stage); break;
             case ActionKind::ChangeStance:
                 if (assume(with(out.pose, out.progress.action.stance, false), in, out, stage)) finish(out);
                 break;
-            case ActionKind::Peek: peek(in, out, stage); break;
-            case ActionKind::Shoot: shoot(in, out, stage); break;
+            case ActionKind::Peek: peek(in, out, stage, crowd); break;
+            case ActionKind::Shoot: shoot(in, out, stage, crowd); break;
             case ActionKind::Reload: reload(in, out, stage); break;
-            case ActionKind::ThrowGrenade: throw_grenade(in, out, stage); break;
+            case ActionKind::ThrowGrenade: throw_grenade(in, out, stage, crowd); break;
             case ActionKind::BandageSelf: bandage(in, out, stage); break;
             case ActionKind::MoveTo: break;
         }
@@ -184,6 +189,18 @@ private:
     }
 
     // Поворачивается к направлению. true: повернулся.
+    // Лежащему длинное тело мешает развернуться: ждёт, пока сосед подвинется, но не дольше patience_s.
+    bool turn(ActionResult& out, float to_rad, float dt, const Crowd& crowd) const {
+        Pose turned = out.pose;
+        const bool aligned = turn(turned, to_rad, dt);
+        float& blocked = out.progress.blocked_s;
+        if (out.pose.stance == Stance::Prone && turned.facing_rad != out.pose.facing_rad && !crowd.fits(turned) && !reached(blocked, n_.patience_s)) {
+            blocked += dt;
+            return false;
+        }
+        out.pose = turned;
+        return aligned;
+    }
     bool turn(Pose& pose, float to_rad, float dt) const {
         const float left = angle_between(pose.facing_rad, to_rad);
         const float most = n_.turn_radps * dt;
@@ -194,9 +211,9 @@ private:
         pose.facing_rad = std::remainder(pose.facing_rad + std::copysign(most, left), 2.0f * pi);
         return std::abs(left) - most <= aligned_rad;
     }
-    bool face(Pose& pose, Vec3 target, float dt) const {
-        const float dx = target.x - pose.position.x, dy = target.y - pose.position.y;
-        return std::hypot(dx, dy) < 0.01f || turn(pose, std::atan2(dy, dx), dt);
+    bool face(ActionResult& out, Vec3 target, float dt, const Crowd& crowd) const {
+        const float dx = target.x - out.pose.position.x, dy = target.y - out.pose.position.y;
+        return std::hypot(dx, dy) < 0.01f || turn(out, std::atan2(dy, dx), dt, crowd);
     }
 
     float ground_at(Vec3 point) const { return terrain_.contains(ground(point)) ? terrain_.height_at(ground(point)) : point.z; }
@@ -257,7 +274,110 @@ private:
         return left <= renew_m ? PathNeed::Soon : PathNeed::None;
     }
 
-    void move(const ActionInput& in, ActionResult& out) const {
+    // --- Другие люди рядом ---
+
+    // Стоит или лежит на ком-то: отползает или отшагивает, не влезая на стенку и не упираясь в стену.
+    // Если боец сейчас ложится, место освобождает заранее, под то тело, которое будет.
+    void make_room(const ActionInput& in, ActionResult& out, const Crowd& crowd) const {
+        if (crowd.empty()) return;
+        const Action& action = out.progress.action;
+        Pose wanted = out.pose;
+        if (action.kind == ActionKind::ChangeStance) wanted.stance = action.stance;
+        if (out.progress.blocked_s > 0.0f) {  // не мог повернуться
+            wanted.facing_rad = std::atan2(action.target.y - wanted.position.y, action.target.x - wanted.position.x);
+        }
+        const Vec2 push = crowd.push(wanted);
+        const float needed = std::hypot(push.x, push.y);
+        if (needed < 1e-3f) {
+            if (crowd.overlap(out.pose, true) <= 0.0f) out.progress.blocked_s = 0.0f;
+            return;
+        }
+        const float most = std::min(needed, speed(in, out.pose.stance == Stance::Prone ? Stance::Prone : Stance::Crouching) * in.clock.dt());
+        for (const float turned : {0.0f, -pi / 4, pi / 4, -pi / 2, pi / 2}) {
+            const Vec2 way = rotated({push.x / needed, push.y / needed}, turned);
+            const float free = crowd.room(out.pose, way, most);
+            if (free < 0.1f * most || !can_sidestep(out.pose.position, way, free)) continue;
+            out.pose.position.x += way.x * free;
+            out.pose.position.y += way.y * free;
+            out.pose.position.z = ground_at(out.pose.position);
+            return;
+        }
+    }
+
+    static Vec2 rotated(Vec2 v, float angle) {
+        const float c = std::cos(angle), s = std::sin(angle);
+        return {v.x * c - v.y * s, v.x * s + v.y * c};
+    }
+
+    // В сторону шагают только по ровному и туда, где тело не упрётся в стену.
+    bool can_sidestep(Vec3 at, Vec2 way, float metres) const {
+        const Vec3 to{at.x + way.x * metres, at.y + way.y * metres, at.z};
+        if (!terrain_.contains(ground(to)) || std::abs(ground_at(to) - at.z) > n_.step_m) return false;
+        const float body = shapes_.at(Stance::Standing, false).half_width_m;
+        const Vec3 waist{0.0f, 0.0f, waist_m};
+        for (const float side : {0.0f, -pi / 4, pi / 4}) {  // идёт наискось к стене: упрётся плечом
+            const Vec2 edge = rotated(way, side);
+            const Vec3 shoulder{to.x + edge.x * body, to.y + edge.y * body, to.z};
+            if (terrain_.visibility({at + waist, shoulder + waist, RayKind::Bullet}).blocker == Blocker::Obstacle) return false;
+        }
+        return true;
+    }
+
+    // Сколько метров стенок выше шага между двумя точками.
+    float climb_to(Vec3 from, Vec3 to) const {
+        const float dx = to.x - from.x, dy = to.y - from.y, distance = std::hypot(dx, dy);
+        float sum = 0.0f, last = ground_at(from);
+        for (float at = graze_m; at <= std::min(distance, around_m); at += graze_m) {
+            const float next = ground_at({from.x + dx / distance * at, from.y + dy / distance * at, from.z});
+            if (next - last > n_.step_m) sum += next - last;
+            last = next;
+        }
+        return sum;
+    }
+
+    struct Stride {
+        Vec2 way;
+        float metres = 0.0f;
+    };
+    // Как пройти мимо людей, если прямо мешают.
+    Stride pass_by(const Pose& pose, Vec2 way, float wanted_m, Vec3 goal, const Crowd& crowd) const {
+        Stride best{way, crowd.room(pose, way, wanted_m)};
+        float score = best.metres;
+        if (best.metres >= 0.9f * wanted_m) return best;
+        const float handy = crowd.side(way);
+        for (int step = 1; step <= 7; ++step) {
+            for (const float side : {-1.0f, 1.0f}) {
+                const float angle = side * static_cast<float>(step) * pi / 12.0f;
+                const Vec2 turned = rotated(way, angle);
+                const float free = crowd.room(pose, turned, wanted_m);
+                const float gain = free * (std::cos(angle) + 0.3f) - (side != handy ? 0.3f * wanted_m : 0.0f);
+                if (gain <= score || !can_sidestep(pose.position, turned, free)) continue;
+                const Vec3 waist{0.0f, 0.0f, waist_m};
+                const Vec3 there = pose.position + Vec3{turned.x * free, turned.y * free, 0.0f};
+                // Отсюда до точки пути всё ещё должно быть пусто.
+                if (terrain_.visibility({there + waist, goal + waist, RayKind::Bullet}).blocker == Blocker::Obstacle) continue;
+                best = {turned, free};
+                score = gain;
+            }
+        }
+        return best;
+    }
+
+    // Куда шагнуть вбок, чтобы дальше идти без подъёма. Пусто: стенка на пути настоящая.
+    std::optional<Vec2> off_the_corner(const Pose& pose, Vec2 way, float metres, Vec3 goal, float rise) const {
+        const float climb = std::max(climb_to(pose.position, goal), rise);  // краешек угла мог и проскочить
+        for (const float aside : {0.125f, 0.25f, 0.5f}) {
+            for (const float side : {-1.0f, 1.0f}) {
+                const Vec2 turned = rotated(way, side * pi / 2);
+                if (!can_sidestep(pose.position, turned, aside) || !can_sidestep(pose.position, turned, metres)) continue;
+                const Vec3 there = pose.position + Vec3{turned.x * aside, turned.y * aside, 0.0f};
+                if (climb_to(there, goal) < climb - n_.step_m) return turned;
+            }
+        }
+        return std::nullopt;
+    }
+
+    void move(const ActionInput& in, ActionResult& out, const Crowd& crowd) const {
         ActionProgress& p = out.progress;
         const float dt = in.clock.dt();
         const PathNeed need = path_need(out.pose.position, p.route, p.route_step, p.action.target);
@@ -270,14 +390,18 @@ private:
             p.route = std::move(*route);
             p.route_step = 0;
         } else if (need == PathNeed::Now) {  // пока ждёт, встаёт и поворачивается в ту сторону
-            if (assume(with(out.pose, p.action.stance, false), in, out, Stage{})) face(out.pose, p.action.target, dt);
+            if (assume(with(out.pose, p.action.stance, false), in, out, Stage{})) face(out, p.action.target, dt, crowd);
             return settle(out.pose, dt);
         }
         // Поза меняется в начале и до конца пути остаётся той же, поэтому отсчёт от начала действия.
         if (!assume(with(out.pose, p.action.stance, false), in, out, Stage{})) return settle(out.pose, dt);
 
         const Vec3 start = out.pose.position;
-        const float mps = speed(in, p.action.stance);
+        // Долго не пускают: протискивается боком, медленнее. Иначе в узком окопе встречные стояли бы вечно.
+        const bool squeezing = !crowd.empty() && reached(p.blocked_s, n_.patience_s);
+        const float mps = speed(in, p.action.stance) * (squeezing ? n_.squeeze_share : 1.0f);
+        const float before_m = left_to(p, start);
+        bool hindered = false;
         float left = dt;
         while (left > 1e-5f && p.route_step < p.route.size()) {
             Vec3& at = out.pose.position;
@@ -298,6 +422,19 @@ private:
             if (!terrain_.contains(ahead)) return fail(out);
             const float here = ground_at(at), next = terrain_.height_at(ahead);
             if (next - here > n_.climb_max_m) return fail(out);
+            const float stride = std::min(look, mps * left);
+            const float landing = ground_at({at.x + dx / distance * stride, at.y + dy / distance * stride, at.z});
+            const float rise_ahead = std::max(next, landing) - here;
+            if (rise_ahead > n_.step_m && at.z <= here && !crowd.empty()) {
+                // Сбился с пути, обходя человека, и срезал угол окопа: отходит от стенки, а не лезет на неё.
+                if (const auto way = off_the_corner(out.pose, {dx / distance, dy / distance}, mps * left, goal, rise_ahead)) {
+                    at.x += way->x * mps * left;
+                    at.y += way->y * mps * left;
+                    at.z = ground_at(at);
+                    left = 0.0f;
+                    continue;
+                }
+            }
             if (next - here > n_.step_m && at.z < next) {  // стенка: сначала подняться
                 const float rise = std::min(next - at.z, n_.climb_mps * left);
                 at.z = rise == next - at.z ? next : at.z + rise;
@@ -310,7 +447,18 @@ private:
                 left -= fall / n_.drop_mps;
                 continue;
             }
-            const float stride = std::min(look, mps * left);
+            if (!crowd.empty() && !squeezing) {
+                const Stride way = pass_by(out.pose, {dx / distance, dy / distance}, stride, goal, crowd);
+                if (way.metres < stride || way.way.x != dx / distance || way.way.y != dy / distance) {
+                    hindered = true;
+                    at.x += way.way.x * way.metres;
+                    at.y += way.way.y * way.metres;
+                    const float under = ground_at(at);
+                    if (at.z < under || at.z - under <= n_.step_m) at.z = under;
+                    left -= stride / mps;
+                    continue;
+                }
+            }
             at.x = stride == distance ? goal.x : at.x + dx / distance * stride;
             at.y = stride == distance ? goal.y : at.y + dy / distance * stride;
             // Ступенька не замедляет, с обрыва боец падает на следующем витке.
@@ -324,9 +472,35 @@ private:
             return fail(out);
         }
         footsteps(in, start, out);
+        if (squeezing) {
+            if (crowd.overlap(out.pose, true) <= 0.0f) p.blocked_s = 0.0f;
+        } else if (hindered && before_m - left_to(p, out.pose.position) < 0.3f * mps * dt) {
+            p.blocked_s += dt;
+            // Место занято, но боец уже рядом: остаётся здесь, а не лезет на того, кто пришёл раньше.
+            if (reached(p.blocked_s, n_.patience_s) && near_taken_target(p, out.pose, crowd)) return finish(out);
+        } else {
+            p.blocked_s = 0.0f;
+        }
         if (p.route_step < p.route.size()) return;
         if (out.pose.position.z > ground_at(out.pose.position)) settle(out.pose, dt);
         else if (leads_to(p.route, p.action.target)) finish(out);
+    }
+
+    // Сколько до ближайшей точки пути, а если она пройдена, то ноль.
+    static float left_to(const ActionProgress& p, Vec3 at) {
+        if (p.route_step >= p.route.size()) return 0.0f;
+        float sum = std::hypot(p.route[p.route_step].x - at.x, p.route[p.route_step].y - at.y);
+        for (std::size_t i = p.route_step + 1; i < p.route.size(); ++i) {
+            sum += std::hypot(p.route[i].x - p.route[i - 1].x, p.route[i].y - p.route[i - 1].y);
+        }
+        return sum;
+    }
+
+    bool near_taken_target(const ActionProgress& p, const Pose& pose, const Crowd& crowd) const {
+        if (!leads_to(p.route, p.action.target) || left_to(p, pose.position) > n_.taken_near_m) return false;
+        Pose there = pose;
+        there.position = p.action.target;
+        return crowd.overlap(there) > 0.0f;
     }
 
     void footsteps(const ActionInput& in, Vec3 start, ActionResult& out) const {
@@ -359,9 +533,9 @@ private:
         return with(now, Stance::Standing, true);
     }
 
-    void peek(const ActionInput& in, ActionResult& out, Stage& stage) const {
+    void peek(const ActionInput& in, ActionResult& out, Stage& stage, const Crowd& crowd) const {
         const Vec3 target = out.progress.action.target;
-        const bool facing = face(out.pose, target, in.clock.dt());
+        const bool facing = face(out, target, in.clock.dt(), crowd);
         if (stage.name == Stage::Prepare) {
             const Pose before = out.pose;
             if (!assume(peeking_pose(out.pose, target), in, out, stage) || !facing) {
@@ -390,12 +564,12 @@ private:
         return std::max(mean, 1.0f);
     }
 
-    void shoot(const ActionInput& in, ActionResult& out, Stage& stage) const {
+    void shoot(const ActionInput& in, ActionResult& out, Stage& stage, const Crowd& crowd) const {
         const ActionWeapon* weapon = find(out.loadout.weapon, WeaponKind::SmallArm);
         if (!weapon || out.loadout.rounds_loaded <= 0) return fail(out);
         const Vec3 target = out.progress.action.target;
         const float height = aim_height(out.progress.action);
-        const bool facing = face(out.pose, target, in.clock.dt());
+        const bool facing = face(out, target, in.clock.dt(), crowd);
         if (stage.name == Stage::Prepare) {
             std::optional<Pose> wanted;
             for (const auto& pose : higher_poses(out.pose)) {
@@ -509,7 +683,7 @@ private:
         return now.stance != Stance::Prone && hidden ? low : with(now, Stance::Prone, false);
     }
 
-    void throw_grenade(const ActionInput& in, ActionResult& out, Stage& stage) const {
+    void throw_grenade(const ActionInput& in, ActionResult& out, Stage& stage, const Crowd& crowd) const {
         const Vec3 target = out.progress.action.target;
         if (stage.name == Stage::After) {
             if (assume(shelter(out.pose, target), in, out, stage)) finish(out);
@@ -519,7 +693,7 @@ private:
         if (!grenade || out.loadout.grenades <= 0) return fail(out);
         const float distance = std::hypot(target.x - out.pose.position.x, target.y - out.pose.position.y);
         if (distance < 0.1f || distance > grenade->throw_distance_m) return fail(out);
-        const bool facing = face(out.pose, target, in.clock.dt());
+        const bool facing = face(out, target, in.clock.dt(), crowd);
         if (stage.name == Stage::Prepare) {
             std::optional<Pose> wanted;
             for (const auto& pose : higher_poses(out.pose)) {

@@ -104,7 +104,9 @@ void Battle::step() {
     accept_thoughts();
     share_path_searches();
     workers_.for_each(bodies_.size(), [this](std::size_t i) {
-        if (moves_[i].acts) moves_[i].result = parts_.actions->advance(action_input(i));
+        if (!moves_[i].acts) return;
+        find_neighbours(i);
+        moves_[i].result = parts_.actions->advance(action_input(i));
     });
     apply();
     record();
@@ -259,7 +261,16 @@ ActionInput Battle::action_input(std::size_t index) const {
             mind.state,
             mind.activity,
             move.interrupted ? &*move.interrupted : nullptr,
-            move.may_find_path};
+            move.may_find_path,
+            move.neighbours};
+}
+
+void Battle::find_neighbours(std::size_t index) {
+    const Vec2 here = ground(bodies_[index].pose.position);
+    nearby_.for_each_near(here, neighbour_reach_m, [&](FighterId id) {
+        const Body& body = bodies_[id.value];
+        if (id.value != index) moves_[index].neighbours.push_back({id, body.pose, body.condition});
+    });
 }
 
 // Сначала те, кто без пути стоит, среди них кто дольше занят делом, затем по номеру. Время поиска сюда не входит,

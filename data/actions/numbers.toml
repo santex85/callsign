@@ -21,6 +21,9 @@ drop_mps = { value = 3, min = 2, max = 5, provisional = "с какой скор�
 step_m = { value = 0.35, min = 0.2, max = 0.5, provisional = "на такую ступеньку шагает без остановки: прикидка" }
 climb_max_m = { value = 2, min = 1.7, max = 2.5, provisional = "выше не залезет сам; не меньше, чем max_wall_m у поиска пути" }
 turn_radps = { value = 6, min = 3, max = 12, provisional = "поворот, развернуться кругом полсекунды: прикидка" }
+patience_s = { value = 1, min = 0.3, max = 3, provisional = "сколько ждёт, пока его пропустят, а потом протискивается: догадка" }
+squeeze_share = { value = 0.6, min = 0.2, max = 0.8, provisional = "с какой долей скорости протискивается мимо человека: догадка" }
+taken_near_m = { value = 1.5, min = 1, max = 4, provisional = "место занято: на таком расстоянии от него боец считает, что пришёл. Догадка" }
 fatigue_speed_loss = { value = 0.1, min = 0, max = 0.3, source = "sleep", comment = "после 30 часов без сна за 30 минут пробежали 6037 м вместо 6224, это минус 3%. По data/state за 30 часов накапливается усталость около 0,3, отсюда 0,1 при полной. Опыт на беговой дорожке, не в поле" }
 leg_wound_speed_loss = { value = 0.7, min = 0.3, max = 0.9, provisional = "какую долю скорости отнимает самая тяжёлая рана ноги: догадка" }
 
