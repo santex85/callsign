@@ -45,8 +45,13 @@ public:
     double step_climb(CellId cell, int direction) const;
 
     // Сколько метров подъёма на прямой a-b. Пусто: по прямой не пройти.
-    // leaving: в точке a тело уже касается препятствия, и от него можно отойти.
-    std::optional<double> climb_along(Vec2 a, Vec2 b, bool leaving = false) const;
+    // Start говорит, как быть с препятствием, которого тело касается уже в точке a.
+    enum class Start {
+        Clear,    // нельзя
+        Away,     // можно отойти или пройти вдоль, но не ближе, чем стоит
+        Squeeze,  // можно и протиснуться боком
+    };
+    std::optional<double> climb_along(Vec2 a, Vec2 b, Start start = Start::Clear) const;
 
 private:
     struct Box {

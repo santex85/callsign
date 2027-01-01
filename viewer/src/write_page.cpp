@@ -97,6 +97,7 @@ void write_option(Json& json, const Option& o) {
         json.add(percent(a.weight));
     }
     json.close(']');
+    json.add(o.action.target_stance ? static_cast<int>(*o.action.target_stance) : -1);
     json.close(']');
 }
 
