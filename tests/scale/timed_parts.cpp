@@ -25,6 +25,8 @@ private:
     Time::time_point start_ = Time::now();
 };
 
+// Обёртка передаёт дальше каждый метод части, и те, у кого в parts.hpp есть ответ по умолчанию.
+// Компилятор о пропущенном не скажет, а бой пойдёт иначе.
 template <class Part>
 struct Wrapped : Part {
     Wrapped(std::unique_ptr<Part> part, PartTimes& t) : inner(std::move(part)), times(t) {}
@@ -57,6 +59,7 @@ struct TimedState final : Wrapped<StatePart> {
 struct TimedNavigation final : Wrapped<Navigation> {
     using Wrapped::Wrapped;
     std::optional<std::vector<Vec3>> find_path(const PathQuery& query) const override { return inner->find_path(query); }
+    std::optional<std::vector<Vec3>> find_path_start(const PathQuery& query) const override { return inner->find_path_start(query); }
     std::vector<CoverSpot> find_cover(const CoverQuery& query) const override {
         const Stopwatch watch(times, Timed::Cover);
         times.count_cover_search(query.threats.size());
@@ -76,6 +79,7 @@ struct TimedActions final : Wrapped<Actions> {
         const Stopwatch watch(times, Timed::Actions);
         return inner->advance(input);
     }
+    PathNeed path_need(const ActionInput& input) const override { return inner->path_need(input); }
 };
 struct TimedBallistics final : Wrapped<Ballistics> {
     using Wrapped::Wrapped;
