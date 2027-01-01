@@ -18,6 +18,7 @@ constexpr float probe_m = 0.125f;       // на столько вперёд см
 constexpr float graze_m = 0.03f;        // так мелко ищем на пути углы стенок: срезанный угол это уже подъём
 constexpr float around_m = 10.0f;       // на столько вперёд смотрим, есть ли на пути стенки
 constexpr float waist_m = 0.5f;         // на этой высоте боец упирается в препятствие; задана вместе с поиском пути
+constexpr float body_heights_m[] = {0.05f, 0.25f, waist_m};  // на этих высотах ищем, не мешает ли что шагнуть вбок
 constexpr float renew_m = 10.0f;        // столько осталось до промежуточной точки: пора искать путь дальше
 constexpr float aligned_rad = 0.02f;    // повернулся
 constexpr float run_cone_rad = pi / 3;  // бежать начинает, не довернувшись до конца
@@ -314,13 +315,20 @@ private:
         const Vec3 to{at.x + way.x * metres, at.y + way.y * metres, at.z};
         if (!terrain_.contains(ground(to)) || std::abs(ground_at(to) - at.z) > n_.step_m) return false;
         const float body = shapes_.at(Stance::Standing, false).half_width_m;
-        const Vec3 waist{0.0f, 0.0f, waist_m};
         for (const float side : {0.0f, -pi / 4, pi / 4}) {  // идёт наискось к стене: упрётся плечом
             const Vec2 edge = rotated(way, side);
             const Vec3 shoulder{to.x + edge.x * body, to.y + edge.y * body, to.z};
-            if (terrain_.visibility({at + waist, shoulder + waist, RayKind::Bullet}).blocker == Blocker::Obstacle) return false;
+            if (!free_way(at, shoulder)) return false;
         }
         return true;
+    }
+
+    // Нет ли между точками стены или чего-то низкого: бревна, наката. Путь такое обходит, значит и здесь не переступает.
+    bool free_way(Vec3 from, Vec3 to) const {
+        return std::none_of(std::begin(body_heights_m), std::end(body_heights_m), [&](float height) {
+            const Vec3 up{0.0f, 0.0f, height};
+            return terrain_.visibility({from + up, to + up, RayKind::Bullet}).blocker == Blocker::Obstacle;
+        });
     }
 
     // Сколько метров стенок выше шага между двумя точками.
@@ -352,10 +360,9 @@ private:
                 const float free = crowd.room(pose, turned, wanted_m);
                 const float gain = free * (std::cos(angle) + 0.3f) - (side != handy ? 0.3f * wanted_m : 0.0f);
                 if (gain <= score || !can_sidestep(pose.position, turned, free)) continue;
-                const Vec3 waist{0.0f, 0.0f, waist_m};
                 const Vec3 there = pose.position + Vec3{turned.x * free, turned.y * free, 0.0f};
                 // Отсюда до точки пути всё ещё должно быть пусто.
-                if (terrain_.visibility({there + waist, goal + waist, RayKind::Bullet}).blocker == Blocker::Obstacle) continue;
+                if (!free_way(there, goal)) continue;
                 best = {turned, free};
                 score = gain;
             }
@@ -471,6 +478,7 @@ private:
             out.pose.position = start;
             return fail(out);
         }
+        slide_apart(out.pose, start, 0.5f * mps * dt, crowd, p);
         footsteps(in, start, out);
         if (squeezing) {
             if (crowd.overlap(out.pose, true) <= 0.0f) p.blocked_s = 0.0f;
@@ -484,6 +492,20 @@ private:
         if (p.route_step < p.route.size()) return;
         if (out.pose.position.z > ground_at(out.pose.position)) settle(out.pose, dt);
         else if (leads_to(p.route, p.action.target)) finish(out);
+    }
+
+    // Идёт или ползёт, задевая соседа: на ходу отходит вбок. Иначе двое в одну сторону так и ползли бы друг на друге.
+    void slide_apart(Pose& pose, Vec3 start, float most, const Crowd& crowd, const ActionProgress& p) const {
+        const float dx = pose.position.x - start.x, dy = pose.position.y - start.y, walked = std::hypot(dx, dy);
+        if (crowd.empty() || walked < 1e-4f || p.route_step >= p.route.size() || crowd.overlap(pose, true) <= 0.0f) return;
+        const Vec2 left{-dy / walked, dx / walked};
+        const Vec2 push = crowd.push(pose);
+        const float aside = push.x * left.x + push.y * left.y;
+        const float metres = std::min(std::abs(aside), most);
+        const Vec2 way{std::copysign(left.x, left.x * aside), std::copysign(left.y, left.y * aside)};
+        const Vec3 there = pose.position + Vec3{way.x * metres, way.y * metres, 0.0f};
+        if (metres < 1e-3f || !can_sidestep(pose.position, way, metres) || !free_way(there, p.route[p.route_step])) return;
+        pose.position = {there.x, there.y, ground_at(there)};
     }
 
     // Сколько до ближайшей точки пути, а если она пройдена, то ноль.

@@ -329,3 +329,82 @@ TEST_CASE("человек над головой или внизу не меша�
     in.neighbours = above;
     CHECK(g.actions->advance(in).pose.position == free.position);
 }
+
+TEST_CASE("обходя человека, в низкое препятствие не заходят: ни в бревно, ни в накат") {
+    for (const float height : {0.3f, 0.5f, 0.8f}) {
+        CAPTURE(height);
+        MapDesc map = make_flat_map(100.0f, 100.0f);
+        map.obstacles.push_back({{50.3f, 22, 0}, {53, 40, height}, Material::Wood});
+        Group g(map);
+        g.add({50, 20, 0}, kNorth, Stance::Standing, go({50, 42, 0}));
+        g.add({50, 42, 0}, kSouth, Stance::Standing, go({50, 20, 0}));
+        float deepest = 0.0f;
+        while (!(g.done(0) && g.done(1)) && g.clock.tick < 400) {
+            g.step();
+            for (const auto& man : g.men) {
+                const Vec3 at = man.body.pose.position;
+                if (at.y > 22 && at.y < 40) deepest = std::max(deepest, at.x + 0.25f - 50.3f);
+            }
+        }
+        CHECK(g.done(0));
+        CHECK(g.done(1));
+        CHECK(deepest < 0.05f);
+    }
+}
+
+TEST_CASE("двое ползут в одну сторону друг на друге: расходятся на ходу") {
+    for (const float blocked_s : {0.0f, 1.1f}) {  // и когда оба уже протискиваются
+        CAPTURE(blocked_s);
+        Group g;
+        g.add({50, 20, 0}, kNorth, Stance::Prone, go({50, 32, 0}, Stance::Prone));
+        g.add({50.1f, 20, 0}, kNorth, Stance::Prone, go({51.6f, 32, 0}, Stance::Prone));
+        for (auto& man : g.men) man.progress.blocked_s = blocked_s;
+        g.run(2.5f);
+        CHECK(g.run(20.0f) >= touch);
+    }
+}
+
+TEST_CASE("протискивается медленнее, чем ходит") {
+    const auto walked = [](bool tight) {
+        Group g(trench_map());
+        g.add({45, 20.5f, -1.1f}, kEast, Stance::Crouching, go({55, 20.5f, -1.1f}, Stance::Crouching));
+        if (tight) {
+            g.add({45.6f, 20.5f, -1.1f}, kNorth, Stance::Crouching);
+            g.men[0].progress.blocked_s = number("patience_s");
+        }
+        g.step();
+        return length(g.men[0].body.pose.position - Vec3{45, 20.5f, -1.1f});
+    };
+    CHECK(walked(true) == doctest::Approx(walked(false) * number("squeeze_share")).epsilon(0.01));
+}
+
+TEST_CASE("от раненого отходят сразу целиком: сам он не подвинется") {
+    Group wounded, active;
+    for (Group* g : {&wounded, &active}) {
+        g->add({50, 20, 0}, kNorth, Stance::Standing);
+        g->add({50.46f, 20, 0}, kNorth, Stance::Standing, {}, g == &wounded ? Condition::Incapacitated : Condition::Active);
+        g->step();
+    }
+    CHECK(wounded.closest() >= 0.0f);
+    CHECK(50.0f - wounded.men[0].body.pose.position.x > 1.5f * (50.0f - active.men[0].body.pose.position.x));
+}
+
+TEST_CASE("место занято, но до него далеко: боец ещё не пришёл") {
+    Group g(trench_map());
+    g.add({45, 20.5f, -1.1f}, kEast, Stance::Crouching, go({50, 20.5f, -1.1f}, Stance::Crouching));
+    g.add({48.3f, 20.5f, -1.1f}, kNorth, Stance::Prone);  // не пускает дальше 47,8, до цели ещё 2,2 м
+    g.add({49.95f, 20.5f, -1.1f}, kNorth, Stance::Crouching);
+    while (!g.done(0) && g.clock.tick < 1200) g.step();
+    CHECK(g.done(0));
+    CHECK(std::abs(g.men[0].body.pose.position.x - 50.0f) <= number("taken_near_m") + 0.01f);
+}
+
+TEST_CASE("обходит с той стороны, откуда до точки пути прямая дорога") {
+    MapDesc map = make_flat_map(100.0f, 100.0f);
+    map.obstacles.push_back({{50.3f, 27, 0}, {56, 28, 2}, Material::Brick});
+    Group g(map);
+    g.add({50, 20, 0}, kNorth, Stance::Standing, go({50, 32, 0}));
+    g.add({50, 26.4f, 0}, kNorth, Stance::Standing);
+    while (g.men[0].progress.phase == ActionPhase::Running && g.clock.tick < 400) g.step();
+    CHECK(g.done(0));
+}
