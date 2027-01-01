@@ -6,7 +6,7 @@
 
 namespace callsign {
 
-// Числа из data/actions/actions.toml. Что они значат, сказано там же.
+// Числа из data/actions/numbers.toml. Что они значат, сказано там же.
 struct ActionNumbers {
     float run_mps = 0, crouch_mps = 0, crawl_mps = 0;
     float climb_mps = 0, drop_mps = 0, step_m = 0, climb_max_m = 0;

@@ -10,7 +10,7 @@ namespace callsign {
 //
 // terrain и navigation должны жить дольше этой части. catalog и numbers нужны только на время вызова:
 //   catalog  общие числа оружия вместе с data/actions/weapons.toml и data/ballistics/weapons.toml (бросок гранаты),
-//   numbers  data/actions/actions.toml.
+//   numbers  data/actions/numbers.toml.
 // С пустым каталогом оружия numbers не читается: тогда боец умеет только ждать.
 //
 // Что значит Action для того, кто решает:

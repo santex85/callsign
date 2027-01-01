@@ -27,7 +27,7 @@ inline const Catalog& catalog() {
 }
 inline const ParameterTable& numbers() {
     static const ParameterTable all =
-        make_data()->load_parameters(std::filesystem::path(CALLSIGN_DATA_DIR) / "actions" / "actions.toml");
+        make_data()->load_parameters(std::filesystem::path(CALLSIGN_DATA_DIR) / "actions" / "numbers.toml");
     return all;
 }
 inline float number(const char* name) { return static_cast<float>(numbers().at(name).value); }
