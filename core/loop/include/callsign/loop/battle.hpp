@@ -90,6 +90,7 @@ private:
     BattleSetup setup_;
     Parts parts_;
     BodyShapes body_shapes_;
+    std::vector<FlareType> flare_types_;
     LoopSettings settings_;
     Workers workers_;
     Clock clock_;
@@ -101,6 +102,8 @@ private:
     std::vector<Event> events_;
     std::vector<DecisionRecord> decisions_;
     std::size_t next_scripted_ = 0;
+    std::size_t next_flare_ = 0;
+    std::vector<Flare> flares_;  // в отпечаток не входят: их задают сценарий и время
 
     SpatialIndex nearby_;
     std::vector<Inbox> inboxes_;

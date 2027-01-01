@@ -14,6 +14,7 @@
 #include "callsign/contracts/body_shape.hpp"
 #include "callsign/contracts/catalog.hpp"
 #include "callsign/contracts/clock.hpp"
+#include "callsign/contracts/flare.hpp"
 #include "callsign/contracts/knowledge.hpp"
 #include "callsign/contracts/random.hpp"
 #include "callsign/contracts/setup.hpp"
@@ -96,6 +97,7 @@ struct WorldView {
     std::span<const Body> bodies;
     const SpatialIndex& nearby;
     Environment environment;
+    std::span<const Flare> flares = {};  // горят сейчас
 };
 
 struct PerceptionInput {
