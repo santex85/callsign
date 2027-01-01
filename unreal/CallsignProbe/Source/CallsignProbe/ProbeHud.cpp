@@ -12,7 +12,7 @@ namespace
 {
 	constexpr double LineHeight = 27.0;
 	constexpr double Margin = 16.0;
-	constexpr double BoxWidth = 700.0;
+	constexpr double BoxWidth = 900.0;
 }
 
 AProbeHud::AProbeHud()

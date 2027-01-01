@@ -552,7 +552,7 @@ void AProbeBattle::Finish()
 	Lines.Add(FString::Printf(TEXT("core_threads=%u\ncore_state=%d"), Info.threads, Bridge->finished(Battle)));
 	Lines.Add(FString::Printf(TEXT("planned_s=%.3f"), CameraCount * (SettleSeconds + MeasureSeconds)));
 	Lines.Add(FString::Printf(TEXT("smooth_frame_rate=%d\nfixed_frame_rate=%d"), GEngine->bSmoothFrameRate ? 1 : 0, GEngine->bUseFixedFrameRate ? 1 : 0));
-	for (const TCHAR* Name : {TEXT("r.DynamicGlobalIlluminationMethod"), TEXT("r.ReflectionMethod"), TEXT("r.Shadow.Virtual.Enable"), TEXT("r.AntiAliasingMethod"),
+	for (const TCHAR* Name : {TEXT("r.DynamicGlobalIlluminationMethod"), TEXT("r.ReflectionMethod"), TEXT("r.Shadow.Virtual.Enable"), TEXT("r.AntiAliasingMethod"), TEXT("r.GenerateMeshDistanceFields"),
 			 TEXT("r.ScreenPercentage"), TEXT("r.VSync"), TEXT("rhi.SyncInterval"), TEXT("t.MaxFPS"), TEXT("sg.ShadowQuality"), TEXT("sg.GlobalIlluminationQuality")})
 	{
 		const IConsoleVariable* Variable = IConsoleManager::Get().FindConsoleVariable(Name);
