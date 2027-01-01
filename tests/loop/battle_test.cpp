@@ -1,7 +1,10 @@
 #include "callsign/loop/battle.hpp"
 
+#include <algorithm>
+#include <array>
 #include <atomic>
 #include <limits>
+#include <map>
 #include <mutex>
 #include <set>
 #include <stdexcept>
@@ -247,4 +250,100 @@ TEST_CASE("журнал закрывается один раз, дальше ш�
     battle.finish();
     CHECK(finished == 1);
     CHECK_THROWS_AS(battle.step(), std::logic_error);
+}
+
+namespace {
+
+// Что решению выпало из постоянной последовательности: номер бойца, шаг, число.
+struct SteadyDecision final : DecisionPart {
+    std::vector<std::array<std::uint64_t, 3>>* seen;
+    std::mutex* lock;
+    SteadyDecision(std::vector<std::array<std::uint64_t, 3>>& s, std::mutex& m) : seen(&s), lock(&m) {}
+    Decision decide(const DecisionInput& in) const override {
+        Random steady = in.steady;
+        const std::lock_guard guard(*lock);
+        seen->push_back({in.self.id.value, static_cast<std::uint64_t>(in.clock.tick), steady.next()});
+        return {};
+    }
+};
+
+std::vector<std::array<std::uint64_t, 3>> steady_draws(unsigned threads, std::uint64_t seed) {
+    std::vector<std::array<std::uint64_t, 3>> seen;
+    std::mutex lock;
+    Parts parts = lively::make_parts();
+    parts.decision = std::make_unique<SteadyDecision>(seen, lock);
+    Battle battle(lively::make_setup(60, seed), std::move(parts), lively::make_catalog(), with_threads(threads));
+    for (int i = 0; i < 100; ++i) battle.step();
+    std::sort(seen.begin(), seen.end());
+    return seen;
+}
+
+}  // namespace
+
+TEST_CASE("постоянная случайность решения: своя у каждого бойца и одна на весь бой") {
+    const auto draws = steady_draws(1, 11);
+    std::map<std::uint64_t, std::uint64_t> by_fighter;
+    std::set<std::uint64_t> different;
+    for (const auto& [fighter, tick, number] : draws) {
+        CHECK(by_fighter.try_emplace(fighter, number).first->second == number);
+        different.insert(number);
+    }
+    CHECK(by_fighter.size() == 60);
+    CHECK(draws.size() > 120);  // каждый решал не один раз
+    CHECK(different.size() > 55);
+    CHECK(steady_draws(4, 11) == draws);
+    CHECK(steady_draws(1, 12) != draws);
+}
+
+namespace {
+
+struct ShotLog {
+    std::map<std::uint32_t, Tick> last_shot;  // по номеру бойца
+    int checked = 0, silent = 0;
+};
+
+// То стреляет, то выглядывает, и сверяет, что ему сказали о его последней пуле.
+struct ShotDecision final : DecisionPart {
+    ShotLog* log;
+    explicit ShotDecision(ShotLog& l) : log(&l) {}
+    Decision decide(const DecisionInput& in) const override {
+        const auto shot = log->last_shot.find(in.self.id.value);
+        if (shot == log->last_shot.end()) {
+            CHECK_FALSE(in.since_shot_s.has_value());
+            ++log->silent;
+        } else {
+            REQUIRE(in.since_shot_s.has_value());
+            CHECK(*in.since_shot_s == doctest::Approx(static_cast<float>(in.clock.tick - shot->second) * in.clock.dt()));
+            ++log->checked;
+        }
+        Decision decision;
+        // Каждый третий боец не стреляет вовсе.
+        const bool shoots = in.self.id.value % 3 != 0 && in.activity.action.kind != ActionKind::Shoot;
+        decision.action = {shoots ? ActionKind::Shoot : ActionKind::Peek, {50.0f, 50.0f, 0.0f}, Stance::Crouching};
+        return decision;
+    }
+};
+
+struct ShotRecorder final : Ballistics {
+    ShotLog* log;
+    explicit ShotRecorder(ShotLog& l) : log(&l) {}
+    BallisticsResult advance(const BallisticsInput& in) const override {
+        for (const Launch& launch : in.launches) {
+            if (launch.shooter) log->last_shot[launch.shooter->value] = in.clock.tick;
+        }
+        return {};
+    }
+};
+
+}  // namespace
+
+TEST_CASE("решение знает, давно ли боец стрелял сам, и что не стрелял вовсе") {
+    ShotLog log;
+    Parts parts = lively::make_parts();
+    parts.decision = std::make_unique<ShotDecision>(log);
+    parts.ballistics = std::make_unique<ShotRecorder>(log);
+    Battle battle(lively::make_setup(12, 5), std::move(parts), lively::make_catalog(), with_threads(1));
+    for (int i = 0; i < 400; ++i) battle.step();
+    CHECK(log.checked > 20);
+    CHECK(log.silent > 20);
 }

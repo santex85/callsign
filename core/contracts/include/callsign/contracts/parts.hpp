@@ -218,6 +218,10 @@ struct DecisionInput {
     const Order& order;
     const ActionProgress& activity;
     std::span<const CoverSpot> covers;
+    // Своя у каждого бойца и одинаковая весь бой. Нужна для того, что решилось один раз и держится,
+    // random же на каждом шаге новый.
+    Random steady{0, 0};
+    std::optional<float> since_shot_s = {};  // сколько прошло с последней своей пули. Пусто: в этом бою не стрелял
 };
 
 class DecisionPart {

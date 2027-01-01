@@ -194,8 +194,11 @@ Battle::Thought Battle::think(std::size_t index) const {
             {body.pose.position, eye_position(body_shapes_, body.pose), thought.knowledge.familiar, thought.knowledge.threats,
              settings_.cover_search_m, settings_.cover_count});
     }
+    std::optional<float> since_shot_s;
+    if (thought.schedule.shot_at >= 0) since_shot_s = static_cast<float>(clock_.tick - thought.schedule.shot_at) * clock_.dt();
     thought.decision = parts_.decision->decide({clock_, random.stream(RandomUse::Decision, body.id), body, mind.character,
-                                                thought.state, thought.knowledge, mind.order, mind.activity, covers});
+                                                thought.state, thought.knowledge, mind.order, mind.activity, covers,
+                                                RandomSource(setup_.seed, 0).stream(RandomUse::Decision, body.id), since_shot_s});
     thought.sharp = sharp && !on_schedule;
     // Сдвиг на номер бойца: иначе все думали бы в один и тот же шаг, и он был бы самым долгим.
     const Tick period = think_period(thought.schedule, thought.knowledge);
@@ -301,6 +304,7 @@ void Battle::apply() {
         check_position(body);
         mind.activity = std::move(result.progress);
         if (mind.activity.phase != ActionPhase::Running) schedules_[i].ended_at = clock_.tick;
+        if (!result.launches.empty() && mind.activity.action.kind == ActionKind::Shoot) schedules_[i].shot_at = clock_.tick;
         for (Launch& launch : result.launches) {
             launch.shooter = body.id;
             launches.push_back(launch);
@@ -341,7 +345,7 @@ void Battle::record() {
 std::uint64_t Battle::digest() const {
     Digest d;
     d.all(clock_.tick, bodies_, minds_, projectiles_, events_, decisions_);
-    for (const Schedule& s : schedules_) d.all(s.next_think, s.under_fire_until, s.ended_at);
+    for (const Schedule& s : schedules_) d.all(s.next_think, s.under_fire_until, s.ended_at, s.shot_at);
     return d.value();
 }
 

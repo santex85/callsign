@@ -5,6 +5,7 @@
 #include "callsign/actions/actions.hpp"
 #include "callsign/ballistics/ballistics.hpp"
 #include "callsign/data/loader.hpp"
+#include "callsign/decision/decision.hpp"
 #include "callsign/decision/stub.hpp"
 #include "callsign/journal/journal.hpp"
 #include "callsign/knowledge/knowledge.hpp"
@@ -59,7 +60,8 @@ Parts assemble_parts(const AssemblyInput& input) {
     parts.knowledge = input.data_dir.empty() ? make_stub_knowledge() : make_knowledge(input.catalog, part_numbers(input, "knowledge"));
     // Без папки данных у состояния нет чисел, тогда оно не меняется.
     parts.state = input.data_dir.empty() ? make_stub_state() : make_state(input.catalog, part_numbers(input, "state"));
-    parts.decision = make_stub_decision();
+    // Без папки данных нет чисел, взвешивать нечем: боец только ждёт.
+    parts.decision = input.data_dir.empty() ? make_stub_decision() : make_decision(input.catalog, part_numbers(input, "decision"));
     // Навигация стоит раньше: действия на неё ссылаются. Без папки данных нет чисел, и боец только ждёт.
     parts.actions = make_actions(*parts.terrain, *parts.navigation, input.catalog, part_numbers(input, "actions"));
     parts.ballistics = make_ballistics(*parts.terrain, input.catalog, part_numbers(input, "ballistics"));
