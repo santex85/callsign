@@ -1,4 +1,5 @@
-cmake_minimum_required(VERSION 3.24)
+# Верхняя граница включает CMP0156: новый CMake сам убирает повторы библиотек, на которые ругается компоновщик Mac.
+cmake_minimum_required(VERSION 3.24...3.29)
 project(callsign LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
@@ -18,4 +19,5 @@ enable_testing()
 
 include(cmake/callsign.cmake)
 add_subdirectory(core)
+add_subdirectory(viewer)
 add_subdirectory(tests)

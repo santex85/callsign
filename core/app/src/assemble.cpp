@@ -4,6 +4,7 @@
 
 #include "callsign/actions/stub.hpp"
 #include "callsign/ballistics/stub.hpp"
+#include "callsign/data/stub.hpp"
 #include "callsign/decision/stub.hpp"
 #include "callsign/journal/stub.hpp"
 #include "callsign/knowledge/stub.hpp"
@@ -31,9 +32,11 @@ void add_group(BattleSetup& setup, std::uint32_t count, Side side, float first_r
 }  // namespace
 
 // Приняли часть: заменить её строку на настоящую, остальные не трогать.
-Parts assemble_parts(const MapDesc& map) {
+std::unique_ptr<DataLoader> make_data_loader() { return make_stub_data(); }
+
+Parts assemble_parts(const AssemblyInput& input) {
     Parts parts;
-    parts.terrain = make_stub_terrain(map);
+    parts.terrain = make_stub_terrain(input.map);
     parts.navigation = make_stub_navigation();
     parts.perception = make_stub_perception();
     parts.knowledge = make_stub_knowledge();

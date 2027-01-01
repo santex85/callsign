@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -10,6 +11,7 @@
 
 #include "callsign/contracts/action.hpp"
 #include "callsign/contracts/ballistics.hpp"
+#include "callsign/contracts/body_shape.hpp"
 #include "callsign/contracts/catalog.hpp"
 #include "callsign/contracts/clock.hpp"
 #include "callsign/contracts/knowledge.hpp"
@@ -35,14 +37,18 @@ namespace callsign {
 // Чем закрыта точка.
 enum class Blocker : std::uint8_t { None, Ground, Obstacle };
 
+// Листва закрывает взгляд, но не останавливает пулю.
+enum class RayKind : std::uint8_t { Sight, Bullet };
+
 struct VisibilityQuery {
     Vec3 from;
     Vec3 to;
+    RayKind ray = RayKind::Sight;
 };
 
 struct VisibilityAnswer {
-    bool visible = true;
-    Blocker blocker = Blocker::None;  // первое, что закрывает, если смотреть из from
+    bool visible = true;  // для пули: долетит
+    Blocker blocker = Blocker::None;  // первое, что останавливает именно этот луч, если идти из from
     Material material = Material::Soil;
     Vec3 blocked_at;
 };
@@ -79,7 +85,8 @@ public:
     virtual ~DataLoader() = default;
     virtual ParameterTable load_parameters(const std::filesystem::path& file) const = 0;
     virtual Catalog load_catalog(const std::filesystem::path& folder) const = 0;
-    virtual std::vector<FighterSpec> load_fighters(const std::filesystem::path& file) const = 0;
+    // В файле оружие названо по имени, в Loadout попадает номер строки каталога.
+    virtual std::vector<FighterSpec> load_fighters(const std::filesystem::path& file, const Catalog& catalog) const = 0;
     virtual MapDesc load_map(const std::filesystem::path& file) const = 0;
 };
 
@@ -158,6 +165,8 @@ struct PathQuery {
 
 struct CoverQuery {
     Vec3 from;
+    Vec3 eye;                                // откуда боец смотрит
+    std::span<const FamiliarArea> familiar;  // что он знает и без взгляда
     std::span<const Threat> threats;
     float max_distance_m = 0.0f;
     std::uint32_t max_count = 0;
@@ -168,6 +177,7 @@ struct CoverSpot {
     Stance stance = Stance::Prone;  // в какой позе здесь укрыт
     std::vector<Protection> gives;
     float path_length_m = 0.0f;
+    bool is_current = false;  // боец уже здесь, путь нулевой
     bool can_return_fire = false;
 };
 
@@ -176,7 +186,10 @@ public:
     virtual ~Navigation() = default;
     // Точки пути без начальной. Пусто (nullopt): пройти нельзя.
     virtual std::optional<std::vector<Vec3>> find_path(const PathQuery& query) const = 0;
-    // Ближние места, где можно спрятаться. Пустой список: укрытия нет.
+    // Ближние места, где можно спрятаться. Пустой список: боец не знает укрытия.
+    // Отдаёт только то, что боец мог знать: место под ним, место внутри familiar
+    // или место, которое само либо его край видно из eye. Про остальную местность молчит.
+    // Если боец уже укрыт там, где стоит, это место в ответе есть, с is_current.
     virtual std::vector<CoverSpot> find_cover(const CoverQuery& query) const = 0;
 };
 
@@ -210,6 +223,9 @@ struct ActionInput {
     const Character& character;
     const FighterState& state;
     const ActionProgress& progress;
+    // Не пусто на первом шаге нового действия, если оно прервало начатое. Убрать последствия
+    // прерванного, например Pose::exposed после выглядывания, должна эта часть.
+    const ActionProgress* interrupted = nullptr;
 };
 
 struct ActionResult {
@@ -217,7 +233,7 @@ struct ActionResult {
     Loadout loadout;
     ActionProgress progress;
     std::vector<Launch> launches;
-    std::vector<EventBody> events;  // шаги, перезарядка, перевязка
+    std::vector<EventBody> events;  // шаги, перезарядка, перевязка. Выстрел и его звук создаёт баллистика
 };
 
 class Actions {
@@ -238,7 +254,7 @@ struct BallisticsInput {
 
 struct BallisticsResult {
     Projectiles projectiles;
-    std::vector<Event> events;
+    std::vector<Event> events;  // ShotFired и звук выстрела на каждый Launch из стрелкового оружия, дальше полёт
 };
 
 class Ballistics {
@@ -261,6 +277,9 @@ struct Mind {
     Knowledge knowledge;
     Order order;
     ActionProgress activity;
+    // Почему он делает то, что делает. Отвергнутые варианты лежат в кадре шага decided_at.
+    Reason reason;
+    Tick decided_at = -1;  // -1: ещё ничего не решал
 };
 
 // Мир после шага clock.tick и всё, что за этот шаг произошло.
@@ -283,6 +302,7 @@ public:
 };
 
 // То же самое, прочитанное из файла. Просмотрщик видит бой только так.
+// Кадр с номером N это состояние после шага N, кадр 0 это начало боя.
 struct RecordedFrame {
     Clock clock;
     std::vector<Body> bodies;
@@ -297,7 +317,8 @@ public:
     virtual ~RecordReader() = default;
     virtual const BattleSetup& setup() const = 0;
     virtual const Catalog& catalog() const = 0;
-    virtual bool next(RecordedFrame& frame) = 0;  // false: запись кончилась
+    virtual std::size_t frame_count() const = 0;
+    virtual RecordedFrame read(std::size_t frame) = 0;  // любой кадр в любом порядке
 };
 
 // --- Все части боя вместе ---

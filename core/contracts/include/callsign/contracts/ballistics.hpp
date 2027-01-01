@@ -24,6 +24,7 @@ struct Projectile {
     Vec3 position;
     Vec3 velocity;
     float age_s = 0.0f;
+    std::optional<float> fuze_s;  // возраст, в котором взорвётся. Выбирается один раз, при броске
 };
 
 struct Projectiles {

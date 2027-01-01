@@ -3,6 +3,8 @@ add_library(callsign_options INTERFACE)
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
   target_compile_options(callsign_options INTERFACE
     -Wall -Wextra -Wpedantic -Wshadow -Wconversion
+    # Новое поле в общем типе не должно ломать сборку соседей: у всех полей есть начальные значения.
+    -Wno-missing-field-initializers
     $<$<BOOL:${CALLSIGN_WERROR}>:-Werror>
     # Не склеивать a*b+c в одну операцию: иначе бой зависит от того, как собрали код.
     -ffp-contract=off)
@@ -43,6 +45,9 @@ endfunction()
 function(callsign_add_tests name)
   cmake_parse_arguments(ARG "" "" "LINK" ${ARGN})
   file(GLOB_RECURSE sources CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/tests/${name}/*.cpp)
+  if(NOT sources)
+    return()  # проверок ещё нет, появятся файлы, и цель создастся сама
+  endif()
   add_executable(callsign_${name}_tests ${sources})
   target_link_libraries(callsign_${name}_tests PRIVATE callsign_contracts callsign_test_main callsign_options ${ARG_LINK})
   target_compile_definitions(callsign_${name}_tests PRIVATE

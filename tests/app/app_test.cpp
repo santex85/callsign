@@ -11,7 +11,7 @@ namespace {
 
 std::uint64_t empty_battle(std::uint32_t side, unsigned threads, double seconds) {
     BattleSetup setup = make_empty_battle(side, side, 1);
-    Parts parts = assemble_parts(setup.map);
+    Parts parts = assemble_parts({setup.map, {}, {}, {}});
     LoopSettings settings;
     settings.threads = threads;
     Battle battle(std::move(setup), std::move(parts), {}, settings);
@@ -32,7 +32,7 @@ TEST_CASE("число бойцов задаётся настройкой, все
     for (const auto& [ours, theirs] : {std::pair{0u, 0u}, {1u, 0u}, {8u, 12u}, {100u, 100u}, {500u, 500u}}) {
         const BattleSetup setup = make_empty_battle(ours, theirs, 1);
         REQUIRE(setup.fighters.size() == ours + theirs);
-        const Parts parts = assemble_parts(setup.map);
+        const Parts parts = assemble_parts({setup.map, {}, {}, {}});
         std::set<std::pair<float, float>> places;
         for (const FighterSpec& fighter : setup.fighters) {
             const Vec2 place = ground(fighter.pose.position);

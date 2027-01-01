@@ -17,7 +17,7 @@ struct Pose {
     Vec3 position;  // точка на земле под бойцом
     float facing_rad = 0.0f;  // 0 это +X, растёт к +Y
     Stance stance = Stance::Standing;
-    bool exposed = false;  // высунулся из-за укрытия
+    bool exposed = false;  // поднялся над укрытием, чтобы смотреть или стрелять
 };
 
 struct Loadout {
@@ -36,6 +36,9 @@ struct Body {
     Pose pose;
     Loadout loadout;
     Condition condition = Condition::Active;
+    // Две величины ниже заполняет цикл, для зрения: бегущий заметнее, вспышка выдаёт стрелка.
+    Vec3 velocity;       // м/с за последний шаг
+    bool fired = false;  // стрелял на последнем шаге
 };
 
 // Шесть врождённых черт, 0..1. Значение 0.5 это «средне».
@@ -70,6 +73,7 @@ struct FighterState {
     float blood_loss = 0.0f;
     std::vector<Wound> wounds;
     float trust_in_commander = 0.5f;
+    float experience = 0.5f;  // обстрелянность: 0 новичок в первом бою, 1 опытный
     Condition condition = Condition::Active;
 };
 

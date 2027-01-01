@@ -51,10 +51,17 @@ struct Contact {
     Tick last_noticed = 0;
 };
 
+// Место, которое боец знает, даже если сейчас его не видит: свой окоп, пройденный путь.
+struct FamiliarArea {
+    Vec3 center;
+    float radius_m = 0.0f;
+};
+
 // Картина боя в голове бойца. Может быть неверной.
 struct Knowledge {
     std::vector<Contact> contacts;
     std::vector<Threat> threats;
+    std::vector<FamiliarArea> familiar;
     std::uint32_t next_contact_id = 0;
 };
 

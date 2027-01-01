@@ -8,5 +8,5 @@ TEST_CASE("заглушка пути: прямая линия, укрытий н
     const auto path = navigation->find_path({{0, 0, 0}, {5, 5, 0}});
     REQUIRE(path.has_value());
     CHECK(*path == std::vector<Vec3>{{5, 5, 0}});
-    CHECK(navigation->find_cover({{0, 0, 0}, {}, 30.0f, 8}).empty());
+    CHECK(navigation->find_cover({{0, 0, 0}, {}, {}, {}, 30.0f, 8}).empty());
 }

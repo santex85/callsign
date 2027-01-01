@@ -64,6 +64,7 @@ private:
     struct Schedule {
         Tick next_think = 0;
         Tick under_fire_until = -1;
+        Tick ended_at = 0;  // шаг, на котором кончилось последнее дело
     };
     // Что дошло до бойца с прошлого шага.
     struct Inbox {
@@ -81,6 +82,7 @@ private:
     void deliver_events();
     Thought think(std::size_t index) const;
     void apply();
+    bool just_finished(const Mind& mind, const Schedule& schedule) const;
     int think_period(const Schedule& schedule, const Knowledge& knowledge) const;
     WorldView world() const;
     void record();

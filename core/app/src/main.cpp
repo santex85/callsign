@@ -4,6 +4,7 @@
 #include <charconv>
 #include <chrono>
 #include <cstdint>
+#include <filesystem>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -20,11 +21,14 @@ struct Options {
     std::uint32_t seconds = 60;
     std::uint32_t threads = 1;
     std::uint64_t seed = 1;
+    std::filesystem::path data_dir = "data";
+    std::filesystem::path record_file;
 };
 
 constexpr const char* usage =
-    "callsign_battle [--ours N] [--theirs N] [--seconds N] [--threads N] [--seed N]\n"
-    "  --threads 0  взять столько потоков, сколько есть у процессора\n";
+    "callsign_battle [--ours N] [--theirs N] [--seconds N] [--threads N] [--seed N] [--data DIR] [--record FILE]\n"
+    "  --threads 0  взять столько потоков, сколько есть у процессора\n"
+    "  --record     записать бой в файл; пока журнал заглушка, файл не появится\n";
 
 template <class Number>
 Number parse(std::string_view name, std::string_view text) {
@@ -47,6 +51,8 @@ Options read_options(int argc, char** argv) {
         else if (name == "--seconds") options.seconds = parse<std::uint32_t>(name, value);
         else if (name == "--threads") options.threads = parse<std::uint32_t>(name, value);
         else if (name == "--seed") options.seed = parse<std::uint64_t>(name, value);
+        else if (name == "--data") options.data_dir = argv[i + 1];
+        else if (name == "--record") options.record_file = argv[i + 1];
         else throw std::invalid_argument("неизвестный ключ " + std::string(name));
     }
     return options;
@@ -55,10 +61,11 @@ Options read_options(int argc, char** argv) {
 int run(const Options& options) {
     using Time = std::chrono::steady_clock;
     callsign::BattleSetup setup = callsign::make_empty_battle(options.ours, options.theirs, options.seed);
-    callsign::Parts parts = callsign::assemble_parts(setup.map);
+    const callsign::Catalog catalog = callsign::make_data_loader()->load_catalog(options.data_dir);
+    callsign::Parts parts = callsign::assemble_parts({setup.map, catalog, options.data_dir, options.record_file});
     callsign::LoopSettings settings;
     settings.threads = options.threads;
-    callsign::Battle battle(std::move(setup), std::move(parts), {}, settings);
+    callsign::Battle battle(std::move(setup), std::move(parts), catalog, settings);
 
     const std::int64_t ticks = std::int64_t{options.seconds} * settings.ticks_per_second;
     double total_ms = 0.0;

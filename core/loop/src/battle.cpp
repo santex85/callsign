@@ -6,6 +6,7 @@
 #include <string>
 #include <utility>
 
+#include "callsign/contracts/body_shape.hpp"
 #include "callsign/contracts/digest.hpp"
 
 namespace callsign {
@@ -48,9 +49,9 @@ Battle::Battle(BattleSetup setup, Parts parts, const Catalog& catalog, LoopSetti
     for (std::size_t i = 0; i < count; ++i) {
         const FighterSpec& spec = setup_.fighters[i];
         const FighterId id{static_cast<std::uint32_t>(i)};
-        bodies_.push_back(Body{id, spec.side, spec.pose, spec.loadout, spec.state.condition});
+        bodies_.push_back(Body{id, spec.side, spec.pose, spec.loadout, spec.state.condition, {}, false});
         check_position(bodies_.back());
-        minds_.push_back(Mind{spec.character, spec.state, spec.knowledge, spec.order, ActionProgress{}});
+        minds_.push_back(Mind{spec.character, spec.state, spec.knowledge, spec.order, ActionProgress{}, {}, -1});
         schedules_.emplace_back();
     }
     inboxes_.resize(count);
@@ -93,10 +94,25 @@ void Battle::deliver_events() {
     for (const Event& event : events_) {
         if (const auto target = event_target(event.body)) inboxes_.at(target->value).own_events.push_back(event.body);
         if (const auto* sound = std::get_if<Sound>(&event.body)) {
-            nearby_.for_each_near(ground(sound->origin), sound->audible_radius_m,
-                                  [&](FighterId id) { inboxes_[id.value].sounds.push_back(*sound); });
+            nearby_.for_each_near(ground(sound->origin), sound->audible_radius_m, [&](FighterId id) {
+                if (event.cause == id && !heard_by_its_cause(sound->kind)) return;
+                inboxes_[id.value].sounds.push_back(*sound);
+            });
         }
     }
+}
+
+// Закончил дело: решает, что дальше, не дожидаясь своей очереди. Три ограничения, чтобы не думать каждый шаг:
+// об одном законченном деле один раз; не чаще, чем под огнём; быстрая неудача ждёт обычной очереди.
+bool Battle::just_finished(const Mind& mind, const Schedule& schedule) const {
+    if (mind.activity.phase == ActionPhase::Running) return false;
+    if (mind.decided_at < 0) return true;
+    if (mind.decided_at > schedule.ended_at) return false;
+    if (mind.activity.phase == ActionPhase::Failed &&
+        schedule.ended_at - mind.decided_at < settings_.think_under_fire_ticks) {
+        return false;
+    }
+    return clock_.tick - mind.decided_at >= settings_.think_under_fire_ticks;
 }
 
 int Battle::think_period(const Schedule& schedule, const Knowledge& knowledge) const {
@@ -135,14 +151,13 @@ Battle::Thought Battle::think(std::size_t index) const {
     if (thought.state.condition != Condition::Active) return thought;
 
     const bool on_schedule = clock_.tick >= thought.schedule.next_think;
-    // Закончил дело: сразу решает, что дальше, а не стоит до своей очереди.
-    const bool idle = mind.activity.phase != ActionPhase::Running;
-    if (!on_schedule && !sharp && !idle) return thought;
+    if (!on_schedule && !sharp && !just_finished(mind, thought.schedule)) return thought;
 
     std::vector<CoverSpot> covers;
     if (!thought.knowledge.threats.empty()) {
         covers = parts_.navigation->find_cover(
-            {body.pose.position, thought.knowledge.threats, settings_.cover_search_m, settings_.cover_count});
+            {body.pose.position, eye_position(body.pose), thought.knowledge.familiar, thought.knowledge.threats,
+             settings_.cover_search_m, settings_.cover_count});
     }
     thought.decision = parts_.decision->decide({clock_, random.stream(RandomUse::Decision, body.id), body, mind.character,
                                                 thought.state, thought.knowledge, mind.order, mind.activity, covers});
@@ -168,15 +183,28 @@ void Battle::apply() {
         body.condition = mind.state.condition;
         schedules_[i] = thought.schedule;
 
+        body.velocity = {};
+        body.fired = false;
+
         if (body.condition != Condition::Active) {
+            // Упал: действия его больше не ведут, поэтому позу меняет цикл.
+            body.pose.stance = Stance::Prone;
+            body.pose.exposed = false;
             if (mind.activity.phase == ActionPhase::Running) mind.activity.phase = ActionPhase::Interrupted;
             continue;
         }
+        std::optional<ActionProgress> interrupted;
         if (thought.decision) {
             ++stats_.decisions;
             if (thought.sharp) ++stats_.sharp_reactions;
-            // Продолжать нечего, если прошлое дело уже закончено: тогда боец просто ждёт решения дальше.
+            mind.reason = thought.decision->reason;
+            mind.decided_at = clock_.tick;
+            // keep_current при законченном деле: продолжать нечего, боец ждёт следующей очереди.
             if (!thought.decision->keep_current) {
+                if (mind.activity.phase == ActionPhase::Running) {
+                    interrupted = std::move(mind.activity);
+                    interrupted->phase = ActionPhase::Interrupted;
+                }
                 mind.activity = ActionProgress{thought.decision->action, ActionPhase::Running, 0.0f, {}, 0};
             }
             decisions_.push_back({body.id, std::move(*thought.decision)});
@@ -184,11 +212,14 @@ void Battle::apply() {
         if (mind.activity.phase != ActionPhase::Running) continue;
 
         ActionResult result = parts_.actions->advance(
-            {clock_, random.stream(RandomUse::Actions, body.id), body, mind.character, mind.state, mind.activity});
+            {clock_, random.stream(RandomUse::Actions, body.id), body, mind.character, mind.state, mind.activity,
+             interrupted ? &*interrupted : nullptr});
+        body.velocity = (result.pose.position - body.pose.position) * static_cast<float>(settings_.ticks_per_second);
         body.pose = result.pose;
         body.loadout = result.loadout;
         check_position(body);
         mind.activity = std::move(result.progress);
+        if (mind.activity.phase != ActionPhase::Running) schedules_[i].ended_at = clock_.tick;
         for (Launch& launch : result.launches) {
             launch.shooter = body.id;
             launches.push_back(launch);
@@ -206,6 +237,9 @@ void Battle::apply() {
     BallisticsResult flight = parts_.ballistics->advance({clock_, random, world(), projectiles_, launches});
     projectiles_ = std::move(flight.projectiles);
     for (Event& event : flight.events) events_.push_back(std::move(event));
+    for (const Event& event : events_) {
+        if (event.cause && std::holds_alternative<ShotFired>(event.body)) bodies_.at(event.cause->value).fired = true;
+    }
 }
 
 void Battle::record() {
@@ -215,7 +249,7 @@ void Battle::record() {
 std::uint64_t Battle::digest() const {
     Digest d;
     d.all(clock_.tick, bodies_, minds_, projectiles_, events_, decisions_);
-    for (const Schedule& s : schedules_) d.all(s.next_think, s.under_fire_until);
+    for (const Schedule& s : schedules_) d.all(s.next_think, s.under_fire_until, s.ended_at);
     return d.value();
 }
 

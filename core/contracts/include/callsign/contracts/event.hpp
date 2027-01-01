@@ -10,6 +10,7 @@
 
 namespace callsign {
 
+// Выстрел из стрелкового оружия, со вспышкой. По нему цикл ставит Body::fired.
 struct ShotFired {
     WeaponId weapon;
     Vec3 muzzle;
@@ -67,6 +68,10 @@ inline std::optional<FighterId> event_target(const EventBody& body) {
     if (const auto* aid = std::get_if<SelfAid>(&body)) return aid->target;
     return std::nullopt;
 }
+
+// Свои шаги, выстрелы и голос боец не принимает за чужие: цикл ему их не отдаёт.
+// Взрыв своей гранаты слышит и он.
+inline bool heard_by_its_cause(SoundKind kind) { return kind == SoundKind::Explosion || kind == SoundKind::Incoming; }
 
 // Резкая опасность: боец думает сразу, не дожидаясь своей очереди.
 inline bool is_sharp_danger(const EventBody& body) {
