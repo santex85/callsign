@@ -1152,6 +1152,25 @@ TEST_CASE("в поле под летящей миной ложится и пер
     }
 }
 
+TEST_CASE("летит мина: лежащий с бинтом в дальний окоп не бежит") {
+    for (const char* name : {"Мастер", "Спичка", "Малёк"}) {
+        Situation s;
+        s.as(name).shelling(true).trench_at(s.self.pose.position + Vec3{6.0f, 0.0f, 0.0f});
+        s.state.wounds.push_back({BodyRegion::Arm, 0.05f, 0.5f});
+        s.self.pose.stance = Stance::Prone;
+        s.doing(ActionKind::BandageSelf, 40.0f, {}, Stance::Prone);
+        CHECK(share(s, [](const Decision& d) { return d.keep_current; }) > 0.9);
+    }
+}
+
+TEST_CASE("летит мина, окоп рядом: решительный приказ не бросает") {
+    Situation s;
+    s.as("Мастер").shelling(true).trench_at(s.self.pose.position + Vec3{6.0f, 0.0f, 0.0f});
+    s.order = {OrderKind::Take, {50.0f, 35.0f, 0.0f}, 5.0f, RiskLimit::Normal};
+    s.doing(ActionKind::MoveTo, 2.0f, {50.0f, 35.0f, 0.0f});
+    CHECK(share(s, [](const Decision& d) { return d.keep_current; }) > 0.9);
+}
+
 TEST_CASE("начатую перевязку не бросает, чтобы лежать тут же без дела") {
     Situation s;
     s.in_trench().enemy(60.0f, false, 0.5f);

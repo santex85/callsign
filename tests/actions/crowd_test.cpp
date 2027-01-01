@@ -31,6 +31,7 @@ struct Group {
     struct Man {
         Body body;
         ActionProgress progress;
+        FighterState state;
     };
 
     explicit Group(const MapDesc& map = make_flat_map(100.0f, 100.0f))
@@ -60,7 +61,7 @@ struct Group {
             }
             ActionResult result =
                 actions->advance({clock, RandomSource(1, clock.tick).stream(RandomUse::Actions, before[i].body.id), before[i].body, Character{},
-                                  FighterState{}, before[i].progress, nullptr, true, near});
+                                  before[i].state, before[i].progress, nullptr, true, near});
             men[i].body.pose = result.pose;
             men[i].progress = std::move(result.progress);
         }
@@ -260,6 +261,17 @@ TEST_CASE("ложась, место освобождает заранее") {
     g.add({50, 20, 0}, kNorth, Stance::Standing, {ActionKind::ChangeStance, {}, Stance::Prone});
     g.add({50.6f, 20, 0}, kEast, Stance::Standing, {ActionKind::ChangeStance, {}, Stance::Prone});
     while (g.men[0].body.pose.stance != Stance::Prone) g.step();
+    CHECK(g.closest() >= touch);
+}
+
+TEST_CASE("ложась с бинтом, место тоже освобождает заранее") {
+    Group g;
+    for (const float x : {50.0f, 50.6f}) {
+        const std::size_t i = g.add({x, 20, 0}, x == 50.0f ? kNorth : kEast, Stance::Standing, {ActionKind::BandageSelf, {}, Stance::Prone});
+        g.men[i].state.wounds = {{BodyRegion::Arm, 0.1f, 0.5f}};
+    }
+    while (g.men[0].body.pose.stance != Stance::Prone && g.clock.tick < 200) g.step();
+    CHECK(g.men[0].body.pose.stance == Stance::Prone);
     CHECK(g.closest() >= touch);
 }
 

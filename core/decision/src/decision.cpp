@@ -868,14 +868,14 @@ const Tick since = in_.clock.tick - running_ticks();
     }
 
     // На виду под огнём первым делом в ближнее укрытие, остальное потом.
-    void weigh_near_cover(Option& option) const {
+    void weigh_near_cover(Option& option, bool urgent = false) const {
         if (!in_danger()) return;
         float near = 0.0f;
         for (const CoverSpot& spot : in_.covers) {
             if (!spot.is_current && saves(spot.gives, *worst_)) near = std::max(near, 1.0f - unit(spot.path_length_m / n_.near_cover_m));
         }
         // До взрыва считаные секунды: близкое укрытие важнее любого дела на виду.
-        if (near > 0.0f) option.add(Argument::Cover, -(incoming_ ? n_.forbid_weight : n_.unsafe_weight) * near, "сначала в укрытие, оно рядом");
+        if (near > 0.0f) option.add(Argument::Cover, -(urgent ? n_.forbid_weight : n_.unsafe_weight) * near, "сначала в укрытие, оно рядом");
     }
 
     // Возиться с чем-то, сидя здесь.
@@ -957,7 +957,8 @@ const Tick since = in_.clock.tick - running_ticks();
         if (!in_danger() || is_covered()) return;
         // На виду не начинает. А начатое бросает, только если рядом есть место лучше: худшая угроза то и дело другая,
         // не от каждой это место закрывает, но лежать с бинтом не опаснее, чем лежать тут же без дела.
-        if (doing(ActionKind::BandageSelf)) weigh_near_cover(option);
+        // Под миной ради бинта надо ещё лечь: тогда лучше добежать до окопа рядом. Кто уже лежит, остаётся с бинтом.
+        if (doing(ActionKind::BandageSelf)) weigh_near_cover(option, option.action.stance > self_.pose.stance);
         else option.add(Argument::Cover, -n_.forbid_weight, "сначала в укрытие");
     }
 

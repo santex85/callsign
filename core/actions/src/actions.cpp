@@ -284,6 +284,7 @@ private:
         const Action& action = out.progress.action;
         Pose wanted = out.pose;
         if (action.kind == ActionKind::ChangeStance) wanted.stance = action.stance;
+        if (action.kind == ActionKind::BandageSelf) wanted.stance = bandage_stance(out);
         if (out.progress.blocked_s > 0.0f) {  // не мог повернуться
             wanted.facing_rad = std::atan2(action.target.y - wanted.position.y, action.target.x - wanted.position.x);
         }
@@ -658,12 +659,15 @@ private:
         finish(out);
     }
 
+    // Ради перевязки ложится, но не поднимается.
+    static Stance bandage_stance(const ActionResult& out) { return std::max(out.pose.stance, out.progress.action.stance); }
+
     void bandage(const ActionInput& in, ActionResult& out, Stage& stage) const {
         const auto& wounds = in.state.wounds;
         const auto worst = std::max_element(wounds.begin(), wounds.end(), [](const Wound& a, const Wound& b) { return a.bleeding < b.bleeding; });
         if (out.loadout.bandages <= 0 || worst == wounds.end() || worst->bleeding <= 0.0f) return fail(out);
-        // Ложится вместе с бинтом. Пока ложится, руки заняты, но сделанное не пропадает. Подниматься ради перевязки не станет.
-        const Stance stance = std::max(out.pose.stance, out.progress.action.stance);
+        // Ложится вместе с бинтом. Пока ложится, руки заняты, но сделанное не пропадает.
+        const Stance stance = bandage_stance(out);
         if (stage.name == Stage::Main && out.pose.stance != stance) {
             stage.count = ticks(in, out) - stage.since;
             next_stage(in, out, stage, Stage::Prepare);
