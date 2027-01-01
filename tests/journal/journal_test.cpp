@@ -197,7 +197,12 @@ TEST_CASE("запись: начальная обстановка и катало
     setup.fighters.push_back(fighter);
     setup.scripted_launches.push_back({40, {std::nullopt, WeaponId{1}, {1, 1, 1}, {2, 2, 2}, 0.1f}});
 
+    setup.scripted_flares.push_back({60, FlareTypeId{0}, {50, 50, 300}});
+
     Catalog catalog;
+    catalog.flares.emplace_back();
+    catalog.flares[0].name = "осветительная";
+    catalog.flares[0].numbers.set("burn_time_s", {30.0, 20.0, 40.0, Provenance::Provisional, "проверка"});
     catalog.weapons.resize(2);
     catalog.weapons[1].name = "миномёт";
     catalog.weapons[1].kind = WeaponKind::Mortar;
@@ -256,6 +261,13 @@ TEST_CASE("запись: начальная обстановка и катало
     REQUIRE(record->catalog().threats.size() == 1);
     CHECK(record->catalog().threats[0].saved_by == std::vector{Protection::Overhead});
     CHECK(record->catalog().threats[0].can_respond == CanRespond::Rarely);
+    REQUIRE(read.scripted_flares.size() == 1);
+    CHECK(read.scripted_flares[0].tick == 60);
+    CHECK(read.scripted_flares[0].type == FlareTypeId{0});
+    CHECK(read.scripted_flares[0].position == Vec3{50, 50, 300});
+    REQUIRE(record->catalog().flares.size() == 1);
+    CHECK(record->catalog().flares[0].name == "осветительная");
+    CHECK(record->catalog().flares[0].numbers.at("burn_time_s").value == 30.0);
     const BodyShapes& body = record->catalog().body;
     REQUIRE(body.contains(Stance::Crouching, true));
     CHECK(body.at(Stance::Crouching, true).eye_m == 1.0f);
@@ -280,7 +292,8 @@ TEST_CASE("запись: решение, причина, доводы и отв�
     one.decisions = {{FighterId{0}, chosen}};
     one.minds[0].reason = chosen.reason;
     one.minds[0].decided_at = 1;
-    one.events = {{std::nullopt, Explosion{WeaponId{3}, {9, 9, 0}}}, {FighterId{0}, SelfAid{FighterId{0}, 2, 0.5f}}};
+    one.events = {{std::nullopt, Explosion{WeaponId{3}, {9, 9, 0}}}, {FighterId{0}, SelfAid{FighterId{0}, 2, 0.5f}},
+                  {std::nullopt, FlareLit{FlareTypeId{1}, {5, 5, 200}}}};
     // Необычные дробные числа не должны превращаться в обычные.
     one.bodies[0].velocity = {-0.0f, std::numeric_limits<float>::denorm_min(), 0.1f};
     one.minds[0].state.stress = std::numeric_limits<float>::quiet_NaN();
@@ -311,10 +324,12 @@ TEST_CASE("запись: решение, причина, доводы и отв�
     CHECK(read.rejected[0].reason.arguments[1].argument == Argument::Order);
     CHECK(read.rejected[0].reason.arguments[1].weight == 0.3f);
 
-    REQUIRE(frame.events.size() == 2);
+    REQUIRE(frame.events.size() == 3);
     CHECK_FALSE(frame.events[0].cause);
     CHECK(std::get<Explosion>(frame.events[0].body).position == Vec3{9, 9, 0});
     CHECK(std::get<SelfAid>(frame.events[1].body).wound_index == 2);
+    CHECK(std::get<FlareLit>(frame.events[2].body).type == FlareTypeId{1});
+    CHECK(std::get<FlareLit>(frame.events[2].body).position == Vec3{5, 5, 200});
     CHECK(std::signbit(frame.bodies[0].velocity.x));
     CHECK(frame.bodies[0].velocity.y == std::numeric_limits<float>::denorm_min());
     CHECK(std::isnan(frame.minds[0].state.stress));
