@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <iosfwd>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -94,7 +95,10 @@ struct Film {
     std::string file;  // имя файла записи, чтобы было видно, что за бой
     RecordState state = RecordState::Complete;
     int ticks_per_second = 20;
+    Tick first_tick = 0;  // больше нуля: что было раньше, неизвестно
     Tick last_tick = 0;
+    std::string live;   // пусто: запись. Иначе бой ещё считается, а это пропуск страницы к его продолжению
+    std::string title;  // живой бой: как его назвать, у записи для этого есть file
     BattleSetup setup;
     Catalog catalog;
     std::vector<std::string> texts;  // каждая причина один раз
@@ -108,5 +112,40 @@ struct Film {
 Film collect_film(BattleRecord& record, std::string note = {}, std::string file = {});
 
 void write_page(const Film& film, std::ostream& out);
+
+class Collector;
+
+// Сколько времени компьютер считал шаги живого боя, с его начала.
+struct StepTimes {
+    std::int64_t steps = 0;
+    std::int64_t total_us = 0;
+    std::int64_t longest_us = 0;
+    Tick longest_tick = 0;
+    std::int64_t late = 0;  // сколько шагов считались дольше, чем длятся в бою
+    unsigned threads = 1;
+};
+
+// Бой, который ещё считается. Страница получает его кусками, здесь остаётся только то, что ещё не отправлено,
+// и последнее известное о каждом бойце: от него считается следующий кусок.
+class LiveFilm {
+public:
+    LiveFilm(const BattleSetup& setup, const Catalog& catalog, std::string title);
+    ~LiveFilm();
+    LiveFilm(const LiveFilm&) = delete;
+    LiveFilm& operator=(const LiveFilm&) = delete;
+
+    void add(const Frame& frame);  // начиная с нулевого шага, подряд
+    // Страница с боем в его нынешнем виде. Дальше write_part продолжает именно её.
+    void write_page(const std::string& live, std::ostream& out);
+    // Всё, что добавилось с прошлой отправки. over: бой кончился.
+    void write_part(bool over, const StepTimes& times, std::ostream& out);
+
+private:
+    void forget_sent();
+
+    Film film_;
+    std::unique_ptr<Collector> collector_;
+    std::size_t texts_sent_ = 0;
+};
 
 }  // namespace callsign::viewer

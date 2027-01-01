@@ -623,6 +623,162 @@ TEST_CASE("настрой держится всё ожидание, хотя в�
     CHECK(nerves.size() <= 2);
 }
 
+TEST_CASE("по неопознанному стреляет, только если тот стреляет по нему") {
+    Situation s;
+    SUBCASE("наша сторона") {}
+    SUBCASE("противник") { s.self.side = Side::Theirs; }
+    s.in_trench().enemy(50.0f, false);  // только слышал: кто там, неизвестно
+    Contact& who = s.knowledge.contacts.front();
+    who.side.reset();
+    s.doing(ActionKind::Peek, 3.0f, who.last_position, Stance::Standing, ActionPhase::Done);
+    CHECK(share(s, ActionKind::Shoot) == 0.0);
+    s.seed = 1;
+    const Decision held = s.decide();
+    REQUIRE(rejected(held, ActionKind::Shoot));
+    CHECK(rejected(held, ActionKind::Shoot)->reason.text.find("не понял, чей он") != std::string::npos);
+
+    who.fired_at_me = s.tick - 20;
+    CHECK(share(s, ActionKind::Shoot) > 0.5);
+    who.fired_at_me = s.tick - 20 * 120;  // это было давно
+    CHECK(share(s, ActionKind::Shoot) == 0.0);
+
+    // Узнал врага: сомнений нет.
+    who.fired_at_me.reset();
+    who.side = s.self.side == Side::Ours ? Side::Theirs : Side::Ours;
+    CHECK(share(s, ActionKind::Shoot) > 0.8);
+}
+
+TEST_CASE("неопознанный похож на того, кто рядом с ним; дисциплинированный и опытный осторожнее") {
+    Situation s;
+    s.in_trench().enemy(50.0f, false);
+    s.knowledge.contacts.front().side.reset();
+    s.doing(ActionKind::Peek, 3.0f, s.knowledge.contacts.front().last_position, Stance::Standing, ActionPhase::Done);
+    const auto wish = [](const Situation& t) {
+        const Decision d = t.decide();
+        if (d.action.kind == ActionKind::Shoot) return d.score;
+        const RejectedOption* shot = rejected(d, ActionKind::Shoot);
+        REQUIRE(shot);
+        return shot->score;
+    };
+    const auto beside = [&](Side side) {
+        Situation t = s;
+        Contact other;
+        other.subject = FighterId{3};
+        other.side = side;
+        other.confidence = 1.0f;
+        other.last_position = {58.0f, 70.0f, 0.0f};  // от него в восьми метрах, от линии огня в стороне
+        if (side == Side::Theirs) other.condition = Condition::Dead;  // чтобы целью не стал он сам
+        t.knowledge.contacts.push_back(other);
+        return wish(t);
+    };
+    CHECK(beside(Side::Ours) < wish(s) - 0.2f);
+    CHECK(beside(Side::Theirs) > wish(s) + 0.2f);
+
+    Situation strict = s, loose = s;
+    strict.character.discipline = 1.0f;
+    loose.character.discipline = 0.0f;
+    CHECK(wish(strict) < wish(loose));
+    strict.character.discipline = loose.character.discipline = 0.5f;
+    strict.state.experience = 1.0f;
+    loose.state.experience = 0.0f;
+    CHECK(wish(strict) < wish(loose));
+}
+
+TEST_CASE("неопознанный на линии огня или у места броска удерживает") {
+    Situation s;
+    s.in_trench().enemy(50.0f);
+    s.doing(ActionKind::Peek, 1.0f, {50.0f, 70.0f, 0.0f});
+    const auto with_stranger = [](Situation t, Vec3 place, ActionKind kind) {
+        Contact stranger;
+        stranger.confidence = 1.0f;
+        stranger.last_position = place;
+        t.knowledge.contacts.push_back(stranger);
+        return share(t, kind);
+    };
+    CHECK(with_stranger(s, {50.5f, 40.0f, 0.0f}, ActionKind::Shoot) < 0.1);
+    CHECK(with_stranger(s, {60.0f, 40.0f, 0.0f}, ActionKind::Shoot) > 0.9);  // в стороне
+
+    Situation close;
+    close.in_trench().enemy(20.0f, false);
+    close.self.loadout.grenades = 2;
+    close.doing(ActionKind::Peek, 3.0f, {50.0f, 40.0f, 0.0f}, Stance::Standing, ActionPhase::Done);
+    CHECK(share(close, ActionKind::ThrowGrenade) > 0.9);
+    CHECK(with_stranger(close, {58.0f, 40.0f, 0.0f}, ActionKind::ThrowGrenade) < 0.1);
+    CHECK(with_stranger(close, {90.0f, 40.0f, 0.0f}, ActionKind::ThrowGrenade) > 0.9);
+}
+
+TEST_CASE("неопознанный у одного врага не мешает стрелять и бросать по другому") {
+    const auto add = [](Situation& t, Vec3 place, std::optional<Side> side, std::optional<Tick> noticed, float confidence = 1.0f) {
+        Contact c;
+        c.id = static_cast<std::uint32_t>(t.knowledge.contacts.size());
+        if (side) c.subject = FighterId{20u + c.id};
+        c.side = side;
+        c.confidence = confidence;
+        c.last_position = place;
+        if (noticed) c.last_noticed = *noticed;
+        t.knowledge.contacts.push_back(c);
+    };
+    const auto at = [](const Situation& t, ActionKind kind, float x) {
+        return share(t, [&](const Decision& d) { return d.action.kind == kind && std::abs(d.action.target.x - x) < 1.0f; });
+    };
+    Situation s;
+    s.in_trench().enemy(50.0f);
+    add(s, {70.0f, 70.0f, 0.0f}, Side::Theirs, s.tick, 0.8f);
+    s.doing(ActionKind::Peek, 1.0f, {50.0f, 70.0f, 0.0f});
+    CHECK(at(s, ActionKind::Shoot, 50.0f) > 0.9);
+    Situation blocked = s;
+    add(blocked, {50.5f, 40.0f, 0.0f}, std::nullopt, std::nullopt);
+    CHECK(at(blocked, ActionKind::Shoot, 70.0f) > 0.9);
+    // И когда уже целится в первого.
+    blocked.doing(ActionKind::Shoot, 0.9f, {50.0f, 70.0f, 0.0f}, Stance::Standing);
+    CHECK(at(blocked, ActionKind::Shoot, 70.0f) > 0.9);
+
+    Situation close;
+    close.in_trench().enemy(20.0f, false);
+    close.self.loadout.grenades = 2;
+    add(close, {30.0f, 35.0f, 0.0f}, Side::Theirs, close.knowledge.contacts.front().last_noticed, 0.9f);
+    close.doing(ActionKind::Peek, 3.0f, {50.0f, 40.0f, 0.0f}, Stance::Standing, ActionPhase::Done);
+    CHECK(at(close, ActionKind::ThrowGrenade, 50.0f) > 0.9);
+    add(close, {58.0f, 40.0f, 0.0f}, std::nullopt, std::nullopt);
+    CHECK(at(close, ActionKind::ThrowGrenade, 30.0f) > 0.9);
+}
+
+TEST_CASE("неопознанный, который вышел на линию, останавливает и начатое") {
+    Contact stranger;
+    stranger.confidence = 1.0f;
+    for (const float elapsed : {0.3f, 0.9f, 1.5f}) {
+        CAPTURE(elapsed);
+        Situation s;
+        s.in_trench().enemy(50.0f);
+        s.doing(ActionKind::Shoot, elapsed, {50.0f, 70.0f, 0.0f}, Stance::Standing);
+        CHECK(share(s, ActionKind::Shoot) > 0.9);
+        stranger.last_position = {50.5f, 40.0f, 0.0f};
+        s.knowledge.contacts.push_back(stranger);
+        CHECK(share(s, ActionKind::Shoot) < 0.1);
+
+        Situation close;
+        close.in_trench().enemy(20.0f, false);
+        close.self.loadout.grenades = 2;
+        close.doing(ActionKind::ThrowGrenade, elapsed, {50.0f, 40.0f, 0.0f}, Stance::Standing);
+        CHECK(share(close, ActionKind::ThrowGrenade) > 0.9);
+        stranger.last_position = {52.5f, 40.0f, 0.0f};
+        close.knowledge.contacts.push_back(stranger);
+        CHECK(share(close, ActionKind::ThrowGrenade) < 0.1);
+    }
+}
+
+TEST_CASE("помнит врага там, где стоит сам, а его не видно: под ноги себе не стреляет") {
+    Situation s;
+    s.in_trench().enemy(0.5f, false);
+    s.doing(ActionKind::Peek, 3.0f, {50.0f, 60.0f, 0.0f}, Stance::Standing, ActionPhase::Done);
+    CHECK(share(s, ActionKind::Shoot) == 0.0);
+    CHECK(share(s, ActionKind::ThrowGrenade) == 0.0);
+    Situation seen;
+    seen.in_trench().enemy(1.5f);  // а кого видит в двух шагах, по тому стреляет
+    seen.doing(ActionKind::Peek, 1.0f, {50.0f, 21.5f, 0.0f});
+    CHECK(share(seen, ActionKind::Shoot) > 0.9);
+}
+
 TEST_CASE("у противника граната тоже не летит к своим") {
     Situation s;
     s.self.side = Side::Theirs;

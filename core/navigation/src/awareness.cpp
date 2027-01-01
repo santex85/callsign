@@ -23,8 +23,8 @@ bool touches(const Obstacle& o, Vec3 p) {
 }  // namespace
 
 Awareness::Awareness(const Terrain& terrain, const GroundMap& ground, const std::vector<Obstacle>& obstacles,
-                     const std::vector<const Obstacle*>& solids, const CoverQuery& query, float reach_m)
-    : terrain_(terrain), ground_(ground), obstacles_(obstacles), solids_(solids), query_(query), reach_m_(reach_m) {}
+                     const std::vector<const Obstacle*>& solids, const ObstacleIndex& index, const CoverQuery& query, float reach_m)
+    : terrain_(terrain), ground_(ground), obstacles_(obstacles), solids_(solids), index_(index), query_(query), reach_m_(reach_m) {}
 
 bool Awareness::familiar(Vec2 p) const {
     return std::any_of(query_.familiar.begin(), query_.familiar.end(),
@@ -73,7 +73,9 @@ float Awareness::top(CellId cell) {
     if (!fresh) return top;
     if (knows(cell, nullptr)) top = ground_.height(cell);
     const CellId x = cell % ground_.columns(), y = cell / ground_.columns();
-    for (const Obstacle* o : solids_) {
+    for (const std::uint32_t index : index_.near(ground_.center(cell))) {
+        const Obstacle* o = &obstacles_[index];
+        if (o->material == Material::Foliage) continue;
         const CellId first = ground_.cell_at(ground(o->min)), last = ground_.cell_at(ground(o->max));
         if (x < first % ground_.columns() || x > last % ground_.columns() || y < first / ground_.columns() || y > last / ground_.columns()) continue;
         if (o->max.z > top && knows(cell, o)) top = o->max.z;
@@ -83,7 +85,9 @@ float Awareness::top(CellId cell) {
 
 bool Awareness::knows_roof(Vec3 p) {
     if (familiar(ground(p))) return true;
-    return std::any_of(obstacles_.begin(), obstacles_.end(), [&](const Obstacle& o) {
+    const auto near = index_.near(ground(p));
+    return std::any_of(near.begin(), near.end(), [&](std::uint32_t index) {
+        const Obstacle& o = obstacles_[index];
         return o.material != Material::Foliage && p.x >= o.min.x && p.x < o.max.x && p.y >= o.min.y && p.y < o.max.y && o.min.z >= p.z - 1e-3f &&
                knows(ground_.cell_at(ground(p)), &o);
     });
@@ -109,9 +113,10 @@ bool Awareness::crosses_known(Vec3 point, Vec3 way, RayKind ray) {
     const float from[3] = {point.x, point.y, point.z}, delta[3] = {way.x, way.y, way.z};
     const float inside = inside_m / length(way);
     const auto cell_after = [&](float t) { return ground_.cell_at(ground(point + way * std::min(t + inside, 1.0f))); };
-    for (const Obstacle& o : obstacles_) {
+    const auto blocks = [&](std::uint32_t index) {
+        const Obstacle& o = obstacles_[index];
         // Ствол стоит внутри листвы. Пулю держит он, и то, что листва видна, о нём не говорит.
-        if (ray == RayKind::Bullet && o.material == Material::Foliage) continue;
+        if (ray == RayKind::Bullet && o.material == Material::Foliage) return false;
         const float low[3] = {o.min.x, o.min.y, o.min.z}, high[3] = {o.max.x, o.max.y, o.max.z};
         float enter = 0.0f, leave = 1.0f;
         for (int axis = 0; axis < 3 && enter <= leave; ++axis) {
@@ -123,27 +128,15 @@ bool Awareness::crosses_known(Vec3 point, Vec3 way, RayKind ray) {
             enter = std::max(enter, std::min(a, b));
             leave = std::min(leave, std::max(a, b));
         }
-        if (enter <= leave && knows(cell_after(enter), &o)) return true;
-    }
+        return enter <= leave && knows(cell_after(enter), &o);
+    };
+    if (index_.along(point, way, blocks)) return true;
     // Земля: по всем клеткам, над которыми проходит отрезок.
-    const float cell_m = static_cast<float>(ground_.cell_m());
-    for (float t = 0.0f; t < 1.0f;) {
-        const Vec3 p = point + way * t;
-        // Клетку берём чуть дальше границы, иначе округление вернуло бы предыдущую.
-        float next = 1.0f;
-        for (int axis = 0; axis < 2; ++axis) {
-            if (delta[axis] == 0.0f) continue;
-            const float at = (from[axis] + delta[axis] * t) / cell_m;
-            const float border = delta[axis] > 0.0f ? std::floor(at + touch_m) + 1.0f : std::ceil(at - touch_m) - 1.0f;
-            next = std::min(next, (border * cell_m - from[axis]) / delta[axis]);
-        }
-        next = std::max(next, t + 1e-6f);
-        const CellId cell = ground_.cell_at(ground(point + way * (0.5f * (t + std::min(next, 1.0f)))));
-        const float lowest = std::min(p.z, point.z + way.z * std::min(next, 1.0f));
-        if (ground_.height(cell) > lowest + touch_m && knows(cell, nullptr)) return true;
-        t = next;
-    }
-    return false;
+    return along_squares(point, way, static_cast<float>(ground_.cell_m()), [&](int x, int y, float enter, float leave) {
+        const CellId cell = ground_.id(std::clamp(x, 0, ground_.columns() - 1), std::clamp(y, 0, ground_.rows() - 1));
+        const float lowest = point.z + std::min(way.z * enter, way.z * leave);
+        return ground_.height(cell) > lowest + touch_m && knows(cell, nullptr);
+    });
 }
 
 }  // namespace callsign::navigation

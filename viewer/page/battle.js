@@ -1,4 +1,4 @@
-// Бой из записи: что было в любой миг. Здесь только счёт, без рисования.
+// Бой из записи или тот, что ещё идёт: что было в любой миг. Здесь только счёт, без рисования.
 'use strict';
 
 const MARK = {shot: 0, nearMiss: 1, hit: 2, explosion: 3, incoming: 4, voice: 5, reload: 6, selfAid: 7, flare: 8};
@@ -28,14 +28,21 @@ const metersText = v => oddWord(v) || v.toFixed(v < 10 ? 1 : 0).replace('.', ','
 
 // Строки записаны разницей с прошлой строкой.
 function unpack(flat, columns) {
-  const data = Float64Array.from(flat);
-  for (let i = columns; i < data.length; ++i) data[i] += data[i - columns];
-  const count = data.length / columns;
-  return {
-    count,
+  const data = [];
+  const track = {
+    get count() { return data.length / columns; },
     get: (row, column) => real(data[row * columns + column]),
-    at: tick => lastAt(count, row => data[row * columns], tick),
+    at: tick => lastAt(data.length / columns, row => data[row * columns], tick),
+    add(more) {
+      for (const v of more) data.push(data.length < columns ? v : v + data[data.length - columns]);
+    },
+    // Убирает строки, которые сменились раньше tick.
+    forget(tick) {
+      data.splice(0, Math.max(0, track.at(tick)) * columns);
+    },
   };
+  track.add(flat);
+  return track;
 }
 
 function openBattle(film) {
@@ -46,42 +53,84 @@ function openBattle(film) {
     arguments: Array.from({length: o[7].length / 2}, (_, i) => ({name: words.argument[o[7][2 * i]], weight: real(o[7][2 * i + 1]) / 100})),
   });
   const fighters = film.fighters.map(f => ({
-    ...f, body: unpack(f.body, 8), ammo: unpack(f.ammo, 5), state: unpack(f.state, 10), order: unpack(f.order, 6),
+    ...f, body: unpack([], 8), ammo: unpack([], 5), state: unpack([], 10), order: unpack([], 6), wounds: [], activity: [], known: [], choices: [],
   }));
-  // Ноль вместо строки знания: она та же, что на этом месте в прошлый раз.
-  for (const f of fighters) {
-    f.known.forEach((k, n) => {
-      for (const part of [1, 2]) k[part].forEach((row, i) => { if (row === 0) k[part][i] = f.known[n - 1][part][i]; });
-    });
-  }
+  const TRACKS = ['body', 'ammo', 'state', 'order'], LISTS = ['wounds', 'activity', 'choices'];
   const listAt = (list, tick) => list[lastAt(list.length, i => list[i][0], tick)];
-  const marks = film.marks.map(m => ({tick: m[0], kind: m[1], cause: m[2], target: m[3], item: m[4], x: m[5] / 100, y: m[6] / 100, detail: m[7]}));
-  const flights = film.flights.map(f => ({tick: f[0], weapon: f[1], x0: f[2] / 100, y0: f[3] / 100, x1: f[4] / 100, y1: f[5] / 100}));
-
-  // Запись хранит выстрел и пролёт рядом с бойцом отдельно. Линию между ними проводим сами:
-  // к последнему выстрелу того же стрелка из того же оружия за полсекунды до пролёта.
+  const marks = [], flights = [];
   const lastShot = new Map();
-  for (const m of marks) {
-    if (m.kind === MARK.shot) lastShot.set(m.cause, m);
-    if ((m.kind === MARK.nearMiss || m.kind === MARK.hit) && m.cause >= 0) {
-      const shot = lastShot.get(m.cause);
-      if (shot && shot.item === m.item && m.tick - shot.tick <= perSecond / 2) m.from = {x: shot.x, y: shot.y};
+
+  // Дописывает в конец кусок боя: всю запись сразу или очередное продолжение.
+  function take(part) {
+    part.fighters.forEach((more, i) => {
+      const f = fighters[i];
+      for (const name of TRACKS) f[name].add(more[name]);
+      for (const name of LISTS) for (const row of more[name]) f[name].push(row);
+      // Ноль вместо строки знания: она та же, что на этом месте в прошлый раз.
+      for (const k of more.known) {
+        const last = f.known[f.known.length - 1];
+        f.known.push([k[0], ...[1, 2].map(n => k[n].map((row, at) => (row === 0 ? last[n][at] : row)))]);
+      }
+      f.events = null;
+    });
+    for (const f of part.flights) flights.push({tick: f[0], weapon: f[1], x0: f[2] / 100, y0: f[3] / 100, x1: f[4] / 100, y1: f[5] / 100});
+    for (const [tick, kind, cause, target, item, x, y, detail] of part.marks) {
+      const m = {tick, kind, cause, target, item, x: x / 100, y: y / 100, detail};
+      marks.push(m);
+      // Запись хранит выстрел и пролёт рядом с бойцом отдельно. Линию между ними проводим сами:
+      // к последнему выстрелу того же стрелка из того же оружия за полсекунды до пролёта.
+      if (kind === MARK.shot) lastShot.set(cause, m);
+      if ((kind === MARK.nearMiss || kind === MARK.hit) && cause >= 0) {
+        const shot = lastShot.get(cause);
+        if (shot && shot.item === item && tick - shot.tick <= perSecond / 2) m.from = {x: shot.x, y: shot.y};
+      }
     }
   }
+  take(film);
 
   const between = (list, from, to) => {
     const tickOf = i => list[i].tick;
     return list.slice(lastAt(list.length, tickOf, from) + 1, lastAt(list.length, tickOf, to) + 1);
   };
 
+  // Важное дописывается по мере боя. until: до какого шага уже разобрано.
+  // Страницу открыли посреди боя: кто кого узнал первым и кто первым выстрелил, ей уже неизвестно.
+  const late = film.first_tick > 0;
+  const important = [];
+  const seen = {until: late ? film.first_tick : -1, met: [late, late], shot: [late, late], burst: new Map()};
+
   const battle = {
     film, words, fighters, marks, flights, perSecond, lastTick: film.last_tick,
+    firstTick: film.first_tick || 0,  // раньше этого шага страница ничего не знает
+
+    // Живой бой: продолжение от программы.
+    append(part) {
+      battle.highlights();  // прежний кусок разобрать, пока он не смешался с новым
+      for (const line of part.texts) film.texts.push(line);
+      take(part);
+      battle.lastTick = part.last_tick;
+      battle.highlights();
+    },
+    // Живой бой: забыть подробности до этого шага, иначе страница копила бы их без конца. Важное остаётся.
+    forget(tick) {
+      const old = (list, from) => list.splice(0, Math.max(0, lastAt(list.length, i => list[i][0], from)));
+      for (const f of fighters) {
+        old(f.choices, tick);
+        // Последнее решение объясняют место и дело, какими они были перед ним. У выбывшего оно может быть давним.
+        const from = f.choices.length ? Math.min(tick, f.choices[0][0] - 1) : tick;
+        for (const name of TRACKS) f[name].forget(from);
+        for (const list of [f.wounds, f.activity, f.known]) old(list, from);
+        f.turns = f.events = null;
+      }
+      for (const list of [marks, flights]) list.splice(0, lastAt(list.length, i => list[i].tick, tick - 1) + 1);
+      battle.firstTick = tick;
+    },
 
     // time может быть дробным: между шагами боец движется плавно. Остальное берётся из последнего шага.
     pose(i, time) {
       const body = fighters[i].body;
       const tick = Math.floor(time);
-      const row = body.at(tick);
+      const row = Math.max(0, body.at(tick));  // раньше, чем страница знает: самое раннее известное место
       const pose = {
         x: body.get(row, 1) / 100, y: body.get(row, 2) / 100, z: body.get(row, 3) / 100,
         facing: body.get(row, 4) * Math.PI / 180, stance: body.get(row, 5),
@@ -114,6 +163,7 @@ function openBattle(film) {
     },
     activity(i, tick) {
       const a = listAt(fighters[i].activity, tick);
+      if (!a) return null;  // страницу живого боя открыли позже
       const route = [];
       for (let k = 0; k < a[6].length; k += 2) route.push({x: a[6][k] / 100, y: a[6][k + 1] / 100});
       return {since: a[0], kind: a[1], x: real(a[2]) / 100, y: real(a[3]) / 100, stance: a[4], phase: a[5], route};
@@ -155,13 +205,16 @@ function openBattle(film) {
     // Решения, где поступок или причина новые. times: сколько решений подряд об одном и том же.
     turns(i) {
       const f = fighters[i];
-      if (f.turns) return f.turns;
-      f.turns = [];
-      f.choices.forEach((c, index) => {
+      if (!f.turns) {
+        f.turns = [];
+        f.turned = 0;  // сколько решений уже разобрано
+      }
+      for (; f.turned < f.choices.length; ++f.turned) {
+        const index = f.turned, c = f.choices[index];
         const last = f.turns[f.turns.length - 1];
         if (last && c[1][0] === 1 && last.text === film.texts[c[1][6]]) ++last.times;
         else f.turns.push({tick: c[0], index, text: film.texts[c[1][6]], times: 1});
-      });
+      }
       return f.turns;
     },
     // Что случилось с бойцом, словами. Одинаковое в пределах двух секунд склеено.
@@ -200,28 +253,31 @@ function openBattle(film) {
 
     // Важное за весь бой по времени: кто первым узнал врага, первый выстрел каждой стороны, раны, потери, срывы.
     highlights() {
-      if (battle.important) return battle.important;
-      const list = [];
+      if (seen.until >= battle.lastTick) return important;
+      const after = seen.until, list = [];
+      seen.until = battle.lastTick;
+      const fresh = between(marks, after, Infinity);
       const add = (tick, who, text) => list.push({tick, who, side: fighters[who].side, text, start: text});  // start: что было известно в сам миг
       for (const side of [0, 1]) {
         // Узнал: боец решил, что это враг. Мог и ошибиться, тогда страница так и пишет. Стрелять по неопознанному могли и раньше.
         let first = null;
         fighters.forEach((f, i) => {
-          if (f.side !== side) return;
-          const k = f.known.find(row => row[1].some(c => c[1] >= 0 && c[1] !== side));
+          if (seen.met[side] || f.side !== side) return;
+          const k = f.known.find(row => row[0] > after && row[1].some(c => c[1] >= 0 && c[1] !== side));
           if (k && (first === null || k[0] < first.tick)) first = {tick: k[0], who: i, subject: k[1].find(c => c[1] >= 0 && c[1] !== side)[0]};
         });
         if (first) {
-          const seen = fighters[first.subject];
-          add(first.tick, first.who, 'Впервые узнал врага: ' + (!seen ? 'враг, кто именно, не знает' : seen.name + (seen.side === side ? ', но это свой' : '')));
+          const foe = fighters[first.subject];
+          add(first.tick, first.who, 'Впервые узнал врага: ' + (!foe ? 'враг, кто именно, не знает' : foe.name + (foe.side === side ? ', но это свой' : '')));
+          seen.met[side] = true;
         }
-        const shot = marks.find(m => m.kind === MARK.shot && m.cause >= 0 && fighters[m.cause].side === side);
+        const shot = !seen.shot[side] && fresh.find(m => m.kind === MARK.shot && m.cause >= 0 && fighters[m.cause].side === side);
+        seen.shot[side] ||= !!shot;
         if (shot) add(shot.tick, shot.cause, 'Первый выстрел стороны: ' + (shot.item < 0 ? 'неизвестно что' : words.weapon[shot.item]));
       }
       // Очередь или осколки: одинаковое не дальше двух секунд друг от друга это одна строка.
-      const burst = new Map();
       const put = (key, tick, who, text, total, own = false) => {
-        const last = burst.get(key);
+        const last = seen.burst.get(key);
         if (last && tick - last.until <= 2 * perSecond) {
           last.until = tick;
           last.line.text = last.line.start + total + ++last.times;
@@ -230,9 +286,9 @@ function openBattle(film) {
         add(tick, who, text());
         const line = list[list.length - 1];
         line.own = own;  // попал в своего, на странице выделено
-        burst.set(key, {line, until: tick, times: 1});
+        seen.burst.set(key, {line, until: tick, times: 1});
       };
-      for (const m of marks) {
+      for (const m of fresh) {
         // Попадания в убитого не считаются.
         if (m.kind !== MARK.hit || battle.pose(m.target, Math.max(0, m.tick - 1)).condition === OUT.dead) continue;
         put(String(m.target), m.tick, m.target, () => 'Ранение: ' + words.region[m.detail], ', всего ран: ');
@@ -244,19 +300,19 @@ function openBattle(film) {
         }, ', всего попаданий: ', true);
       }
       fighters.forEach((f, i) => {
-        for (let r = 1; r < f.body.count; ++r) {
+        for (let r = Math.max(1, f.body.at(after) + 1); r < f.body.count; ++r) {
           const now = f.body.get(r, 7);
           if (now !== f.body.get(r - 1, 7)) add(f.body.get(r, 0), i, 'Теперь ' + words.condition[now]);
         }
-        for (let r = 1; r < f.state.count; ++r) {
+        for (let r = Math.max(1, f.state.at(after) + 1); r < f.state.count; ++r) {
           const now = f.state.get(r, 3);
           if (now > f.state.get(r - 1, 3)) add(f.state.get(r, 0), i, 'Срыв: ' + words.fear[now]);
         }
       });
       list.sort((a, b) => a.tick - b.tick);
       for (const h of list) (fighters[h.who].important ||= []).push(h);
-      battle.important = list;
-      return list;
+      for (const h of list) important.push(h);
+      return important;
     },
     // Последнее важное с бойцом за span шагов до tick, или undefined.
     recent(i, tick, span) {
@@ -299,6 +355,7 @@ function openBattle(film) {
       if (!chosen.keep) return battle.optionText(i, tick, chosen);
       // Продолжать можно только то, что ещё шло перед решением. Иначе боец просто ждёт следующей очереди.
       const before = battle.activity(i, Math.max(0, tick - 1));
+      if (!before) return 'Продолжает то, что начал раньше';
       return before.phase === 0 ? 'Продолжает начатое: ' + words.action[before.kind]
         : 'Ничего нового, ждёт. Прошлое дело: ' + words.action[before.kind] + ' (' + words.phase[before.phase] + ')';
     },
