@@ -22,7 +22,7 @@ LoopSettings with_threads(unsigned threads) {
 
 // Отпечаток после каждого шага: расхождение видно там, где началось.
 std::vector<std::uint64_t> history(unsigned threads, std::uint64_t seed, int ticks) {
-    Battle battle(lively::make_setup(60, seed), lively::make_parts(), {}, with_threads(threads));
+    Battle battle(lively::make_setup(60, seed), lively::make_parts(), lively::make_catalog(), with_threads(threads));
     std::vector<std::uint64_t> result;
     for (int i = 0; i < ticks; ++i) {
         battle.step();
@@ -89,7 +89,7 @@ TEST_CASE("насыщенный бой и правда насыщенный") {
         shells = shells || !frame.projectiles.empty();
     };
     parts.journal = std::move(journal);
-    Battle battle(lively::make_setup(60, 11), std::move(parts), {}, with_threads(1));
+    Battle battle(lively::make_setup(60, 11), std::move(parts), lively::make_catalog(), with_threads(1));
     battle.run_seconds(20.0);
     CHECK(kinds.count(EventBody(ShotFired{}).index()) == 1);
     CHECK(kinds.count(EventBody(NearMiss{}).index()) == 1);
@@ -114,7 +114,7 @@ TEST_CASE("частота решений: в тылу раз в секунду, 
     setup.scripted_launches = {{50, {}}};
     LoopSettings settings;
     settings.under_fire_s = 1.0f;
-    Battle battle(std::move(setup), std::move(parts), {}, settings);
+    Battle battle(std::move(setup), std::move(parts), lively::make_catalog(), settings);
     battle.run_seconds(5.0);
 
     // Пуля прошла на шаге 50, боец узнал на 51. Под огнём до шага 71, затем снова раз в 20 шагов.
@@ -134,7 +134,7 @@ TEST_CASE("спокойные бойцы думают вразнобой, а н�
     parts.journal = std::move(journal);
     BattleSetup setup;
     for (int i = 0; i < 200; ++i) setup.fighters.push_back(at(static_cast<float>(i), 0));
-    Battle battle(std::move(setup), std::move(parts), {}, {});
+    Battle battle(std::move(setup), std::move(parts), lively::make_catalog(), {});
     battle.run_seconds(5.0);
     CHECK(most == 10);  // 200 бойцов на 20 шагов
 }
@@ -149,7 +149,7 @@ TEST_CASE("изменения применяются по порядку ном�
         }
     };
     parts.journal = std::move(journal);
-    Battle battle(lively::make_setup(60, 3), std::move(parts), {}, with_threads(4));
+    Battle battle(lively::make_setup(60, 3), std::move(parts), lively::make_catalog(), with_threads(4));
     battle.run_seconds(5.0);
     CHECK(ordered);
 }
@@ -181,7 +181,7 @@ TEST_CASE("звук доходит только до тех, кто рядом")
     BattleSetup setup;
     setup.fighters = {at(0, 0), at(49, 0), at(51, 0)};
     setup.scripted_launches = {{2, {}}};
-    Battle battle(std::move(setup), std::move(parts), {}, {});
+    Battle battle(std::move(setup), std::move(parts), lively::make_catalog(), {});
     battle.run_seconds(1.0);
     CHECK(heard[0] == 1);
     CHECK(heard[1] == 1);
@@ -195,7 +195,7 @@ TEST_CASE("погибший не думает и не действует, нач
     BattleSetup setup;
     setup.fighters = {at(0, 0)};
     setup.fighters[0].state.condition = Condition::Dead;
-    Battle battle(std::move(setup), std::move(parts), {}, {});
+    Battle battle(std::move(setup), std::move(parts), lively::make_catalog(), {});
     battle.run_seconds(3.0);
     CHECK(calls.empty());
     CHECK(battle.bodies()[0].pose.position == Vec3{});
@@ -211,7 +211,7 @@ TEST_CASE("ошибка в части выходит наружу из любо�
     for (const unsigned threads : {1u, 4u}) {
         Parts parts = lively::make_parts();
         parts.perception = std::make_unique<Broken>();
-        Battle battle(lively::make_setup(60, 1), std::move(parts), {}, with_threads(threads));
+        Battle battle(lively::make_setup(60, 1), std::move(parts), lively::make_catalog(), with_threads(threads));
         CHECK_THROWS_WITH_AS(battle.step(), "сломалось", std::runtime_error);
     }
 }
@@ -219,13 +219,20 @@ TEST_CASE("ошибка в части выходит наружу из любо�
 TEST_CASE("плохие настройки и неполный набор частей отвергаются") {
     LoopSettings bad;
     bad.think_quiet_ticks = 0;
-    CHECK_THROWS_AS(Battle({}, lively::make_parts(), {}, bad), std::invalid_argument);
+    CHECK_THROWS_AS(Battle({}, lively::make_parts(), lively::make_catalog(), bad), std::invalid_argument);
     Parts parts = lively::make_parts();
     parts.state.reset();
-    CHECK_THROWS_AS(Battle({}, std::move(parts), {}, {}), std::invalid_argument);
+    CHECK_THROWS_AS(Battle({}, std::move(parts), lively::make_catalog(), {}), std::invalid_argument);
     BattleSetup setup;
     setup.fighters = {at(std::numeric_limits<float>::quiet_NaN(), 0)};
-    CHECK_THROWS_AS(Battle(std::move(setup), lively::make_parts(), {}, {}), std::logic_error);
+    CHECK_THROWS_AS(Battle(std::move(setup), lively::make_parts(), lively::make_catalog(), {}), std::logic_error);
+}
+
+TEST_CASE("каталог без размеров тела отвергается до боя") {
+    CHECK_THROWS_AS(Battle({}, lively::make_parts(), {}, {}), std::invalid_argument);
+    Catalog partial;
+    partial.body.set(Stance::Standing, false, {1.5f, 1.25f, 1.75f, 0.25f, 0.25f});
+    CHECK_THROWS_AS(Battle({}, lively::make_parts(), partial, {}), std::invalid_argument);
 }
 
 TEST_CASE("журнал закрывается один раз, дальше шагать нельзя") {
@@ -234,7 +241,7 @@ TEST_CASE("журнал закрывается один раз, дальше ш�
     auto journal = std::make_unique<lively::Journal>();
     journal->finished = &finished;
     parts.journal = std::move(journal);
-    Battle battle({}, std::move(parts), {}, {});
+    Battle battle({}, std::move(parts), lively::make_catalog(), {});
     battle.run_seconds(1.0);
     battle.finish();
     battle.finish();

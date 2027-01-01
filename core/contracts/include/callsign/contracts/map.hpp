@@ -14,6 +14,7 @@ struct MapTile {
     int x = 0;  // номер участка, не метры
     int y = 0;
     std::vector<float> heights;  // tile_cells * tile_cells высот в метрах, построчно по Y
+    // Высота относится к центру клетки и действует на всю клетку: это столбик с плоским верхом.
 };
 
 enum class Material : std::uint8_t { Soil, Wood, Brick, Concrete, Metal, Foliage };

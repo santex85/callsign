@@ -40,9 +40,11 @@ void check_position(const Body& body) {
 Battle::Battle(BattleSetup setup, Parts parts, const Catalog& catalog, LoopSettings settings)
     : setup_(std::move(setup)),
       parts_(std::move(parts)),
+      body_shapes_(catalog.body),
       settings_((check_settings(settings), settings)),
       workers_(settings.threads) {
     check_parts(parts_);
+    require(body_shapes_.complete(), "в каталоге не для всех поз есть размеры тела");
     clock_.ticks_per_second = settings_.ticks_per_second;
 
     const std::size_t count = setup_.fighters.size();
@@ -156,7 +158,7 @@ Battle::Thought Battle::think(std::size_t index) const {
     std::vector<CoverSpot> covers;
     if (!thought.knowledge.threats.empty()) {
         covers = parts_.navigation->find_cover(
-            {body.pose.position, eye_position(body.pose), thought.knowledge.familiar, thought.knowledge.threats,
+            {body.pose.position, eye_position(body_shapes_, body.pose), thought.knowledge.familiar, thought.knowledge.threats,
              settings_.cover_search_m, settings_.cover_count});
     }
     thought.decision = parts_.decision->decide({clock_, random.stream(RandomUse::Decision, body.id), body, mind.character,

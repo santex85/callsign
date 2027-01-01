@@ -1,0 +1,64 @@
+# Размеры тела над землёй под бойцом, в метрах. Все числа временные.
+# exposed = true: поднялся над укрытием, чтобы смотреть или стрелять.
+# Стоящий в окопе глубиной 1,1 м с бруствером 0,55 м скрыт целиком от взгляда по горизонтали, а поднявшись, видит и стреляет поверх.
+
+[marks]
+eye_m = { min = 0.1, max = 1.8, provisional = "высота глаз: прикидка, источника нет" }
+muzzle_m = { min = 0.1, max = 1.8, provisional = "высота ствола: прикидка, источника нет" }
+top_m = { min = 0.2, max = 2, provisional = "верх силуэта: прикидка, источника нет" }
+half_width_m = { min = 0.2, max = 0.3, provisional = "половина ширины, поперёк взгляда: прикидка, источника нет" }
+half_length_m = { min = 0.2, max = 1, provisional = "половина длины, вдоль взгляда; у лежащего это почти весь рост: прикидка, источника нет" }
+
+[[shape]]
+stance = "standing"
+exposed = false
+eye_m = 1.50
+muzzle_m = 1.40
+top_m = 1.63
+half_width_m = 0.25
+half_length_m = 0.25
+
+[[shape]]
+stance = "standing"
+exposed = true
+eye_m = 1.72
+muzzle_m = 1.68
+top_m = 1.85
+half_width_m = 0.25
+half_length_m = 0.25
+
+[[shape]]
+stance = "crouching"
+exposed = false
+eye_m = 0.85
+muzzle_m = 0.75
+top_m = 0.98
+half_width_m = 0.25
+half_length_m = 0.35
+
+[[shape]]
+stance = "crouching"
+exposed = true
+eye_m = 1.15
+muzzle_m = 1.10
+top_m = 1.28
+half_width_m = 0.25
+half_length_m = 0.35
+
+[[shape]]
+stance = "prone"
+exposed = false
+eye_m = 0.15
+muzzle_m = 0.12
+top_m = 0.28
+half_width_m = 0.25
+half_length_m = 0.85
+
+[[shape]]
+stance = "prone"
+exposed = true
+eye_m = 0.35
+muzzle_m = 0.30
+top_m = 0.48
+half_width_m = 0.25
+half_length_m = 0.85

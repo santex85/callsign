@@ -26,6 +26,7 @@ trait_step  = { value = 1, min = 1, max = 1, design = "так решили дл�
 | `data/<часть>/любое.toml` | `load_parameters` | `[sources]`, `[numbers]`: числа одной части |
 | `data/common/weapons.toml`, `threats.toml` | `load_catalog("data")` | список оружия и угроз, общие свойства |
 | `data/<часть>/weapons.toml`, `threats.toml` | там же | числа части про это оружие: `name` и `numbers` |
+| `data/common/body.toml` | там же | размеры тела для каждой позы |
 | `data/common/fighters.toml` | `load_fighters` | бойцы, черты от 1 до 5 |
 | карта | `load_map` | см. ниже |
 
@@ -39,7 +40,7 @@ name = "АК-74"
 spread_mrad = { value = 1, min = 0.5, max = 2, provisional = "пример" }
 ```
 
-## Бойцы и карты
+## Бойцы, размеры тела и карты
 
 Здесь одинаковых чисел много, поэтому диапазон и пометка пишутся один раз на поле, в таблице `[marks]`. Голое число без неё не загрузится.
 

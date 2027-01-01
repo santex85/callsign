@@ -16,6 +16,11 @@ using namespace callsign;
 
 namespace {
 
+const BodyShapes& body() {
+    static const BodyShapes shapes = make_data()->load_catalog(CALLSIGN_DATA_DIR).body;
+    return shapes;
+}
+
 const MapDesc& prototype_map() {
     static const MapDesc map = make_data()->load_map(std::filesystem::path(CALLSIGN_DATA_DIR) / "maps/prototype.toml");
     return map;
@@ -42,7 +47,7 @@ Pose lying_aiming(Vec2 place) { return at(place, Stance::Prone, true); }
 
 // Доходит ли луч хоть до одной из девяти точек тела: три высоты, середина и оба бока.
 bool reaches(Vec3 from, const Pose& target, RayKind ray) {
-    const BodyShape shape = body_shape(target.stance, target.exposed);
+    const BodyShape shape = body().at(target);
     const Vec3 way = target.position - from;
     const float distance = std::hypot(way.x, way.y);
     const Vec3 side{-way.y / distance * shape.half_width_m, way.x / distance * shape.half_width_m, 0.0f};
@@ -55,8 +60,8 @@ bool reaches(Vec3 from, const Pose& target, RayKind ray) {
     return false;
 }
 
-bool sees(const Pose& who, const Pose& whom) { return reaches(eye_position(who), whom, RayKind::Sight); }
-bool can_hit(const Pose& who, const Pose& whom) { return reaches(muzzle_position(who), whom, RayKind::Bullet); }
+bool sees(const Pose& who, const Pose& whom) { return reaches(eye_position(body(), who), whom, RayKind::Sight); }
+bool can_hit(const Pose& who, const Pose& whom) { return reaches(muzzle_position(body(), who), whom, RayKind::Bullet); }
 
 Vec2 between(Vec2 a, Vec2 b, float share) { return {a.x + (b.x - a.x) * share, a.y + (b.y - a.y) * share}; }
 
@@ -123,7 +128,7 @@ TEST_CASE("от мин сверху укрывают щели и блиндаж,
     for (const Vec2 p : {Vec2{31, 25}, Vec2{31, 26}, Vec2{79, 25}, Vec2{79, 26}, Vec2{74, 14}, Vec2{71.9f, 14.7f}}) {
         const Vec3 floor{p.x, p.y, land().height_at(p)};
         INFO(p.x, " ", p.y);
-        CHECK(floor.z + body_shape(Stance::Standing, false).top_m <= 0.0f);  // стоящий не упирается в перекрытие
+        CHECK(floor.z + body().at(Stance::Standing, false).top_m <= 0.0f);  // стоящий не упирается в перекрытие
         CHECK(land().has_overhead_cover(floor));
     }
     for (const Vec2 p : defenders) CHECK_FALSE(land().has_overhead_cover({p.x, p.y, land().height_at(p)}));

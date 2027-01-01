@@ -42,6 +42,12 @@ struct Arsenal {
     std::string missing;  // каких имён нет в каталоге
 };
 const Catalog& game_catalog();  // настоящий каталог из data/
+
+// Размеры тела здесь всегда из настоящего каталога.
+inline Vec3 eye_position(const Pose& pose) { return callsign::eye_position(game_catalog().body, pose); }
+inline Vec3 muzzle_position(const Pose& pose) { return callsign::muzzle_position(game_catalog().body, pose); }
+inline Vec3 top_position(const Pose& pose) { return callsign::top_position(game_catalog().body, pose); }
+
 Arsenal find_arsenal(const Catalog& catalog);
 
 struct Scene {
