@@ -2,17 +2,17 @@
 
 #include <algorithm>
 #include <cmath>
-#include <numbers>
 #include <optional>
 #include <stdexcept>
 #include <tuple>
 #include <variant>
 #include <vector>
 
+#include "callsign/contracts/formulas.hpp"
+
 namespace callsign {
 namespace {
 
-constexpr float pi = std::numbers::pi_v<float>;
 constexpr float widest_error = 2.4494897f;  // корень из 6: край треугольного разброса с единичной обычной ошибкой
 constexpr float haze_fade = 3.912f;         // закон Кошмидера: на пределе видимости остаётся 2% контраста
 constexpr float steepest = 1.5f;            // выше не поднимаем: строго вверх сторона света теряется

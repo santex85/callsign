@@ -3,8 +3,6 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <numbers>
-#include <numeric>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -13,10 +11,10 @@
 #include <variant>
 #include <vector>
 
+#include "callsign/contracts/formulas.hpp"
+
 namespace callsign {
 namespace {
-
-constexpr float pi = std::numbers::pi_v<float>;
 
 // Признаки опасности. Имя признака это конец имени числа в threats.toml: danger_shot, half_shot_m.
 enum Cue : std::size_t { Person, Shot, Bullet, Crack, Incoming, Blast, Fragment, Flash, cue_count };
