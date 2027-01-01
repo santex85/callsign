@@ -13,6 +13,15 @@ namespace callsign::navigation {
 using CellId = std::int32_t;
 inline constexpr CellId no_cell = -1;
 
+// Что из преград известно тому, кто идёт. Неизвестное для него не существует.
+class Belief {
+public:
+    virtual ~Belief() = default;
+    virtual bool knows_box(std::uint32_t box, CellId cell) = 0;  // box: номер препятствия без листвы
+    virtual bool knows_ground(CellId cell) = 0;
+    virtual Vec2 stand(CellId cell) = 0;  // где он встанет в клетке
+};
+
 // Где может пройти человек. Клетки те же, что у земли, ходят от клетки к клетке.
 class GroundMap {
 public:
@@ -33,7 +42,10 @@ public:
     CellId cell_at(Vec2 p) const { return id(column(p.x), row(p.y)); }
     Vec2 center(CellId cell) const;
     // Где в клетке стоят: в середине, а если там тесно, то сбоку. Иначе узкая дверь между серединами была бы закрыта.
-    Vec2 stand(CellId cell) const;
+    // С belief мешает только то, что известно. Стоять негде: середина.
+    Vec2 stand(CellId cell, Belief* belief = nullptr) const;
+    // В середине клетки стоять тесно или нельзя.
+    bool tight(CellId cell) const;
     float height(CellId cell) const { return heights_[static_cast<std::size_t>(cell)]; }
     float height(Vec2 p) const { return height(cell_at(p)); }
 
@@ -42,16 +54,16 @@ public:
     bool can_step(CellId cell, int direction) const { return (exits_[static_cast<std::size_t>(cell)] >> direction & 1) != 0; }
     // Ровный шаг: ни подъёма, ни тесноты, длина ровно клетка или её диагональ. Таких почти все.
     bool easy_step(CellId cell, int direction) const { return (easy_[static_cast<std::size_t>(cell)] >> direction & 1) != 0; }
-    double step_climb(CellId cell, int direction) const;
+    double step_climb(CellId cell, int direction, Belief* belief = nullptr) const;
 
-    // Сколько метров подъёма на прямой a-b. Пусто: по прямой не пройти.
+    // Сколько метров подъёма на прямой a-b. Пусто: по прямой не пройти. С belief мешает только то, что известно.
     // Start говорит, как быть с препятствием, которого тело касается уже в точке a.
     enum class Start {
         Clear,    // нельзя
         Away,     // можно отойти или пройти вдоль, но не ближе, чем стоит
         Squeeze,  // можно и протиснуться боком
     };
-    std::optional<double> climb_along(Vec2 a, Vec2 b, Start start = Start::Clear) const;
+    std::optional<double> climb_along(Vec2 a, Vec2 b, Start start = Start::Clear, Belief* belief = nullptr) const;
 
 private:
     struct Box {
@@ -62,9 +74,10 @@ private:
     // За краем карты ближайшая клетка, как у земли. После clamp число не меньше нуля, и отбросить дробь то же, что floor.
     CellId column(double x) const { return static_cast<CellId>(std::clamp(x / cell_m_, 0.0, columns_ - 1.0)); }
     CellId row(double y) const { return static_cast<CellId>(std::clamp(y / cell_m_, 0.0, rows_ - 1.0)); }
+    Vec2 spot(CellId cell, int place) const;
     std::span<const std::uint32_t> boxes_near(CellId cell) const;
-    std::optional<double> climb_between(CellId from, CellId to) const;
-    std::optional<double> climb_over_corner(CellId from, int dx, int dy) const;
+    std::optional<double> climb_between(CellId from, CellId to, Belief* belief = nullptr) const;
+    std::optional<double> climb_over_corner(CellId from, int dx, int dy, Belief* belief = nullptr) const;
     void find_boxes(const MapDesc& map);
     void find_stands();
     void find_exits();

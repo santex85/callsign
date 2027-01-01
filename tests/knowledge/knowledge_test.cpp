@@ -434,6 +434,36 @@ TEST_CASE("пуля со стороны известного врага дела
     CHECK(head.threats(shooter).size() == 2);
 }
 
+TEST_CASE("помнит, с чьей стороны пуля прошла вплотную; чужой выстрел сам по себе этого не значит") {
+    Head head;
+    head.feel({sound(SoundKind::Shot, north, 40.0f)});
+    REQUIRE(head.known.contacts.size() == 1);
+    CHECK_FALSE(head.known.contacts[0].fired_at_me.has_value());  // стрелял, но в кого, неизвестно
+    head.wait(1.0);
+    head.feel({bullet(north, 0.5f)});
+    REQUIRE(head.known.contacts.size() == 1);
+    const Tick when = head.tick;
+    CHECK(head.known.contacts[0].fired_at_me == when);
+    head.wait(5.0);
+    CHECK(head.known.contacts[0].fired_at_me == when);
+    head.feel({enemy(7, {0, 41, 0})});  // увидел его: это тот же человек
+    REQUIRE(head.known.contacts.size() == 1);
+    CHECK(head.known.contacts[0].subject == FighterId{7});
+    CHECK(head.known.contacts[0].fired_at_me == when);
+
+    // Потерял врага из виду, услышал кого-то на новом месте, получил оттуда пулю и узнал в нём того же врага.
+    Head lost;
+    lost.feel({enemy(7, {0, 40, 0})});
+    lost.wait(5.0);
+    lost.feel({sound(SoundKind::Shot, east, 40.0f, 0.1f)});
+    REQUIRE(lost.known.contacts.size() == 2);
+    lost.feel({bullet(east, 0.5f, 0.1f)});
+    const Tick fired = lost.tick;
+    lost.feel({enemy(7, {40, 0, 0})});
+    REQUIRE(lost.known.contacts.size() == 1);
+    CHECK(lost.known.contacts[0].fired_at_me == fired);
+}
+
 TEST_CASE("сначала пуля из ниоткуда, потом стрелок замечен: угроза одна") {
     Head head;
     head.feel({bullet(north, 0.5f)});

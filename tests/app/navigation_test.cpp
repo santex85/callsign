@@ -40,7 +40,7 @@ TEST_CASE("в собранном бою путь обходит стену, а �
             Threat threat;
             threat.source = Vec3{50.0f, 90.0f, 0.0f};
             threat.direction = {0.0f, 1.0f, 0.0f};
-            threat.saved_by.push_back(Protection::Parapet);
+            threat.saved_by.assign(1, Protection::Parapet);
             threat.confidence = 1.0f;
             threat.danger = 1.0f;
             fighter.knowledge.threats.push_back(threat);
