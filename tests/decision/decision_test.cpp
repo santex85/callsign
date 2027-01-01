@@ -495,19 +495,21 @@ TEST_CASE("свой вышел на линию или к месту разрыв
 }
 
 TEST_CASE("место врага уточнилось, пока целился: дострелит по нему же") {
-    const auto moved = [](float error_m, float metres) {
+    const auto moved = [](float error_m, Vec3 by) {
         Situation s;
         s.as("Сыч").in_trench().enemy(70.0f);
         s.doing(ActionKind::Shoot, 1.0f, s.knowledge.contacts[0].last_position);
         s.knowledge.contacts[0].position_error_m = error_m;
-        s.knowledge.contacts[0].last_position.x += metres;
+        s.knowledge.contacts[0].last_position = s.knowledge.contacts[0].last_position + by;
         s.knowledge.threats[0].source = s.knowledge.contacts[0].last_position;
         return s.decide();
     };
     // Знал неточно: сдвиг в пределах ошибки это всё тот же враг.
-    CHECK(moved(8.0f, 8.0f).keep_current);
-    // Знал точно, а враг уже далеко от того места: это новая цель.
-    CHECK_FALSE(moved(0.5f, 20.0f).keep_current);
+    CHECK(moved(8.0f, {8.0f, 0.0f, 0.0f}).keep_current);
+    // Он там же, просто дальше, чем казалось на слух: целится туда же.
+    CHECK(moved(0.5f, {0.0f, 15.0f, 0.0f}).keep_current);
+    // Знал точно, а враг уже в стороне: это новая цель.
+    CHECK_FALSE(moved(0.5f, {20.0f, 0.0f, 0.0f}).keep_current);
 }
 
 TEST_CASE("погибший и почти забытый свой огню не мешают, раненый мешает") {

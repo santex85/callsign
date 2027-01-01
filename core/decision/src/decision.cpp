@@ -664,7 +664,7 @@ const Tick since = in_.clock.tick - running_ticks();
             const float worth = worth_of(c);
             if (worth <= 0.0f) continue;
             const bool safe = !endangers(c.last_position);
-            const float moved = flat_distance(c.last_position, in_.activity.action.target);
+            const float moved = kind == ActionKind::Shoot ? aside_m(c.last_position) : flat_distance(c.last_position, in_.activity.action.target);
             // Место врага он всё время уточняет, тем сильнее, чем хуже его знал.
             const bool same = moved < n_.same_target_m + c.position_error_m;
             if (safe && same && doing(kind) && moved < nearest) nearest = moved, started = {&c, worth, true, true};
@@ -674,7 +674,13 @@ const Tick since = in_.clock.tick - running_ticks();
         return best;
     }
 
-    bool is_same_target(Vec3 target) const { return flat_distance(target, in_.activity.action.target) < n_.same_target_m; }
+    // Насколько цель в стороне от начатой стрельбы. Дальность на слух он знает плохо, а целится всё равно туда же.
+    float aside_m(Vec3 target) const {
+        const Vec3 to = target - self_.pose.position, aim = in_.activity.action.target - self_.pose.position;
+        const float far = std::hypot(aim.x, aim.y);
+        if (far <= 0.0f || to.x * aim.x + to.y * aim.y <= 0.0f) return flat_distance(target, in_.activity.action.target);
+        return std::abs(to.x * aim.y - to.y * aim.x) / far;
+    }
 
     void shoot() {
         if (!gun_ || self_.loadout.rounds_loaded <= 0) return;
@@ -698,7 +704,7 @@ const Tick since = in_.clock.tick - running_ticks();
         Option& option = make(Intent::Shoot, {ActionKind::Shoot, target ? target->last_position : *guess->source, rising_stance()});
         if (target) option.action.target_stance = target->stance;  // каким запомнил, таким и представляет
         weigh_rising(option);
-        option.started = target ? found.started : is_same_target(*guess->source);
+        option.started = target ? found.started : (doing(ActionKind::Shoot) && aside_m(*guess->source) < n_.same_target_m);
         if (friend_in_line(option.action.target)) option.add(Argument::Knowledge, -n_.forbid_weight, "там свои");
         option.add(Argument::State, -n_.fear_weight * state_.fear, "страшно");
         option.add(Argument::Knowledge, n_.shoot_weight * best, seen ? "вижу врага" : "враг где-то там");
@@ -956,7 +962,7 @@ const Tick since = in_.clock.tick - running_ticks();
         const bool sheltered = here_ && here_->stance != Stance::Prone && (!worst_ || covered_from(*worst_, here_->stance, here_));
         const auto can_wait = [&](const Option& option) {
             switch (option.intent) {
-                case Intent::Reload: case Intent::Bandage: case Intent::Retreat: return false;
+                case Intent::Reload: case Intent::Bandage: return false;
                 case Intent::TakeCover: return sheltered;
                 // Выглянул, чтобы решить, что делать. А начатую очередь или бросок на другое такое же не меняет.
                 case Intent::Look: case Intent::Shoot: case Intent::Grenade: return !doing(ActionKind::Peek);
