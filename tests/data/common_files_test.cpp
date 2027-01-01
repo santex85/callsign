@@ -7,6 +7,7 @@
 
 #include "callsign/data/loader.hpp"
 #include "doctest/doctest.h"
+#include "temp_dir.hpp"
 
 using namespace callsign;
 
@@ -24,12 +25,33 @@ TEST_CASE("оружие и угрозы прототипа загружаютс�
     // По именам, а не по числу: новая запись не должна ломать проверку.
     for (const char* name : {"АК-74", "РПК-74", "ПКМ", "СВД", "РГД-5", "Ф-1", "82-мм миномёт"}) CHECK_MESSAGE(has(catalog.weapons, name), name);
     for (const char* name : {"Стрелок", "Мины и артиллерия", "Растяжка или мина на земле"}) CHECK_MESSAGE(has(catalog.threats, name), name);
-    for (const WeaponType& weapon : catalog.weapons) {
+    // Ссылка обязательна у общих чисел. Части добавляют оружию и временные, поэтому здесь каталог только из common.
+    const TempDir dir;
+    std::filesystem::copy(data_dir / "common", dir.path() / "common", std::filesystem::copy_options::recursive);
+    const Catalog common = make_data()->load_catalog(dir.path());
+    REQUIRE(common.weapons.size() == catalog.weapons.size());
+    for (const WeaponType& weapon : common.weapons) {
         for (const auto& [name, number] : weapon.numbers.all()) {
             INFO(weapon.name, " ", name);
             CHECK(number.note.find("https://") == 0);
         }
     }
+}
+
+TEST_CASE("у каждого числа в собранном каталоге есть источник или пояснение") {
+    const Catalog catalog = make_data()->load_catalog(data_dir);
+    const auto check = [](const auto& items) {
+        for (const auto& item : items) {
+            for (const auto& [name, number] : item.numbers.all()) {
+                INFO(item.name, " ", name);
+                CHECK_FALSE(number.note.empty());
+                if (number.provenance == Provenance::Source) CHECK(number.note.find("http") == 0);
+            }
+        }
+    };
+    check(catalog.weapons);
+    check(catalog.threats);
+    check(catalog.flares);
 }
 
 TEST_CASE("восемь бойцов прототипа") {
