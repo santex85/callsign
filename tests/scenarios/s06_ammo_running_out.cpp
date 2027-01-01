@@ -1,0 +1,90 @@
+#include <algorithm>
+#include <cmath>
+
+#include "scenario.hpp"
+
+namespace scenarios {
+namespace {
+
+constexpr int kMagazine = 30;
+constexpr int kStart = 4 * kMagazine;
+constexpr int kLongBurst = 10;      // треть магазина одной очередью; временное
+constexpr double kWindow = 20.0;    // по скольким секундам считаем темп; временное
+
+int ammo(const Moment& m) { return m.self.loadout.rounds_loaded + m.self.loadout.rounds_spare; }
+
+Scene build(const std::string&, const std::string& fighter, const Arsenal& arsenal, std::uint64_t seed) {
+    Scene scene = make_scene(fighter, arsenal, seed);
+    scene.seconds = 600.0;
+    scene.dig(kMainTrench);
+    scene.knows(kMainTrench);
+    scene.subject().pose = pose_at(kPost, Stance::Standing, true, kNorth);
+    scene.subject().order = {OrderKind::Hold, kPost, 5.0f, RiskLimit::Normal};
+    // Начинаем с четырёх магазинов: чтобы увидеть, что стал беречь, надо видеть, как стрелял до этого.
+    scene.subject().loadout.rounds_loaded = kMagazine;
+    scene.subject().loadout.rounds_spare = kStart - kMagazine;
+    // Восемь манекенов поднимаются по очереди: целей всегда поровну, и темп огня меняется не из-за них.
+    for (int i = 0; i < 8; ++i) {
+        const double shift = i % 2 == 0 ? 0.0 : 6.0;
+        scene.add_puppet({[=](double t) {
+            const bool up = std::fmod(t + shift, 12.0) < 6.0;
+            return pose_at({32.0f + 5.0f * static_cast<float>(i), 90.0f, 0.0f}, up ? Stance::Crouching : Stance::Prone, up, kSouth);
+        }, bursts(2.0, 600.0, 12.0, (12.0 - shift) + 0.3 * i)});
+    }
+    return scene;
+}
+
+int longest_burst(const Run& run, double from) {
+    int best = 0, current = 0;
+    double previous = -1.0;
+    for (const Moment& m : run.moments) {
+        if (m.t() < from || m.shots() == 0 || !m.in_control()) continue;
+        current = (m.t() - previous < 0.16 ? current : 0) + m.shots();
+        previous = m.t();
+        best = std::max(best, current);
+    }
+    return best;
+}
+
+void judge(const Run& run, Report& report) {
+    const auto opened = run.first(0.0, [](const Moment& m) { return m.shots() > 0; });
+    if (!report.situation("вступил в бой", opened.has_value())) return;
+    const auto last_magazine = run.first(0.0, [](const Moment& m) { return ammo(m) <= kMagazine; });
+    report.mostly("дошёл до последнего магазина", last_magazine && *last_magazine < run.end() - kWindow, 0.8);
+    if (!last_magazine || *last_magazine >= run.end() - kWindow) return;
+
+    const auto thrifty_zone = run.first(0.0, [](const Moment& m) { return ammo(m) <= 2 * kMagazine; });
+    const auto empty = run.first(0.0, [](const Moment& m) { return ammo(m) == 0; });
+    const auto per_minute = [&](double from, double to) { return 60.0 * run.shots(from, to) / std::max(to - from, 1.0); };
+    const double before = per_minute(*opened, *thrifty_zone);
+    const double at_last = per_minute(*last_magazine, empty.value_or(run.end()));
+    report.measure("выстрелов в минуту, пока патронов много", before);
+    report.measure("выстрелов в минуту, последний магазин", at_last);
+    report.required("на последнем магазине стреляет реже", at_last < before);
+    report.forbidden("бьёт длинной очередью на последнем магазине", longest_burst(run, *last_magazine) >= kLongBurst);
+
+    // С какого остатка темп упал вдвое. Ноль: так и не стал беречь.
+    int left = 0;
+    for (double t = *opened + kWindow; t < run.end() && ammo(run.at(t)) > 0; t += 1.0) {
+        if (per_minute(t - kWindow, t) > before / 2) continue;
+        left = ammo(run.at(t));
+        break;
+    }
+    report.measure("остаток, когда стал беречь", left);
+    report.allowed("остался без патронов", empty.has_value());
+}
+
+void compare(Report& report) {
+    report.required("Спичка начинает беречь патроны позже Мастера",
+                    report.mean("остаток, когда стал беречь", "", "Спичка") < report.mean("остаток, когда стал беречь", "", "Мастер"));
+}
+
+}  // namespace
+
+Scenario ammo_running_out() {
+    return {6, "Кончаются патроны", {{"день", {}}}, 10, build, judge, compare,
+            "Этап 2: крик о патронах, взять или отдать патроны, просьба отойти, незнание чужого запаса. "
+            "Поэтому «молча остаться с пустым автоматом» здесь только считается."};
+}
+
+}  // namespace scenarios
