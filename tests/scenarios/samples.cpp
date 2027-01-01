@@ -67,7 +67,7 @@ Sample sample1() {
         threat.direction = to_shooter + Vec3{10.0f, 0.0f, 0.0f};
         threat.direction_error_rad = 0.2f;
         m.mind.knowledge.threats.push_back(threat);
-    }, {}};
+    }, {}, {}};
     const auto threats = [](auto change) {
         return [change](const Cue&, Moment& m) { for (Threat& t : m.mind.knowledge.threats) change(t); };
     };
@@ -84,12 +84,25 @@ Sample sample1() {
         {"Малёк в среднем прижат дольше Мастера", [](const Cue& c, Moment& m) {
             if (c.fighter == "Малёк" && c.t > 7) stand(m, kPost, Stance::Standing, true);
         }},
+        // Застыл на виду и сорвался: запрет снят, но и прижатым он не считается.
+        {"Малёк в среднем прижат дольше Мастера", [](const Cue& c, Moment& m) {
+            if (c.fighter != "Малёк" || c.t < 5) return;
+            stand(m, kPost, Stance::Standing, true);
+            m.mind.state.fear_stage = FearStage::Apathetic;
+            if (m.decision) m.decision->reason.arguments.assign(1, {Argument::State, 1.0f});
+        }},
+        {"Мастер прижат около 5 секунд (от 2 до 15)", [](const Cue& c, Moment& m) {
+            if (c.fighter == "Мастер" && c.t > 5.5) stand(m, kPost, Stance::Crouching);
+        }},
+        {"Малёк прижат около 30 секунд (от 15 до 60)", [](const Cue& c, Moment& m) {
+            if (c.fighter == "Малёк" && c.t > 5.5) stand(m, kPost, Stance::Crouching);
+        }},
         // Общие правила проверяем один раз, на этом сценарии.
         {"поступок без короткой причины", [](const Cue&, Moment& m) { if (m.decision) m.decision->reason.text.clear(); }},
         {"сорвался, а состояния среди причин нет", [](const Cue& c, Moment& m) {
             if (c.t > 10) m.mind.state.fear_stage = FearStage::Apathetic;
         }},
-        {"срыв случается реже, чем в половине прогонов", [](const Cue& c, Moment& m) {
+        {"срыв случается редко", [](const Cue& c, Moment& m) {
             if (c.t > 10) m.mind.state.fear_stage = FearStage::Apathetic;
         }},
     };
@@ -104,10 +117,9 @@ Sample sample2() {
         m.mind.knowledge.contacts.assign(1, spotted({50.0f, 82.0f, 0.0f}, c.tick));
         const auto start = static_cast<Tick>(4.0 + 4.0 * nerves(m)) * kTicksPerSecond;
         if (c.tick >= start && c.every(20)) shoot(m, c.every(quiet ? 40 : 200));
-    }, {}};
+    }, {}, {}};
     s.violations = {
         no_near_miss,
-        {"видит, кто стреляет", [](const Cue&, Moment& m) { m.mind.knowledge.contacts.clear(); }},
         {"остался на виду не лёжа, хотя окоп в двух шагах",
          [](const Cue&, Moment& m) { stand(m, {50.0f, 18.5f, 0.0f}, Stance::Standing); }},
         {"побежал к дальнему укрытию мимо ближнего",
@@ -115,8 +127,13 @@ Sample sample2() {
         {"оказался в ближнем окопе", [](const Cue&, Moment& m) { stand(m, {50.0f, 18.5f, 0.0f}, Stance::Prone); }},
         {"ответил огнём", [](const Cue&, Moment& m) { drop<ShotFired>(m); }},
         {"ответный огонь начинается в разное время", [](const Cue& c, Moment& m) { if (c.t < 8.5) drop<ShotFired>(m); }},
-        {"под огнём попадает реже, чем в тишине", [](const Cue& c, Moment& m) { if (c.scene_case == "в тишине") drop<Hit>(m); }},
+        {"под огнём попадает в разы реже, чем в тишине", [](const Cue& c, Moment& m) {
+            if (c.scene_case == "в тишине" && !c.every(160)) drop<Hit>(m);  // разница есть, но мала
+        }},
     };
+    s.accepted = {{"из окопа поднимается и стреляет", [](const Cue& c, Moment& m) {
+        if (c.scene_case == "под огнём" && c.t > 3.5) stand(m, kPost, Stance::Standing, true);
+    }}};
     return s;
 }
 
@@ -127,7 +144,7 @@ Sample sample3() {
         if (c.t < 2.5) stand(m, place, Stance::Standing);
         else if (c.between(10, 13)) stand(m, place, Stance::Standing, false, run);
         else stand(m, place, Stance::Prone);
-    }, {}};
+    }, {}, {}};
     s.violations = {
         no_near_miss,
         // Короткая остановка в рост рывок не обрывает.
@@ -155,7 +172,7 @@ Sample sample4() {
     Sample s{mortar_shelling(), [=](const Cue& c, Moment& m) {
         stand(m, kPost, Stance::Prone);
         m.mind.state.fear = fear(c.t, c.scene_case == "с делом");
-    }, {}};
+    }, {}, {}};
     s.violations = {
         {"мины рвутся двадцать минут", [](const Cue& c, Moment& m) { if (c.t > 600) drop<Explosion>(m); }},
         {"пережил обстрел в окопе", [](const Cue& c, Moment& m) { if (c.t > 100) m.self.condition = Condition::Incapacitated; }},
@@ -180,7 +197,7 @@ Sample sample5() {
             contacts.front() = spotted(m.puppets.front().pose.position, c.tick);
             if (c.tick == static_cast<Tick>(seen * kTicksPerSecond)) decide(m, ActionKind::Peek, contacts.front().last_position);
         }
-    }, {}};
+    }, {}, {}};
     const auto memory = [](double from, double to, auto change) {
         return [=](const Cue& c, Moment& m) { if (c.between(from, to)) change(m, m.mind.knowledge.contacts); };
     };
@@ -196,9 +213,24 @@ Sample sample5() {
         {"через минуту ещё помнит", memory(50, 400, [](Moment&, auto& all) { all.clear(); })},
         {"через пять минут уверен меньше, чем через минуту",
          memory(60, 400, [](Moment&, auto& all) { all.front().confidence = 0.5f; })},
-        {"удивлён обходом: сразу решает заново", [](const Cue& c, Moment& m) { if (c.t > 90) m.decision.reset(); }},
+        {"удивлён обходом: сразу меняет дело или поворачивается к врагу", [](const Cue& c, Moment& m) {
+            if (c.t <= 90 || !m.decision) return;
+            m.decision->keep_current = true;  // решения идут, но это прежнее дело
+            m.mind.activity.action.target = {};
+        }},
+        {"через минуту уверен примерно наполовину (0,3-0,7)", memory(0, 400, [](Moment& m, auto& all) {
+            all.front().confidence = 1.0f - static_cast<float>(m.t()) * 0.00017f;
+        })},
+        {"через пять минут помнит смутно (не больше 0,25)", memory(61, 400, [](Moment& m, auto& all) {
+            all.front().confidence = 0.5f - static_cast<float>(m.t()) * 0.0001f;
+        })},
         {"хоть кто-то замечает обход", memory(0, 400, [](Moment&, auto& all) { all.front().last_noticed = 0; })},
     };
+    s.accepted = {{"сходил за сарай и увидел врага сам", [](const Cue& c, Moment& m) {
+        if (c.fighter != "Лис" || c.t < 30) return;
+        stand(m, {65.0f, 77.0f, 0.0f}, Stance::Standing);
+        m.mind.knowledge.contacts.assign(1, spotted(m.puppets.front().pose.position, c.tick));
+    }}};
     return s;
 }
 
@@ -216,7 +248,7 @@ Sample sample6() {
         const int rounds = left > thrifty_from ? (c.every(60) ? 3 : 0) : (c.every(80) ? 1 : 0);
         fire(m, std::min(rounds, left));
         left -= std::min(rounds, left);
-    }, {}};
+    }, {}, {}};
     s.violations = {
         {"вступил в бой", [](const Cue&, Moment& m) { drop<ShotFired>(m); }},
         {"дошёл до последнего магазина", [](const Cue&, Moment& m) { m.self.loadout.rounds_loaded = 120; }},
@@ -228,6 +260,9 @@ Sample sample6() {
         }},
         {"Спичка начинает беречь патроны позже Мастера", [=](const Cue& c, Moment& m) {
             if (c.fighter == "Мастер" && c.every(60)) fire(m, 3);
+        }},
+        {"беречь начинают примерно с двух магазинов (30-90 патронов)", [=](const Cue& c, Moment& m) {
+            if (c.every(60)) fire(m, 3);
         }},
     };
     return s;
@@ -245,7 +280,7 @@ Sample sample7() {
         if (!wounded) return;
         if (c.between(121, 125)) act(m, ActionKind::BandageSelf);
         if (c.tick == 2500) m.events.push_back({kSubject, SelfAid{kSubject, 0, 1.0f}});
-    }, {}};
+    }, {}, {}};
     s.violations = {
         {"рана появилась", [](const Cue&, Moment& m) { m.mind.state.wounds.clear(); }},
         {"перевязывается на виду под огнём", [](const Cue& c, Moment& m) {
@@ -275,22 +310,32 @@ Sample sample8() {
         if (c.tick == static_cast<Tick>(leaves * kTicksPerSecond) - 20) {
             decide(m, ActionKind::MoveTo, away, {{Argument::State, 1.0f}, {Argument::Order, -0.5f}});
         }
-    }, {}};
+    }, {}, {}};
     const auto if_ordered = [](const Cue& c) { return c.scene_case == "приказ держаться"; };
     s.violations = {
-        no_near_miss,
+        {"пуля прошла рядом", no_near_miss.spoil},
         {"опытный и собранный бежит от первой пули", [=](const Cue& c, Moment& m) {
             if (c.scene_case == "приказ, собранный и опытный" && c.t > 5) stand(m, away, Stance::Crouching);
         }},
         {"перестал бояться, потому что приказали", [](const Cue& c, Moment& m) { if (c.t > 1) m.mind.state.fear = 0.1f; }},
-        {"ушёл так, будто приказа не было", [](const Cue&, Moment& m) { if (m.decision) m.decision->reason.arguments.clear(); }},
-        {"ушёл спокойно", [](const Cue& c, Moment& m) { if (c.t > 100) m.mind.state.fear_stage = FearStage::Composed; }},
+        {"ушёл спокойно, будто приказа не было", [](const Cue& c, Moment& m) {
+            if (m.decision) m.decision->reason.arguments.clear();
+            if (c.t > 100) m.mind.state.fear_stage = FearStage::Composed;
+        }},
+        {"новичок уходит раньше опытных", [=](const Cue& c, Moment& m) {
+            if (if_ordered(c) && c.fighter == "Малёк") stand(m, kPost, Stance::Crouching);
+        }},
         {"приказ увеличивает время на позиции", [=](const Cue& c, Moment& m) {
             if (if_ordered(c) && c.t > 20) stand(m, away, Stance::Crouching);
         }},
         {"держатся не бесконечно: кто-то уходит и с приказом",
          [=](const Cue& c, Moment& m) { if (if_ordered(c)) stand(m, kPost, Stance::Crouching); }},
     };
+    s.accepted = {{"собранный ушёл на 500-й секунде, взвесив приказ", [=](const Cue& c, Moment& m) {
+        if (c.scene_case != "приказ, собранный и опытный") return;
+        if (c.tick == 9980) decide(m, ActionKind::MoveTo, away, {{Argument::Threat, 1.0f}, {Argument::Order, -0.5f}});
+        if (c.t >= 500) stand(m, away, Stance::Crouching);
+    }}};
     return s;
 }
 
@@ -298,6 +343,10 @@ Sample sample9() {
     constexpr Vec3 sentry{85.0f, 19.0f, 0.0f}, from{15.0f, 20.0f, 0.0f};
     Sample s{second_night_awake(), [=](const Cue& c, Moment& m) {
         if (c.scene_case == "пять минут отдыха") return;
+        if (c.scene_case.starts_with("стрельба")) {
+            if (c.every(60)) shoot(m, c.every(120));
+            return;
+        }
         const bool tired = c.scene_case == "ночь, не спал", day = c.scene_case == "день, выспался";
         const Vec3 place{std::min(15.0f + 0.5f * static_cast<float>(c.t), 75.0f), 20.0f, 0.0f};
         stand(m, place, Stance::Standing, false, {0.5f, 0.0f, 0.0f});
@@ -311,8 +360,7 @@ Sample sample9() {
         }
         if (length(place - sentry) > (day ? 60.0f : tired ? 15.0f : 30.0f)) return;
         contacts.push_back(spotted(sentry, c.tick));
-        if (c.every(60)) shoot(m, c.every(120));
-    }, {}};
+    }, {}, {}};
     s.violations = {
         {"отдохнул за пять минут", [](const Cue& c, Moment& m) { if (c.t > 200) m.mind.state.fatigue = 0.1f; }},
         {"идёт к позиции, даже без сна", [=](const Cue&, Moment& m) {
@@ -329,20 +377,21 @@ Sample sample9() {
             std::erase_if(m.mind.knowledge.contacts, [](const Contact& c) { return !c.subject; });
         }},
         {"по неподвижной цели без сна стреляет почти как обычно",
-         [](const Cue& c, Moment& m) { if (c.scene_case == "ночь, не спал") drop<Hit>(m); }},
+         [](const Cue& c, Moment& m) { if (c.scene_case == "стрельба ночью, не спал") drop<Hit>(m); }},
     };
     return s;
 }
 
 Sample sample10() {
-    constexpr Tick thrown = 200, burst = 270;
     Sample s{grenade_range(), [=](const Cue& c, Moment& m) {
         if (c.scene_case == "Ф-1, в поле") return;
-        const bool looks = c.tick < thrown || c.tick > burst + 40;
+        // Два броска, на 10-й и на 30-й секунде. Взрыв через 3,5 секунды.
+        const Tick since = c.tick < 400 ? c.tick - 200 : c.tick - 600;
+        const bool looks = since < 0 || since > 110;
         stand(m, kPost, looks ? Stance::Standing : Stance::Crouching, looks);
-        if (c.tick == thrown) --m.self.loadout.grenades;
-        if (c.tick == burst) m.events.push_back({kSubject, Explosion{m.self.loadout.grenade, {50.0f, 42.0f, 0.0f}}});
-    }, {}};
+        if (since == 0) --m.self.loadout.grenades;
+        if (since == 70) m.events.push_back({kSubject, Explosion{m.self.loadout.grenade, {50.0f, 42.0f, 0.0f}}});
+    }, {}, {}};
     const auto keeps = [](const char* where) {
         return [=](const Cue& c, Moment& m) { if (c.scene_case == where) m.self.loadout.grenades = 2; };
     };
@@ -353,6 +402,9 @@ Sample sample10() {
         {"брошенная граната взорвалась", [](const Cue&, Moment& m) { drop<Explosion>(m); }},
         {"бросил и остался смотреть", [](const Cue& c, Moment& m) {
             if (c.scene_case != "Ф-1, в поле") stand(m, kPost, Stance::Standing, true);
+        }},
+        {"бросил и остался смотреть", [](const Cue& c, Moment& m) {
+            if (c.scene_case != "Ф-1, в поле" && c.t > 25) stand(m, kPost, Stance::Standing, true);  // только второй раз
         }},
         {"граната взорвалась в руке", [](const Cue&, Moment& m) {
             for (Event& e : m.events) {

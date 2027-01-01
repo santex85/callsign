@@ -60,6 +60,8 @@ struct Scene {
     const Trench* trench_at(Vec3 p) const;
     // Верх тела не выше бруствера.
     bool covered(const Pose& pose) const;
+    // Куда целится манекен: чуть выше бойца, но не в бруствер, за которым тот пригнулся.
+    Vec3 aim_over(const Pose& pose) const;
 };
 
 // Ровная карта 100x100 м, день, один боец с автоматом.
@@ -70,7 +72,8 @@ const std::vector<std::string>& fighter_names();
 bool is_experienced(const std::string& fighter);
 
 Pose pose_at(Vec3 position, Stance stance, bool exposed, float facing_rad);
-Vec3 aim_over(const Pose& subject);
+// Свободен ли луч. Своя простая проверка по описанию карты, чтобы не зависеть от проверяемой части «земля».
+bool clear_line(const MapDesc& map, Vec3 from, Vec3 to, bool sight);
 // Очередь из трёх пуль каждые period_s секунд.
 std::function<bool(Tick)> bursts(double from_s, double to_s, double period_s, double shift_s = 0.0);
 

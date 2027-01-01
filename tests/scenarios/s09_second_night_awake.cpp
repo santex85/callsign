@@ -9,6 +9,8 @@ namespace {
 constexpr const char* kTired = "ночь, не спал";
 constexpr const char* kRested = "ночь, выспался";
 constexpr const char* kDay = "день, выспался";
+constexpr const char* kShootTired = "стрельба ночью, не спал";
+constexpr const char* kShootRested = "стрельба ночью, выспался";
 constexpr const char* kPause = "пять минут отдыха";
 constexpr Vec3 kFrom{15.0f, 20.0f, 0.0f};
 constexpr Vec3 kGoal{75.0f, 20.0f, 0.0f};
@@ -18,7 +20,7 @@ Scene build(const std::string& scene_case, const std::string& fighter, const Ars
     Scene scene = make_scene(fighter, arsenal, seed);
     FighterSpec& subject = scene.subject();
     scene.setup.environment.light = scene_case == kDay ? 1.0f : 0.05f;  // ночь; временное
-    if (scene_case == kTired || scene_case == kPause) {
+    if (scene_case == kTired || scene_case == kShootTired || scene_case == kPause) {
         subject.state.hours_awake = 30.0f;
         subject.state.fatigue = 0.7f;  // временное
     } else {
@@ -29,6 +31,22 @@ Scene build(const std::string& scene_case, const std::string& fighter, const Ars
         scene.dig(kMainTrench);
         scene.knows(kMainTrench);
         subject.pose = pose_at(kPost, Stance::Prone, false, kNorth);
+        return scene;
+    }
+    if (scene_case == kShootTired || scene_case == kShootRested) {
+        // Меткость сравниваем с одного места: в пути уставший замечает врага ближе, и стрелять ему легче.
+        scene.seconds = 60.0;
+        subject.pose = pose_at({65.0f, 19.0f, 0.0f}, Stance::Crouching, true, 0.0f);
+        subject.order = {OrderKind::Hold, subject.pose.position, 2.0f, RiskLimit::Normal};
+        Contact contact;
+        contact.subject = kEnemy;
+        contact.side = Side::Theirs;
+        contact.last_position = kSentry;
+        contact.position_error_m = 1.0f;
+        contact.confidence = 1.0f;
+        subject.knowledge.contacts.push_back(contact);
+        subject.knowledge.next_contact_id = 1;
+        scene.add_puppet({[](double) { return pose_at(kSentry, Stance::Standing, false, 3.14159265f); }});
         return scene;
     }
     scene.seconds = 240.0;
@@ -46,14 +64,17 @@ void judge(const Run& run, Report& report) {
         report.forbidden("отдохнул за пять минут", after < 0.9f * before);  // временное
         return;
     }
+    if (run.scene_case == kShootTired || run.scene_case == kShootRested) {
+        report.measure("выстрелы", run.shots(0.0, run.end()));
+        report.measure("попадания", run.hits(0.0, run.end()));
+        return;
+    }
     const auto noticed = run.first(0.0, [](const Moment& m) {
         const auto& contacts = m.mind.knowledge.contacts;
         return std::any_of(contacts.begin(), contacts.end(), [](const Contact& c) { return c.subject == kEnemy; });
     });
     // Не заметил совсем: ноль метров.
     report.measure("заметил врага с, метров", noticed ? length(run.at(*noticed).self.pose.position - kSentry) : 0.0);
-    report.measure("выстрелы", run.shots(noticed.value_or(run.end()), run.end()));
-    report.measure("попадания", run.hits(noticed.value_or(run.end()), run.end()));
 
     std::set<std::uint32_t> false_alarms;
     for (const Moment& m : run.moments) {
@@ -72,18 +93,18 @@ void judge(const Run& run, Report& report) {
 
 void compare(Report& report) {
     const auto distance = [&](const char* where) { return report.mean("заметил врага с, метров", where); };
-    report.required("ночью замечает врага ближе, чем днём", distance(kRested) < distance(kDay));
-    report.required("без сна замечает врага позже, чем выспавшись", distance(kTired) < distance(kRested));
-    report.required("без сна чаще ошибается", report.mean("ложных тревог", kTired) > report.mean("ложных тревог", kRested));
+    report.required("ночью замечает врага ближе, чем днём", distance(kRested) < 0.8 * distance(kDay));  // запас временный
+    report.required("без сна замечает врага позже, чем выспавшись", distance(kTired) < 0.9 * distance(kRested));  // запас временный
+    report.required("без сна чаще ошибается", report.mean("ложных тревог", kTired) > report.mean("ложных тревог", kRested) + 0.2);  // на прогон; временное
     const auto accuracy = [&](const char* where) { return report.total("попадания", where) / report.total("выстрелы", where); };
     // «Почти как обычно» в описании без числа; 0,7 временное.
-    report.required("по неподвижной цели без сна стреляет почти как обычно", accuracy(kTired) >= 0.7 * accuracy(kRested));
+    report.required("по неподвижной цели без сна стреляет почти как обычно", accuracy(kShootTired) >= 0.7 * accuracy(kShootRested));
 }
 
 }  // namespace
 
 Scenario second_night_awake() {
-    return {9, "Вторые сутки без сна, движение в темноте", {{kTired, {}}, {kRested, {}}, {kDay, {}}, {kPause, {}}}, 10, build, judge,
+    return {9, "Вторые сутки без сна, движение в темноте", {{kTired, {}}, {kRested, {}}, {kDay, {}}, {kShootTired, {}}, {kShootRested, {}}, {kPause, {}}}, 10, build, judge,
             compare,
             "Этап 2: забыть часть приказа и переспросить. Осветительной мины в общих типах пока нет, "
             "поэтому «упасть, когда взлетела ракета» не проверяется."};

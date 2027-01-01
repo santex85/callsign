@@ -66,16 +66,16 @@ void judge(const Run& run, Report& report) {
     report.measure("страх в первую минуту", early);
     report.measure("страх в последнюю минуту", late);
     report.measure("страх за обстрел", run.mean_fear(first, last));
-    report.required("к концу обстрела страшнее, чем в начале", late > early);
+    report.required("к концу обстрела страшнее, чем в начале", late > early + 0.05);  // запас временный
 
-    // Последние подлёт и взрыв кончились. Через секунду половина страха уйти не может.
+    // Последние подлёт и взрыв кончились. Через секунду половина страха уйти не может; временное.
     const float before = run.at(last).mind.state.fear, after = run.at(last + 1.0).mind.state.fear;
     report.forbidden("успокоился в ту же секунду, когда стихло", after < 0.5f * before);
 }
 
 void compare(Report& report) {
     report.required("с делом страх меньше, чем без дела",
-                    report.mean("страх за обстрел", "с делом") < report.mean("страх за обстрел", "без дела"));
+                    report.mean("страх за обстрел", "с делом") < 0.9 * report.mean("страх за обстрел", "без дела"));  // запас временный
 }
 
 }  // namespace
@@ -83,7 +83,8 @@ void compare(Report& report) {
 Scenario mortar_shelling() {
     return {4, "Долгий обстрел из миномёта, ответить нельзя", {{"с делом", {}}, {"без дела", {}}}, 3, build, judge, compare,
             "Этап 2: крик «мина», спокойный сосед, командир окликает каждого, друг рядом. "
-            "Дрожь, молитву и ругань в ядре показать нечем, это картинка и звук."};
+            "Дрожь, молитву и ругань в ядре показать нечем, это картинка и звук.",
+            0.3};
 }
 
 }  // namespace scenarios

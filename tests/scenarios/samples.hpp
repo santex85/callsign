@@ -28,10 +28,17 @@ struct Violation {
     Play spoil;        // что меняется в шаге образца
 };
 
+// Поведение не как у образца, но разрешённое. Сценарий обязан пройти.
+struct Variation {
+    std::string what;
+    Play change;
+};
+
 struct Sample {
     Scenario scenario;
     Play ideal;
     std::vector<Violation> violations;
+    std::vector<Variation> accepted;
 };
 
 std::vector<Sample> all_samples();

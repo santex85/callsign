@@ -41,7 +41,7 @@ public:
         ActionResult result{puppet.pose(input.clock.seconds()), input.self.loadout, input.progress, {}, {}};
         if (puppet.fires(input.clock.tick)) {
             result.launches.push_back(
-                {input.self.id, input.self.loadout.weapon, muzzle_position(result.pose), aim_over(stage_->subject), 0.0f});
+                {input.self.id, input.self.loadout.weapon, muzzle_position(result.pose), stage_->scene.aim_over(stage_->subject), 0.0f});
         }
         return result;
     }

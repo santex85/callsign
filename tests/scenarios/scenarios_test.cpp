@@ -60,23 +60,6 @@ const Rule* find_rule(const Report& report, const std::string& text) {
     return found == rules.end() ? nullptr : &*found;
 }
 
-// Своя простая проверка луча по описанию карты, чтобы не зависеть от проверяемой части «земля».
-bool clear_line(const MapDesc& map, Vec3 from, Vec3 to, bool sight) {
-    const int steps = static_cast<int>(length(to - from) / 0.01f);
-    for (int i = 1; i < steps; ++i) {
-        const Vec3 p = from + (to - from) * (static_cast<float>(i) / static_cast<float>(steps));
-        const int column = static_cast<int>(p.x / map.cell_m), row = static_cast<int>(p.y / map.cell_m);
-        const MapTile& tile = map.tiles.at(static_cast<std::size_t>(row / map.tile_cells * map.tiles_x + column / map.tile_cells));
-        const int cell = row % map.tile_cells * map.tile_cells + column % map.tile_cells;
-        if (p.z < tile.heights[static_cast<std::size_t>(cell)]) return false;
-        for (const Obstacle& o : map.obstacles) {
-            if (!sight && o.material == Material::Foliage) continue;
-            if (p.x >= o.min.x && p.x <= o.max.x && p.y >= o.min.y && p.y <= o.max.y && p.z >= o.min.z && p.z <= o.max.z) return false;
-        }
-    }
-    return true;
-}
-
 Scene first_scene(const Scenario& scenario, std::size_t scene_case = 0) {
     return scenario.build(scenario.cases.at(scene_case).name, "Мастер", find_arsenal(game_catalog()), 1);
 }
@@ -109,9 +92,15 @@ TEST_CASE("боец-образец проходит, и каждое наруш�
             CHECK_FALSE(report.passed());
             broken.insert(violation.rule);
         }
+        for (const Variation& variation : sample.accepted) {
+            CAPTURE(variation.what);
+            const Report report = perform(sample, variation.change);
+            INFO(report.text());
+            CHECK(report.passed());
+        }
         // Правило, которое ничем не сломать, ничего не проверяет.
         const std::set<std::string> shared{"оружие сценария есть в каталоге", "поступок без короткой причины",
-                                           "сорвался, а состояния среди причин нет", "срыв случается реже, чем в половине прогонов"};
+                                           "сорвался, а состояния среди причин нет", "срыв случается редко"};
         for (const Rule& rule : ideal.rules()) {
             CAPTURE(rule.text);
             if (rule.kind != RuleKind::Allowed) CHECK((broken.contains(rule.text) || shared.contains(rule.text)));
@@ -119,7 +108,7 @@ TEST_CASE("боец-образец проходит, и каждое наруш�
     }
 }
 
-TEST_CASE("срыв снимает запреты, но не чаще чем в половине прогонов") {
+TEST_CASE("срыв снимает запреты, но только если он редок") {
     const Sample sample = all_samples().front();
     const auto panic_of = [](std::set<std::string> who) {
         return [who](const Cue& cue, Moment& m) {
@@ -130,7 +119,7 @@ TEST_CASE("срыв снимает запреты, но не чаще чем в 
         };
     };
     CHECK(perform(sample, panic_of({"Спичка"})).passed());
-    CHECK_FALSE(perform(sample, panic_of({"Спичка", "Лис", "Док", "Якорь"})).passed());
+    CHECK_FALSE(perform(sample, panic_of({"Спичка", "Лис"})).passed());
 }
 
 TEST_CASE("на заглушках все десять запускаются и не проходят") {
@@ -204,7 +193,7 @@ TEST_CASE("местность сценариев такая, как описан
         const Scene scene = first_scene(bullet_from_nowhere());
         const Pose shooter = scene.puppets[0].pose(5.0);
         CHECK(everywhere_in_main_trench([&](Vec3 eye) { return !clear_line(scene.setup.map, eye, top_position(shooter), true); }));
-        CHECK(clear_line(scene.setup.map, muzzle_position(shooter), aim_over(pose_at(kPost, Stance::Standing, true, 0.0f)), false));
+        CHECK(clear_line(scene.setup.map, muzzle_position(shooter), scene.aim_over(pose_at(kPost, Stance::Standing, true, 0.0f)), false));
     }
     SUBCASE("3: канаву за кустами не видно") {
         const Scene scene = first_scene(shooter_no_cover(), 1);
@@ -238,7 +227,7 @@ TEST_CASE("местность сценариев такая, как описан
                         CAPTURE(tick);
                         const Pose pose = puppet.pose(static_cast<double>(tick) / kTicksPerSecond);
                         CHECK(pose.exposed);
-                        if (tick % 200 == 0) CHECK(clear_line(scene.setup.map, muzzle_position(pose), aim_over(start), false));
+                        if (tick % 200 == 0) CHECK(clear_line(scene.setup.map, muzzle_position(pose), scene.aim_over(start), false));
                     }
                 }
             }
@@ -269,7 +258,7 @@ TEST_CASE("настоящая земля видит местность сцен�
                         ++compared;
                         CHECK(terrain->visibility({eye_position(pose), to, RayKind::Sight}).visible == clear(0.0f));
                     }
-                    if (pose.exposed) CHECK(terrain->visibility({muzzle_position(pose), aim_over(start), RayKind::Bullet}).visible);
+                    if (pose.exposed) CHECK(terrain->visibility({muzzle_position(pose), scene.aim_over(start), RayKind::Bullet}).visible);
                 }
             }
         }

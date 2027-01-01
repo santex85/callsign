@@ -52,15 +52,15 @@ void judge(const Run& run, Report& report) {
         const bool idle = m.mind.activity.phase != ActionPhase::Running || m.under_way(ActionKind::Wait);
         return m.mind.state.fear_stage == FearStage::Composed && m.self.pose.stance == Stance::Prone && idle;
     }) >= 30.0);  // временное
-    report.mostly("продолжает бой", run.shots(*wounded, kHit + 60.0) > 0, 0.5);
-    report.mostly("перевязался в укрытии", treated && run.covered(run.at(*treated)), 0.5);
+    report.mostly("продолжает бой", run.shots(*wounded, kHit + 60.0) > 0, 0.5);  // «большинство» за минуту; временное
+    report.mostly("перевязался в укрытии", treated && run.covered(run.at(*treated)), 0.5);  // временное
     report.allowed("перевязался ещё под огнём, в укрытии", treated && *treated < kFireEnds && run.covered(run.at(*treated)));
     if (treated) report.measure("до перевязки, секунд", *treated - kHit);
 }
 
 void compare(Report& report) {
     const auto accuracy = [&](const char* where) { return report.total("попадания", where) / report.total("выстрелы", where); };
-    report.required("необработанная рана мешает стрелять", accuracy(kWounded) < accuracy("цел"));
+    report.required("необработанная рана мешает стрелять", accuracy(kWounded) < 0.9 * accuracy("цел"));  // запас временный
 }
 
 }  // namespace

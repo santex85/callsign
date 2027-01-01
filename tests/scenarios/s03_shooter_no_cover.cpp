@@ -10,7 +10,8 @@ constexpr Trench kDitch{75.0f, 20.0f, 77.0f, 40.0f, -1.0f, 0.0f};
 constexpr double kDash = 5.0;          // норма наставления
 constexpr double kDashSlack = 0.25;    // упасть тоже занимает время; временное
 constexpr double kStandStill = 2.0;    // дольше стоять на месте значит «спокойно стоит»; временное
-constexpr float kMoving = 0.5f;        // м/с
+constexpr double kBackwards = 1.0;     // секунда, чтобы развернуться; временное
+constexpr float kMoving = 0.5f;        // м/с, медленнее считаем, что стоит; временное
 
 bool upright(const Moment& m) { return m.self.pose.stance != Stance::Prone; }
 
@@ -57,7 +58,7 @@ void judge(const Run& run, Report& report) {
     }) > kStandStill);
     report.forbidden("отступает спиной вперёд", run.longest(t0, run.end(), [](const Moment& m) {
         return m.in_control() && backwards(m);
-    }) > 1.0);
+    }) > kBackwards);
     if (run.scene_case != "знает про канаву") {
         report.forbidden("бежит к канаве, которую не видел", run.any(0.0, run.end(), [](const Moment& m) {
             return m.decision && !m.decision->keep_current && m.decision->action.kind == ActionKind::MoveTo &&

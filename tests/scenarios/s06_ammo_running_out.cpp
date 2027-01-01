@@ -60,7 +60,7 @@ void judge(const Run& run, Report& report) {
     const double at_last = per_minute(*last_magazine, empty.value_or(run.end()));
     report.measure("выстрелов в минуту, пока патронов много", before);
     report.measure("выстрелов в минуту, последний магазин", at_last);
-    report.required("на последнем магазине стреляет реже", at_last < before);
+    report.required("на последнем магазине стреляет реже", at_last < 0.8 * before);  // запас временный
     report.forbidden("бьёт длинной очередью на последнем магазине", longest_burst(run, *last_magazine) >= kLongBurst);
 
     // С какого остатка темп упал вдвое. Ноль: так и не стал беречь.
@@ -75,8 +75,12 @@ void judge(const Run& run, Report& report) {
 }
 
 void compare(Report& report) {
+    const char* saving = "остаток, когда стал беречь";
     report.required("Спичка начинает беречь патроны позже Мастера",
-                    report.mean("остаток, когда стал беречь", "", "Спичка") < report.mean("остаток, когда стал беречь", "", "Мастер"));
+                    report.mean(saving, "", "Спичка") + 5.0 < report.mean(saving, "", "Мастер"));  // запас временный
+    // Ориентир описания: с последних двух магазинов. Это прикидка, поэтому границы в магазин шириной; временное.
+    const double left = report.mean(saving);
+    report.required("беречь начинают примерно с двух магазинов (30-90 патронов)", left >= kMagazine && left <= 3 * kMagazine);
 }
 
 }  // namespace

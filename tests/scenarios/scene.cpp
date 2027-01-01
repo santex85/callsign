@@ -117,11 +117,31 @@ const std::vector<std::string>& fighter_names() {
 
 bool is_experienced(const std::string& fighter) { return profile(fighter).state.experience >= 1.0f; }
 
+bool clear_line(const MapDesc& map, Vec3 from, Vec3 to, bool sight) {
+    const int steps = static_cast<int>(length(to - from) / 0.01f);
+    for (int i = 1; i < steps; ++i) {
+        const Vec3 p = from + (to - from) * (static_cast<float>(i) / static_cast<float>(steps));
+        const int column = static_cast<int>(p.x / map.cell_m), row = static_cast<int>(p.y / map.cell_m);
+        const MapTile& tile = map.tiles.at(static_cast<std::size_t>(row / map.tile_cells * map.tiles_x + column / map.tile_cells));
+        const int cell = row % map.tile_cells * map.tile_cells + column % map.tile_cells;
+        if (p.z < tile.heights[static_cast<std::size_t>(cell)]) return false;
+        for (const Obstacle& o : map.obstacles) {
+            if (!sight && o.material == Material::Foliage) continue;
+            if (p.x >= o.min.x && p.x <= o.max.x && p.y >= o.min.y && p.y <= o.max.y && p.z >= o.min.z && p.z <= o.max.z) return false;
+        }
+    }
+    return true;
+}
+
 Pose pose_at(Vec3 position, Stance stance, bool exposed, float facing_rad) {
     return {position, facing_rad, stance, exposed};
 }
 
-Vec3 aim_over(const Pose& subject) { return top_position(subject) + Vec3{0.0f, 0.0f, 0.3f}; }
+Vec3 Scene::aim_over(const Pose& pose) const {
+    Vec3 aim = top_position(pose) + Vec3{0.0f, 0.0f, 0.3f};
+    if (const Trench* trench = trench_at(pose.position)) aim.z = std::max(aim.z, trench->lip + 0.15f);
+    return aim;
+}
 
 std::function<bool(Tick)> bursts(double from_s, double to_s, double period_s, double shift_s) {
     const auto ticks = [](double s) { return static_cast<Tick>(std::llround(s * kTicksPerSecond)); };

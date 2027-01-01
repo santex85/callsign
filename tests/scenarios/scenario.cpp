@@ -42,8 +42,7 @@ void judge_run(const Scenario& scenario, const Run& run, Report& report) {
 
 void finish_report(const Scenario& scenario, Report& report) {
     report.end_runs();
-    // «Редко» в описании без числа. Половина это временная грубая граница: иначе срыв оправдал бы любые запреты.
-    report.required("срыв случается реже, чем в половине прогонов", report.mean("доля сорвавшихся") < 0.5);
+    report.required("срыв случается редко", report.mean("доля сорвавшихся") < scenario.breakdowns_below);
     scenario.compare(report);
 }
 

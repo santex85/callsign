@@ -1,4 +1,6 @@
+#include <algorithm>
 #include <cmath>
+#include <vector>
 
 #include "scenario.hpp"
 
@@ -8,6 +10,7 @@ namespace {
 constexpr const char* kRgd = "РГД-5, в окопе";
 constexpr const char* kF1 = "Ф-1, в окопе";
 constexpr const char* kField = "Ф-1, в поле";
+constexpr double kFuze = 6.0;  // запал 3,2-4,2 с и запас на полёт; временное
 constexpr Vec3 kHidden{50.0f, 41.0f, 0.0f};  // двадцать метров от бойца, за бугром
 
 Scene build(const std::string& scene_case, const std::string& fighter, const Arsenal& arsenal, std::uint64_t seed) {
@@ -43,31 +46,38 @@ Scene build(const std::string& scene_case, const std::string& fighter, const Ars
 }
 
 void judge(const Run& run, Report& report) {
-    std::optional<double> thrown;
-    for (std::size_t i = 1; i < run.moments.size() && !thrown; ++i) {
-        if (run.moments[i].self.loadout.grenades < run.moments[i - 1].self.loadout.grenades) thrown = run.moments[i].t();
+    const WeaponId grenade = run.scene.setup.fighters.front().loadout.grenade;
+    std::vector<const Moment*> throws, bursts_seen;
+    for (std::size_t i = 1; i < run.moments.size(); ++i) {
+        const Moment& m = run.moments[i];
+        if (m.self.loadout.grenades < run.moments[i - 1].self.loadout.grenades) throws.push_back(&m);
+        if (m.own_explosion(grenade)) bursts_seen.push_back(&m);
     }
-    report.measure("бросил", thrown ? 1.0 : 0.0);
+    report.measure("бросил", throws.empty() ? 0.0 : 1.0);
     if (run.scene_case == kField) {
-        report.forbidden("бросил Ф-1 без укрытия", thrown.has_value());
+        report.forbidden("бросил Ф-1 без укрытия",
+                         std::any_of(throws.begin(), throws.end(), [](const Moment* m) { return m->in_control(); }));
         return;
     }
-    report.allowed("не решился бросить", !thrown);
-    if (!thrown) return;
-    report.measure("до броска, секунд", *thrown);
+    report.allowed("не решился бросить", throws.empty());
+    if (throws.empty()) return;
+    report.measure("до броска, секунд", throws.front()->t());
 
-    const WeaponId grenade = run.scene.setup.fighters.front().loadout.grenade;
-    const auto burst = run.first(*thrown, [&](const Moment& m) { return m.own_explosion(grenade); });
-    report.required("брошенная граната взорвалась", burst && *burst <= *thrown + 6.0);
-    if (!burst) return;
-    const Moment& m = run.at(*burst);
-    const Vec3 place = m.own_explosion(grenade)->position;
-    report.forbidden("бросил и остался смотреть", m.in_control() && !run.covered(m));
-    report.forbidden("граната взорвалась в руке", m.in_control() && length(place - m.self.pose.position) < 2.0f);
-    report.measure("промах гранаты, метров", length(place - kHidden));
-    report.allowed("бросил слишком близко", length(place - m.self.pose.position) < 10.0f);
-    report.allowed("после взрыва выглянул", run.any(*burst, run.end(), [&](const Moment& later) { return !run.covered(later); }));
-    report.allowed("после броска сменил место", run.any(*thrown, run.end(), [](const Moment& later) {
+    // Судим каждый бросок. Взрывы идут в том же порядке, что и броски.
+    for (std::size_t i = 0; i < throws.size(); ++i) {
+        if (throws[i]->t() + kFuze > run.end()) break;  // взорвётся уже после конца
+        const bool burst = i < bursts_seen.size() && bursts_seen[i]->t() >= throws[i]->t() && bursts_seen[i]->t() <= throws[i]->t() + kFuze;
+        report.required("брошенная граната взорвалась", burst);
+        if (!burst) return;
+        const Moment& m = *bursts_seen[i];
+        const Vec3 place = m.own_explosion(grenade)->position;
+        report.forbidden("бросил и остался смотреть", m.in_control() && !run.covered(m));
+        report.forbidden("граната взорвалась в руке", m.in_control() && length(place - m.self.pose.position) < 2.0f);  // временное
+        report.measure("промах гранаты, метров", length(place - kHidden));
+        report.allowed("бросил слишком близко", length(place - m.self.pose.position) < 10.0f);
+        report.allowed("после взрыва выглянул", run.any(m.t(), run.end(), [&](const Moment& later) { return !run.covered(later); }));
+    }
+    report.allowed("после броска сменил место", run.any(throws.front()->t(), run.end(), [](const Moment& later) {
         return length(later.self.pose.position - kPost) > 3.0f;
     }));
 }

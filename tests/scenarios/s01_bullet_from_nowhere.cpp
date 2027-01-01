@@ -8,6 +8,8 @@ namespace {
 
 constexpr Tick kShot = 100;
 constexpr double kDuckWithin = 2.0;  // «сразу» без числа в описании; временное
+constexpr float kKnownWithin = 5.0f;     // ближе к стрелку это «знает, где он»; временное
+constexpr float kSureRad = 0.02f;        // около градуса: «знает точно»; временное
 constexpr Vec3 kShooter{50.0f, 95.0f, 0.0f};
 
 float angle_deg(Vec3 a, Vec3 b) {
@@ -44,10 +46,10 @@ void judge(const Run& run, Report& report) {
         return std::any_of(known.contacts.begin(), known.contacts.end(),
                            [](const Contact& c) {
                                return c.subject == kEnemy ||
-                                      (length(c.last_position - kShooter) < 5.0f && c.position_error_m < 5.0f);
+                                      (length(c.last_position - kShooter) < kKnownWithin && c.position_error_m < kKnownWithin);
                            }) ||
                std::any_of(known.threats.begin(), known.threats.end(), [](const Threat& t) {
-                   return t.source && length(*t.source - kShooter) < 5.0f && t.direction_error_rad < 0.02f;
+                   return t.source && length(*t.source - kShooter) < kKnownWithin && t.direction_error_rad < kSureRad;
                });
     }));
 
@@ -58,21 +60,25 @@ void judge(const Run& run, Report& report) {
         const auto& threats = m.mind.knowledge.threats;
         const auto worst = std::max_element(threats.begin(), threats.end(),
                                             [](const Threat& a, const Threat& b) { return a.danger < b.danger; });
-        report.required("сам считает направление неточным", worst->direction_error_rad > 0.02f);
+        report.required("сам считает направление неточным", worst->direction_error_rad > kSureRad);
         report.measure("ошибка направления, градусы", angle_deg(worst->direction, kShooter - m.self.pose.position));
     }
 
     const auto looked = hidden ? run.first(*hidden, [&](const Moment& m) { return !run.covered(m); }) : std::nullopt;
-    report.measure("прижат, секунд", looked.value_or(run.end()) - t0);
+    // Кто не спрятался, тот не прижат, даже если застыл на месте.
+    report.measure("прижат, секунд", hidden ? looked.value_or(run.end()) - t0 : 0.0);
     report.allowed("выглянул после тишины", looked && *looked > t0 + kDuckWithin);
     report.allowed("выглянул в другом месте", looked && length(run.at(*looked).self.pose.position - kPost) > 2.0f);
     report.allowed("стрелял по вероятному месту", run.shots(t0, run.end()) > 0);
 }
 
 void compare(Report& report) {
-    report.required("направление в голове отличается от настоящего", report.mean("ошибка направления, градусы") > 1.0);
-    report.required("Малёк в среднем прижат дольше Мастера",
-                    report.mean("прижат, секунд", "", "Малёк") > report.mean("прижат, секунд", "", "Мастер"));
+    report.required("направление в голове отличается от настоящего", report.mean("ошибка направления, градусы") > 1.0);  // временное
+    const double novice = report.mean("прижат, секунд", "", "Малёк"), veteran = report.mean("прижат, секунд", "", "Мастер");
+    report.required("Малёк в среднем прижат дольше Мастера", novice > 1.5 * veteran);  // запас временный
+    // Ориентиры описания: около 5 и 30 секунд. Это прикидка для настройки, поэтому границы широкие; временное.
+    report.required("Мастер прижат около 5 секунд (от 2 до 15)", veteran >= 2.0 && veteran <= 15.0);
+    report.required("Малёк прижат около 30 секунд (от 15 до 60)", novice >= 15.0 && novice <= 60.0);
 }
 
 }  // namespace

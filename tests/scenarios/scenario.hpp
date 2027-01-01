@@ -24,6 +24,8 @@ struct Scenario {
     void (*judge)(const Run& run, Report& report) = nullptr;  // один прогон
     void (*compare)(Report& report) = nullptr;                // все прогоны вместе
     std::string not_checked;  // что из описания здесь не проверяется и почему
+    // «Редко» в описании без числа. Срыв снимает запреты, поэтому граница строгая; временное.
+    double breakdowns_below = 0.15;
 };
 
 Scenario bullet_from_nowhere();   // 1

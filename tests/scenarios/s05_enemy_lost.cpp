@@ -12,6 +12,8 @@ constexpr Vec3 kHedgeEnd{8.0f, 77.0f, 0.0f};
 constexpr Vec3 kFlank{3.0f, 71.0f, 0.0f};
 constexpr double kWalkFrom = 15.0, kWalkTo = 60.0;
 constexpr double kAppears = 100.0, kInView = 106.0;
+constexpr float kKnownWithin = 3.0f;       // ближе к врагу это «знает, где он»; временное
+constexpr double kSurprisedWithin = 2.0;  // «сразу»; временное
 constexpr const char* kMoved = "враг обошёл";
 
 Vec3 between(Vec3 a, Vec3 b, double t, double from, double to) {
@@ -66,20 +68,52 @@ bool knows_truth(const Moment& m) {
     const Vec3 truth = m.puppets.front().pose.position;
     const auto& known = m.mind.knowledge;
     return std::any_of(known.contacts.begin(), known.contacts.end(), [&](const Contact& c) {
-               return length(c.last_position - truth) < 3.0f && c.position_error_m < 3.0f;
+               return length(c.last_position - truth) < kKnownWithin && c.position_error_m < kKnownWithin;
            }) ||
            std::any_of(known.threats.begin(), known.threats.end(), [&](const Threat& t) {
-               return t.source && length(*t.source - truth) < 3.0f && t.direction_error_rad < 0.05f;
+               return t.source && length(*t.source - truth) < kKnownWithin && t.direction_error_rad < 0.05f;  // три градуса; временное
            });
 }
 
+// Очередное «продолжаю» не в счёт: дело должно смениться или перейти на другое место.
+bool reacts(const Run& run, double noticed) {
+    const Action before = run.at(noticed - 1.0 / kTicksPerSecond).mind.activity.action;
+    const auto looks_at_him = [](const Moment& m) {
+        const Vec3 to = m.puppets.front().pose.position - m.self.pose.position;
+        const float facing = m.self.pose.facing_rad;
+        return to.x * std::cos(facing) + to.y * std::sin(facing) > 0.94f * std::hypot(to.x, to.y);  // 20 градусов; временное
+    };
+    const bool turned_before = looks_at_him(run.at(kAppears));
+    return run.any(noticed, noticed + kSurprisedWithin, [&](const Moment& m) {
+        const bool new_task = m.decision && !m.decision->keep_current &&
+                              (m.decision->action.kind != before.kind || length(m.decision->action.target - before.target) > 3.0f);
+        return new_task || (!turned_before && looks_at_him(m));
+    });
+}
+
+// Когда врага впервые стало видно с места бойца. Пока никто не сдвинулся, ответ не меняется.
+std::optional<double> first_in_sight(const Run& run) {
+    Vec3 last_eye, last_top;
+    for (const Moment& m : run.moments) {
+        const Vec3 eye = eye_position(m.self.pose), top = top_position(m.puppets.front().pose);
+        if (m.clock.tick > 0 && eye == last_eye && top == last_top) continue;
+        last_eye = eye;
+        last_top = top;
+        if (clear_line(run.scene.setup.map, eye, top, true)) return m.t();
+    }
+    return std::nullopt;
+}
+
 void judge(const Run& run, Report& report) {
-    const double hidden_until = run.scene_case == kMoved ? kAppears : run.end();
+    // Сходить и посмотреть можно. Кто увидел врага сам, тот вправе знать, где он.
+    const double in_sight = first_in_sight(run).value_or(run.end() + 1.0);
+    const double hidden_until = std::min(in_sight, run.end()) - 1.0 / kTicksPerSecond;
     report.forbidden("знает, куда враг ушёл на самом деле", run.any(0.0, hidden_until, knows_truth));
     report.forbidden("целится сквозь стену точно в него", run.any(0.0, hidden_until, [](const Moment& m) {
         const Action& action = m.mind.activity.action;
-        return m.under_way(ActionKind::Shoot) && length(action.target - m.puppets.front().pose.position) < 1.5f;
+        return m.under_way(ActionKind::Shoot) && length(action.target - m.puppets.front().pose.position) < 1.5f;  // временное
     }));
+    if (in_sight <= 60.0) return;  // дальше это уже не память
     report.forbidden("сразу забыл о враге", !memory(run.at(10.0)));
     const float at_once = confidence(run.at(1.0)), in_minute = confidence(run.at(60.0));
     report.measure("уверенность через минуту", in_minute);
@@ -91,11 +125,13 @@ void judge(const Run& run, Report& report) {
     }));
 
     if (run.scene_case != kMoved) {
+        if (in_sight <= 300.0) return;
         const float in_five = confidence(run.at(300.0));
         report.measure("уверенность через пять минут", in_five);
         report.required("через пять минут уверен меньше, чем через минуту", in_five < in_minute);
         return;
     }
+    if (in_sight < kAppears) return;  // следил за ним и удивиться не может
     const auto noticed = run.first(kAppears, [](const Moment& m) {
         const auto& contacts = m.mind.knowledge.contacts;
         return std::any_of(contacts.begin(), contacts.end(), [](const Contact& c) {
@@ -105,12 +141,16 @@ void judge(const Run& run, Report& report) {
     report.measure("заметил обход", noticed ? 1.0 : 0.0);
     if (noticed) {
         report.measure("до замеченного обхода, секунд", *noticed - kAppears);
-        report.required("удивлён обходом: сразу решает заново",
-                        run.any(*noticed, *noticed + 1.0, [](const Moment& m) { return m.decision.has_value(); }));
+        report.required("удивлён обходом: сразу меняет дело или поворачивается к врагу", reacts(run, *noticed));
     }
 }
 
 void compare(Report& report) {
+    // Ориентиры описания: через минуту уверен наполовину, через пять минут помнит только «там кто-то был».
+    // Это прикидка для настройки, поэтому границы широкие; временное.
+    const double minute = report.mean("уверенность через минуту"), five = report.mean("уверенность через пять минут");
+    report.required("через минуту уверен примерно наполовину (0,3-0,7)", minute >= 0.3 && minute <= 0.7);
+    report.required("через пять минут помнит смутно (не больше 0,25)", five <= 0.25);
     report.required("хоть кто-то замечает обход", report.total("заметил обход") > 0.0);
 }
 
