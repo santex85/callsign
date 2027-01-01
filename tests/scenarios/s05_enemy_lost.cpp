@@ -84,7 +84,10 @@ bool reacts(const Run& run, double noticed) {
         return to.x * std::cos(facing) + to.y * std::sin(facing) > 0.94f * std::hypot(to.x, to.y);  // 20 градусов; временное
     };
     const bool turned_before = looks_at_him(run.at(kAppears));
-    return run.any(noticed, noticed + kSurprisedWithin, [&](const Moment& m) {
+    // С пустым магазином отвечать нечем: пусть сначала дозарядит, время считаем с конца перезарядки.
+    const auto helpless = [](const Moment& m) { return m.under_way(ActionKind::Reload) && m.self.loadout.rounds_loaded == 0; };
+    const double ready = run.first(noticed, [&](const Moment& m) { return !helpless(m); }).value_or(run.end());
+    return run.any(noticed, ready + kSurprisedWithin, [&](const Moment& m) {
         const bool new_task = m.decision && !m.decision->keep_current &&
                               (m.decision->action.kind != before.kind || length(m.decision->action.target - before.target) > 3.0f);
         return new_task || (!turned_before && looks_at_him(m));

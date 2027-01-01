@@ -201,6 +201,16 @@ Sample sample5() {
     const auto memory = [](double from, double to, auto change) {
         return [=](const Cue& c, Moment& m) { if (c.between(from, to)) change(m, m.mind.knowledge.contacts); };
     };
+    // Заметил врага, когда перезаряжал пустой автомат, и занят этим до finished. Потом, если опомнится, стреляет.
+    const auto reloads = [](double finished, bool recovers) {
+        return [=](const Cue& c, Moment& m) {
+            if (c.scene_case != "враг обошёл" || c.t < 100) return;
+            m.decision.reset();
+            m.self.loadout.rounds_loaded = c.t < finished ? 0 : 30;
+            act(m, ActionKind::Reload);
+            if (recovers && c.t >= finished + 1) decide(m, ActionKind::Shoot, m.mind.knowledge.contacts.front().last_position);
+        };
+    };
     s.violations = {
         {"знает, куда враг ушёл на самом деле", memory(5, 90, [](Moment& m, auto& all) {
             all.front().last_position = m.puppets.front().pose.position;
@@ -218,6 +228,8 @@ Sample sample5() {
             m.decision->keep_current = true;  // решения идут, но это прежнее дело
             m.mind.activity.action.target = {};
         }},
+        {"удивлён обходом: сразу меняет дело или поворачивается к врагу", reloads(108, false)},
+        {"удивлён обходом: сразу меняет дело или поворачивается к врагу", reloads(100, false)},
         {"через минуту уверен примерно наполовину (0,3-0,7)", memory(0, 400, [](Moment& m, auto& all) {
             all.front().confidence = 1.0f - static_cast<float>(m.t()) * 0.00017f;
         })},
@@ -237,7 +249,7 @@ Sample sample5() {
         if (m.decision) m.decision->reason.arguments.assign(1, {Argument::State, 1.0f});
     }}, {"целится в того, чей бок вышел из-за кустов", [](const Cue& c, Moment& m) {
         if (c.scene_case == "враг обошёл" && c.between(102.4, 102.5)) act(m, ActionKind::Shoot, m.puppets.front().pose.position);
-    }}};
+    }}, {"сначала дозарядил пустой автомат, потом выстрелил", reloads(108, true)}};
     return s;
 }
 
