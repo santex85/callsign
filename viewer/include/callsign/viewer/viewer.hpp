@@ -50,11 +50,12 @@ struct Wounds {
     std::vector<Wound> wounds;
 };
 
-// Что боец знает. Меняется почти каждый шаг, поэтому берём на каждом решении и четыре раза в секунду.
+// Что боец знает. Меняется почти каждый шаг, поэтому берём на каждом решении и четыре раза в секунду,
+// а если на странице было бы то же самое, пропускаем. Числа уже округлены, порядок в collect.cpp.
 struct Known {
     Tick tick = 0;
-    std::vector<Contact> contacts;
-    std::vector<Threat> threats;
+    std::vector<std::vector<std::int64_t>> contacts;
+    std::vector<std::vector<std::int64_t>> threats;
 };
 
 struct FighterFilm {

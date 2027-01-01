@@ -130,7 +130,14 @@ TEST_CASE("на странице то же, что в записи, на каж�
             CHECK(film.texts[choice->rejected[0].text] == d.decision.rejected[0].reason.text);
             CHECK(choice->rejected[0].arguments[0].weight == d.decision.rejected[0].reason.arguments[0].weight);
             const viewer::Known* known = last(film.fighters[d.fighter.value].known, tick);
-            CHECK((known ? known->contacts.size() : 0) == frame.minds[d.fighter.value].knowledge.contacts.size());
+            const auto& contacts = frame.minds[d.fighter.value].knowledge.contacts;
+            REQUIRE((known ? known->contacts.size() : 0) == contacts.size());
+            for (std::size_t k = 0; k < contacts.size(); ++k) {
+                const bool same = close(known->contacts[k][2], contacts[k].last_position.x, 100) &&
+                                  close(known->contacts[k][5], contacts[k].confidence, 100) &&
+                                  known->contacts[k][6] == contacts[k].last_noticed;
+                CHECK(same);
+            }
         }
     }
     const auto marks = [&](Happening kind) {
@@ -224,7 +231,7 @@ TEST_CASE("ошибочные числа и ошибки бойца доходя
                     "[0,0,0,0,1,-3000000000000000,2,[]]]]]") != std::string::npos);
     CHECK(film.fighters[0].state.rows.at(0)[1] == 3000000000000000);
     CHECK(film.fighters[0].state.rows.at(0)[2] == 2000000000000000);
-    CHECK(page.find("\"known\":[[0,[[1,0,0,0,0,0,0,2]],[[-1,0,0,0,0,25,0,[1]]]]]") != std::string::npos);
+    CHECK(page.find("\"known\":[[0,[[1,0,0,0,0,0,0,2]],[[-1,0,0,0,0,25,0,2,4000000000000000,4000000000000000]]]]") != std::string::npos);
 }
 
 TEST_CASE("учебный бой: у каждого решения есть причина и отвергнутый вариант") {

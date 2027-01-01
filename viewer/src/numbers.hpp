@@ -9,6 +9,7 @@ namespace callsign::viewer {
 // battle.js превращает их обратно. Разница любых двух знаков ещё точна в числах JavaScript.
 inline constexpr std::int64_t not_a_number = 2'000'000'000'000'000;
 inline constexpr std::int64_t infinite = 3'000'000'000'000'000;
+inline constexpr std::int64_t missing = 4'000'000'000'000'000;  // боец этого не знает
 
 inline std::int64_t rounded(float value, double scale) {
     const double scaled = static_cast<double>(value) * scale;

@@ -111,6 +111,18 @@ assert.equal(odd.choice(flint, 0).rejected[0].score, -Infinity);
 assert.ok(Number.isNaN(odd.state(flint, 0).fear));
 assert.equal(odd.state(flint, second(75)).fear, battle.state(flint, second(75)).fear);
 
+// Знание: строка с нулём та же, что раньше, незнание отличается от нуля.
+const same = [0, 1, 500, 600, 100, 90, 7, -1];
+const threat = [0, 90, 10, 80, 50, 4e15, 0, 0b11, 4e15, 4e15];
+const learned = changed(f => {
+  f.fighters[flint].known = [[5, [same], []], [9, [0, [1, 0, 0, 0, 0, 50, 9, 2]], [threat]], [12, [0, 0], [[0, 90, 10, 80, 50, 25, 0, 0, 300, 400]]]];
+});
+assert.deepEqual(learned.known(flint, 20).contacts.map(c => [c.subject, c.confidence, c.noticed]), [[0, 90, 7], [1, 50, 9]]);
+assert.equal(learned.known(flint, 4).contacts.length, 0);
+const [unsure] = learned.known(flint, 10).threats, [sure] = learned.known(flint, 12).threats;
+assert.deepEqual([unsure.seconds, unsure.source, unsure.savedBy], [null, null, ['бруствер', 'окоп']]);
+assert.deepEqual([sure.seconds, sure.source, sure.savedBy], [2.5, {x: 3, y: 4}, []]);
+
 // Боец ошибся: принял врага за своего, живого за убитого.
 const foe = number('Противник 1');
 const view = (side, condition, subject = foe) =>

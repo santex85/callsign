@@ -17,6 +17,7 @@ function lastAt(count, tickOf, tick) {
 }
 
 // «Не число» и бесконечность это ошибка ядра. Они приходят особыми числами (src/numbers.hpp) и остаются видны.
+const MISSING = 4e15;  // боец этого не знает
 const real = v => (v === 2e15 ? NaN : v === 3e15 ? Infinity : v === -3e15 ? -Infinity : v);
 // Слово вместо такого числа, для обычного числа null.
 const oddWord = v => (Number.isNaN(v) ? 'не число' : v === Infinity ? '+бесконечность' : v === -Infinity ? '−бесконечность' : null);
@@ -47,6 +48,12 @@ function openBattle(film) {
   const fighters = film.fighters.map(f => ({
     ...f, body: unpack(f.body, 8), ammo: unpack(f.ammo, 5), state: unpack(f.state, 10), order: unpack(f.order, 6),
   }));
+  // Ноль вместо строки знания: она та же, что на этом месте в прошлый раз.
+  for (const f of fighters) {
+    f.known.forEach((k, n) => {
+      for (const part of [1, 2]) k[part].forEach((row, i) => { if (row === 0) k[part][i] = f.known[n - 1][part][i]; });
+    });
+  }
   const listAt = (list, tick) => list[lastAt(list.length, i => list[i][0], tick)];
   const marks = film.marks.map(m => ({tick: m[0], kind: m[1], cause: m[2], target: m[3], item: m[4], x: m[5] / 100, y: m[6] / 100, detail: m[7]}));
   const flights = film.flights.map(f => ({tick: f[0], weapon: f[1], x0: f[2] / 100, y0: f[3] / 100, x1: f[4] / 100, y1: f[5] / 100}));
@@ -120,9 +127,9 @@ function openBattle(film) {
         })),
         threats: k[2].map(t => ({
           name: t[0] < 0 ? 'Непонятная угроза' : words.threat[t[0]], direction: real(t[1]) * Math.PI / 180,
-          error: real(t[2]) * Math.PI / 180, confidence: real(t[3]), danger: real(t[4]), seconds: t[5] === null ? null : real(t[5]) / 10,
-          respond: words.respond[t[6]], savedBy: t[7].map(p => words.protection[p]),
-          source: t.length > 8 ? {x: real(t[8]) / 100, y: real(t[9]) / 100} : null,
+          error: real(t[2]) * Math.PI / 180, confidence: real(t[3]), danger: real(t[4]), seconds: t[5] === MISSING ? null : real(t[5]) / 10,
+          respond: words.respond[t[6]], savedBy: words.protection.filter((_, p) => (t[7] >> p) & 1),
+          source: t[8] !== MISSING ? {x: real(t[8]) / 100, y: real(t[9]) / 100} : null,
         })),
       };
     },

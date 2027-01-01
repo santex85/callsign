@@ -50,10 +50,6 @@ public:
         }
         out_ << '"';
     }
-    void none() {
-        comma();
-        out_ << "null";
-    }
     template <class... T>
     void list(const T&... values) {
         open('[');
@@ -104,40 +100,18 @@ void write_option(Json& json, const Option& o) {
     json.close(']');
 }
 
-void write_known(Json& json, const Known& known) {
+// Строка та же, что на этом месте в прошлый раз: вместо неё ноль.
+void write_changed(Json& json, const std::vector<Row>& rows, const std::vector<Row>& before) {
     json.open('[');
-    json.add(known.tick);
-    json.open('[');
-    for (const Contact& c : known.contacts) {
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+        if (i < before.size() && rows[i] == before[i]) {
+            json.add(0);
+            continue;
+        }
         json.open('[');
-        json.add(c.subject ? std::int64_t{c.subject->value} : -1);
-        json.add(c.side ? static_cast<int>(*c.side) : -1);
-        add_point(json, c.last_position);
-        json.add(centimeters(c.position_error_m));
-        json.add(percent(c.confidence));
-        json.add(c.last_noticed);
-        json.add(c.condition ? static_cast<int>(*c.condition) : -1);
+        for (const std::int64_t v : rows[i]) json.add(v);
         json.close(']');
     }
-    json.close(']');
-    json.open('[');
-    for (const Threat& t : known.threats) {
-        json.open('[');
-        json.add(t.type == ThreatTypeId{} ? -1 : std::int64_t{t.type.value});
-        json.add(degrees(std::atan2(t.direction.y, t.direction.x)));
-        json.add(degrees(t.direction_error_rad));
-        json.add(percent(t.confidence));
-        json.add(percent(t.danger));
-        if (t.time_to_react_s) json.add(rounded(*t.time_to_react_s, 10.0));
-        else json.none();
-        json.add(static_cast<int>(t.can_respond));
-        json.open('[');
-        for (const Protection p : t.saved_by) json.add(static_cast<int>(p));
-        json.close(']');
-        if (t.source) add_point(json, *t.source);
-        json.close(']');
-    }
-    json.close(']');
     json.close(']');
 }
 
@@ -185,7 +159,16 @@ void write_fighter(Json& json, const FighterSpec& spec, const FighterFilm& film)
     json.close(']');
     json.key("known");
     json.open('[');
-    for (const Known& k : film.known) write_known(json, k);
+    const Known nothing;
+    const Known* before = &nothing;
+    for (const Known& k : film.known) {
+        json.open('[');
+        json.add(k.tick);
+        write_changed(json, k.contacts, before->contacts);
+        write_changed(json, k.threats, before->threats);
+        json.close(']');
+        before = &k;
+    }
     json.close(']');
     json.key("choices");
     json.open('[');

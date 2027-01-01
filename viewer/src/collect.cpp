@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cmath>
 #include <map>
 #include <stdexcept>
 #include <type_traits>
@@ -23,6 +24,35 @@ bool same(const std::vector<Wound>& a, const std::vector<Wound>& b) {
     return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](const Wound& x, const Wound& y) {
         return x.region == y.region && percent(x.severity) == percent(y.severity) && percent(x.bleeding) == percent(y.bleeding);
     });
+}
+
+// Кто, чья сторона, x, y, ошибка места, уверенность, когда замечен, состояние. -1: боец не понял.
+std::vector<std::int64_t> numbers(const Contact& c) {
+    return {c.subject ? std::int64_t{c.subject->value} : -1,
+            c.side ? static_cast<int>(*c.side) : -1,
+            centimeters(c.last_position.x),
+            centimeters(c.last_position.y),
+            centimeters(c.position_error_m),
+            percent(c.confidence),
+            c.last_noticed,
+            c.condition ? static_cast<int>(*c.condition) : -1};
+}
+
+// Вид, направление, ошибка направления, уверенность, опасность, время в десятых, можно ли ответить,
+// что спасает (по биту на Protection), x и y источника.
+std::vector<std::int64_t> numbers(const Threat& t) {
+    std::int64_t saved_by = 0;
+    for (const Protection p : t.saved_by) saved_by |= std::int64_t{1} << static_cast<int>(p);
+    return {t.type == ThreatTypeId{} ? -1 : std::int64_t{t.type.value},
+            degrees(std::atan2(t.direction.y, t.direction.x)),
+            degrees(t.direction_error_rad),
+            percent(t.confidence),
+            percent(t.danger),
+            t.time_to_react_s ? rounded(*t.time_to_react_s, 10.0) : missing,
+            static_cast<int>(t.can_respond),
+            saved_by,
+            t.source ? centimeters(t.source->x) : missing,
+            t.source ? centimeters(t.source->y) : missing};
 }
 
 class Collector {
@@ -80,9 +110,12 @@ private:
         Activity now{tick, mind.activity.action, mind.activity.phase, mind.activity.route};
         if (film.activity.empty() || !same(film.activity.back(), now)) film.activity.push_back(std::move(now));
         if (!take_known) return;
-        const bool nothing = mind.knowledge.contacts.empty() && mind.knowledge.threats.empty();
-        const bool had_nothing = film.known.empty() || (film.known.back().contacts.empty() && film.known.back().threats.empty());
-        if (!nothing || !had_nothing) film.known.push_back({tick, mind.knowledge.contacts, mind.knowledge.threats});
+        Known known{tick, {}, {}};
+        for (const Contact& c : mind.knowledge.contacts) known.contacts.push_back(numbers(c));
+        for (const Threat& t : mind.knowledge.threats) known.threats.push_back(numbers(t));
+        const Known nothing;
+        const Known& last = film.known.empty() ? nothing : film.known.back();
+        if (known.contacts != last.contacts || known.threats != last.threats) film.known.push_back(std::move(known));
     }
 
     void add_event(const Event& event, const RecordedFrame& frame, Tick tick) {
