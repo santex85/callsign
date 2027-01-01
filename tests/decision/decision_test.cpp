@@ -1140,6 +1140,18 @@ TEST_CASE("в тишине начатую перевязку случайный 
     }
 }
 
+TEST_CASE("в поле под летящей миной ложится и перевязывается дальше") {
+    for (const char* name : {"Мастер", "Лис", "Малёк"}) {
+        Situation s;
+        s.as(name).shelling(true).state.wounds.push_back({BodyRegion::Arm, 0.05f, 0.5f});
+        s.doing(ActionKind::BandageSelf, 20.0f);
+        const auto lies_down = [](const Decision& d) { return !d.keep_current && d.action.kind == ActionKind::BandageSelf && d.action.stance == Stance::Prone; };
+        CHECK(share(s, lies_down) > 0.9);
+        s.doing(ActionKind::BandageSelf, 20.0f, {}, Stance::Prone);  // уже ложится: второй раз не велит
+        CHECK(share(s, [](const Decision& d) { return d.keep_current; }) > 0.9);
+    }
+}
+
 TEST_CASE("начатую перевязку не бросает, чтобы лежать тут же без дела") {
     Situation s;
     s.in_trench().enemy(60.0f, false, 0.5f);

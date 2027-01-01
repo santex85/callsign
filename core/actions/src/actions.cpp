@@ -27,7 +27,7 @@ constexpr float run_cone_rad = pi / 3;  // бежать начинает, не �
 struct Stage {
     enum Name : std::uint32_t { Prepare, Main, After };
     std::uint32_t name = Prepare;
-    std::uint32_t count = 0;  // сделано выстрелов; у выглядывания исходная поза
+    std::uint32_t count = 0;  // сделано выстрелов; у выглядывания исходная поза; у перевязки сделанные шаги
     std::uint32_t since = 0;  // шаг от начала действия, на котором этап начался
 
     static constexpr std::uint32_t max_count = 0xFFF, max_since = 0xFFFF;
@@ -627,9 +627,11 @@ private:
     // --- Руки: перезарядка и перевязка ---
 
     // Работа в укрытии: спрятался, потом seconds работает. true: закончил.
-    bool work(float seconds, const ActionInput& in, ActionResult& out, Stage& stage) const {
+    bool work(float seconds, Stance stance, const ActionInput& in, ActionResult& out, Stage& stage) const {
         if (stage.name == Stage::Prepare) {
-            if (assume(with(out.pose, out.pose.stance, false), in, out, stage)) next_stage(in, out, stage, Stage::Main);
+            if (!assume(with(out.pose, stance, false), in, out, stage)) return false;
+            next_stage(in, out, stage, Stage::Main);
+            stage.since -= stage.count;  // столько шагов уже сделал, пока не сменил позу
             return false;
         }
         return reached(in_stage(in, out, stage), seconds * slowdown(in));
@@ -646,7 +648,7 @@ private:
         if (missing <= 0) return finish(out);
         if (out.loadout.rounds_spare <= 0) return fail(out);
         const bool hiding = stage.name == Stage::Prepare;
-        const bool ready = work(weapon->reload_s, in, out, stage);
+        const bool ready = work(weapon->reload_s, out.pose.stance, in, out, stage);
         if (hiding && stage.name == Stage::Main) out.events.push_back(Sound{SoundKind::Reload, out.pose.position, n_.reload_audible_m});
         if (!ready) return;
         if (fumbles(in)) return fail(out);
@@ -660,7 +662,13 @@ private:
         const auto& wounds = in.state.wounds;
         const auto worst = std::max_element(wounds.begin(), wounds.end(), [](const Wound& a, const Wound& b) { return a.bleeding < b.bleeding; });
         if (out.loadout.bandages <= 0 || worst == wounds.end() || worst->bleeding <= 0.0f) return fail(out);
-        if (!work(n_.bandage_s, in, out, stage)) return;
+        // Ложится вместе с бинтом. Пока ложится, руки заняты, но сделанное не пропадает. Подниматься ради перевязки не станет.
+        const Stance stance = std::max(out.pose.stance, out.progress.action.stance);
+        if (stage.name == Stage::Main && out.pose.stance != stance) {
+            stage.count = ticks(in, out) - stage.since;
+            next_stage(in, out, stage, Stage::Prepare);
+        }
+        if (!work(n_.bandage_s, stance, in, out, stage)) return;
         --out.loadout.bandages;
         if (fumbles(in)) return fail(out);
         out.events.push_back(SelfAid{in.self.id, static_cast<std::uint32_t>(worst - wounds.begin()), std::min(worst->bleeding, n_.bandage_power)});
