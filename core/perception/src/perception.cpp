@@ -433,18 +433,17 @@ private:
         // Людей ищем там, где их можно увидеть, а дальше смотрим только на стрелявших. Иначе каждый перебирал бы всех.
         const Vec2 here = ground(in.self.pose.position);
         in.world.nearby.for_each_near(here, sight_m, look_at);
-        // Вспышек в большом бою больше, чем можно разглядеть за шаг. Начинаем со случайной, чтобы ни одну не обделить.
-        const auto shooters = in.world.shooters;
-        if (shooters.empty()) return;
-        const std::size_t start = random.next() % shooters.size();
-        std::size_t looked = 0;
-        for (std::size_t i = 0; i < shooters.size() && looked < n_.flash_count; ++i) {
-            const FighterId id = shooters[(start + i) % shooters.size()];
+        std::vector<FighterId> far;
+        for (const FighterId id : in.world.shooters) {
             const Vec3 place = in.world.bodies[id.value].pose.position;
             const float dx = place.x - here.x, dy = place.y - here.y, square = dx * dx + dy * dy;
-            if (square <= sight_m * sight_m || square > n_.flash_sight_m * n_.flash_sight_m) continue;
-            ++looked;
-            look_at(id);
+            if (square > sight_m * sight_m && square <= n_.flash_sight_m * n_.flash_sight_m) far.push_back(id);
+        }
+        // Вспышек в большом бою больше, чем можно разглядеть за шаг. Берём случайные, у всех подходящих шанс одинаковый.
+        const std::size_t count = std::min(far.size(), n_.flash_count);
+        for (std::size_t i = 0; i < count; ++i) {
+            if (far.size() > n_.flash_count) std::swap(far[i], far[i + random.next() % (far.size() - i)]);
+            look_at(far[i]);
         }
     }
 

@@ -331,23 +331,30 @@ TEST_CASE("вспышку видно и далеко за тем местом, �
     CHECK(stage.all<SeenFighter>(200).empty());
 }
 
-TEST_CASE("дальних вспышек за шаг замечают немного, но каждую иногда") {
+TEST_CASE("дальних вспышек за шаг замечают немного, и шанс у всех одинаковый") {
+    // Сначала длинный ряд тех, кто не подходит: одни рядом, другие дальше предела. Они не должны никого обделить.
     Stage stage;
+    stage.map = make_flat_map(100.0f, 1200.0f);
     stage.environment.light = night;
-    for (int i = 0; i < 40; ++i) stage.add({30.0f + static_cast<float>(i), 90, 0}).fired = true;
+    stage.wall(18, Material::Brick, 1.0f);
+    for (int i = 0; i < 40; ++i) stage.add({30.0f + static_cast<float>(i), 20, 0}, Side::Theirs, Stance::Prone).fired = true;
+    for (int i = 0; i < 40; ++i) stage.add({30.0f + static_cast<float>(i), 1100, 0}).fired = true;
+    for (int i = 0; i < 16; ++i) stage.add({20.0f + 4.0f * static_cast<float>(i), 90, 0}).fired = true;
+    constexpr int ticks = 2000;
     std::vector<int> by_place(4);
-    stage.play(500, [&](Tick, const std::vector<Percept>& percepts) {
+    stage.play(ticks, [&](Tick, const std::vector<Percept>& percepts) {
         CHECK(percepts.size() <= 8);
         for (const Percept& p : percepts) {
-            // Вдоль линии на глаз ошибаются мало, поэтому видно, из какой четверти вспышка.
+            // Вбок на глаз ошибаются мало, поэтому видно, из какой четверти вспышка.
             const auto* seen = std::get_if<SeenFighter>(&p);
             REQUIRE(seen);
             const Vec3 way = seen->position - stage.bodies[0].pose.position;
             const float x = 50.0f + way.x / way.y * 80.0f;
-            ++by_place[static_cast<std::size_t>(std::clamp((x - 30.0f) / 10.0f, 0.0f, 3.0f))];
+            ++by_place[static_cast<std::size_t>(std::clamp((x - 18.0f) / 16.0f, 0.0f, 3.0f))];
         }
     });
-    for (const int count : by_place) CHECK(count > 500);
+    // Из 16 смотрят на 8, замечают 95%: на четвёртку выходит 1,9 за шаг.
+    for (const int count : by_place) CHECK(count / static_cast<double>(ticks) == doctest::Approx(1.9).epsilon(0.05));
 }
 
 TEST_CASE("вспышку ночью замечают чаще, чем днём") {
