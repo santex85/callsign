@@ -83,10 +83,10 @@ struct Yard {
     Yard(const Yard&) = delete;  // actions ссылается на guide внутри
 
     void order(Action action) {
-        interrupted.reset();
-        if (progress.phase == ActionPhase::Running) {
+        was_interrupted = progress.phase == ActionPhase::Running;
+        if (was_interrupted) {
             interrupted = progress;
-            interrupted->phase = ActionPhase::Interrupted;
+            interrupted.phase = ActionPhase::Interrupted;
         }
         progress = {action, ActionPhase::Running, 0.0f, {}, 0};
     }
@@ -94,8 +94,8 @@ struct Yard {
     void step() {
         ++clock.tick;
         ActionResult result = actions->advance({clock, RandomSource(seed, clock.tick).stream(RandomUse::Actions, body.id), body, character,
-                                                state, progress, interrupted ? &*interrupted : nullptr});
-        interrupted.reset();
+                                                state, progress, was_interrupted ? &interrupted : nullptr});
+        was_interrupted = false;
         moved = length(result.pose.position - body.pose.position);
         body.pose = result.pose;
         body.loadout = result.loadout;
@@ -136,7 +136,8 @@ struct Yard {
     Character character;
     FighterState state;
     ActionProgress progress;
-    std::optional<ActionProgress> interrupted;
+    ActionProgress interrupted;
+    bool was_interrupted = false;
     std::vector<std::pair<Tick, Launch>> launches;
     std::vector<EventBody> events;
     float moved = 0.0f;

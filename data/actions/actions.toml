@@ -9,6 +9,8 @@ sleep = "https://link.springer.com/article/10.1007/s00421-009-1103-9"
 st = "https://roadstothegreatwar-ww1.blogspot.com/2021/08/suppression-real-role-of-small-arms-in.html"
 nap = "https://nap.nationalacademies.org/read/4563/chapter/11"
 
+# Жгут, с которым сравнивается перевязка: https://www.vmeda.org/wp-content/uploads/2023/09/normativy-po-tm.pdf
+
 [numbers]
 # --- Передвижение ---
 run_mps = { value = 4.3, min = 3, max = 5, source = "run", comment = "бросок 30 м из положения лёжа с грузом 21,6 кг занял 8,2 с. Вычли подъём 1,2 с, он у нас временный: 30 / 7,0 = 4,3" }
@@ -38,9 +40,10 @@ treated_wound_share = { value = 0.5, min = 0, max = 1, provisional = "наско
 under_fire_error = { value = 3.16, min = 2.2, max = 3.9, source = "st", comment = "под ответным огнём попадают примерно в 10 раз реже (у нас 5–15). Вдали доля попаданий падает как квадрат ошибки, поэтому корень из 10" }
 fear_error = { value = 1.3, min = 1, max = 2, provisional = "у полностью испуганного, сверх подавления: догадка" }
 novice_error = { value = 1.3, min = 1, max = 2, provisional = "у новичка; у опытного во столько же раз меньше: догадка" }
-fatigue_error = { value = 1.05, min = 1, max = 1.3, source = "nap", comment = "после 90 часов без сна по неподвижной цели стреляют почти как обычно. «Почти» переведено в 5% нами" }
+fatigue_error = { value = 1.05, min = 1, max = 1.3, source = "nap", comment = "после 90 часов без сна по неподвижной цели стреляют почти как обычно. «Почти» переведено в 5% нами. По внезапным целям там же меньше 10% от обычного: здесь не учтено, внезапную цель эта часть не отличает" }
 arm_wound_error = { value = 2, min = 0.5, max = 5, provisional = "сколько прибавляет самая тяжёлая рана руки: догадка" }
-aim_height_m = { value = 0.5, min = 0.3, max = 0.8, provisional = "на какую высоту над землёй целится, если цель видна целиком. Позу врага решение не передаёт, 0,5 м это середина пригнувшегося" }
+unknown_aim_m = { value = 0.2, min = 0.1, max = 0.5, provisional = "на какую высоту над землёй целится, не зная позы врага: ниже верха лежащего (0,28 м). Прикидка" }
+look_height_m = { value = 0.5, min = 0.1, max = 1, provisional = "какую высоту над землёй хочет увидеть, когда выглядывает, и откуда ждёт осколков, когда прячется: прикидка" }
 aim_margin_m = { value = 0.1, min = 0.05, max = 0.2, provisional = "насколько выше края укрытия целится: прикидка" }
 
 # --- Работа руками ---

@@ -16,7 +16,7 @@ struct ActionNumbers {
     float fatigue_speed_loss = 0, leg_wound_speed_loss = 0;
     float other_wound_share = 0, treated_wound_share = 0;
     float under_fire_error = 0, fear_error = 0, novice_error = 0, fatigue_error = 0, arm_wound_error = 0;
-    float aim_height_m = 0, aim_margin_m = 0;
+    float unknown_aim_m = 0, aim_margin_m = 0, look_height_m = 0;
     float stress_slowdown = 0, arm_wound_slowdown = 0, novice_slowdown = 0;
     float undisciplined_burst = 0, fear_burst = 0, thrifty_magazines = 0, thrifty_burst = 0;
     float fumble_chance = 0;

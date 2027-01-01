@@ -18,7 +18,9 @@ struct Tally {
 };
 
 // Стреляет очередь за очередью по неподвижному человеку, пули летят по-настоящему. Патроны не кончаются.
-Tally shoot_at(const std::function<void(Yard&)>& prepare, int bursts = 400) {
+Tally shoot_at(const std::function<void(Yard&)>& prepare, int bursts = 400, Stance stance = Stance::Crouching,
+               float distance = 62.0f, std::optional<Stance> seen = Stance::Crouching) {
+    const Vec3 place{50, 20 + distance, 0};
     static const ParameterTable table =
         make_data()->load_parameters(std::filesystem::path(CALLSIGN_DATA_DIR) / "ballistics" / "numbers.toml");
     Yard y;
@@ -26,11 +28,11 @@ Tally shoot_at(const std::function<void(Yard&)>& prepare, int bursts = 400) {
     prepare(y);
     Body enemy;
     enemy.id = {1};
-    enemy.pose = {kFar, -kNorth, Stance::Crouching, true};
+    enemy.pose = {place, -kNorth, stance, false};
     Tally tally;
     for (; tally.bursts < bursts; ++tally.bursts) {
         const std::size_t before = y.launches.size();
-        tally.seconds += y.run(kFire);
+        tally.seconds += y.run({ActionKind::Shoot, place, {}, seen});
         REQUIRE(y.progress.phase == ActionPhase::Done);
         tally.longest = std::max(tally.longest, static_cast<int>(y.launches.size() - before));
         y.body.loadout.rounds_loaded = 30;
@@ -198,6 +200,59 @@ TEST_CASE("меткость: подавление, страх, рана и оп�
     CHECK(wounded < calm);
     CHECK(tired > 0.85f * calm);
     CHECK(novice < veteran);
+}
+
+TEST_CASE("вблизи по лежащему точный стрелок попадает чаще неточного, знает он его позу или нет") {
+    for (const float distance : {5.0f, 10.0f, 20.0f}) {
+        for (const std::optional<Stance> seen : {std::optional<Stance>{}, std::optional<Stance>{Stance::Prone}}) {
+            const auto accuracy = [&](float experience, float suppression) {
+                return shoot_at([&](Yard& y) { y.state.experience = experience; y.state.suppression = suppression; }, 200, Stance::Prone,
+                                distance, seen).accuracy();
+            };
+            CAPTURE(distance);
+            CAPTURE(seen.has_value());
+            const float veteran = accuracy(1, 0), average = accuracy(0.5f, 0), pressed = accuracy(0.5f, 1);
+            CHECK(veteran > 0.5f);
+            CHECK(veteran >= average - 0.03f);
+            CHECK(average > pressed);
+        }
+    }
+}
+
+TEST_CASE("целится в середину того силуэта, который видел") {
+    const auto height = [](std::optional<Stance> seen) {
+        Yard y;
+        y.run({ActionKind::Shoot, {50, 40, 0}, {}, seen});
+        REQUIRE_FALSE(y.launches.empty());
+        return y.launches[0].second.aim_point.z;
+    };
+    CHECK(height(Stance::Standing) == doctest::Approx(0.815f));
+    CHECK(height(Stance::Crouching) == doctest::Approx(0.49f));
+    CHECK(height(Stance::Prone) == doctest::Approx(0.14f));
+    CHECK(height(std::nullopt) < catalog().body.at(Stance::Prone, false).top_m);
+}
+
+TEST_CASE("не довернулся: не стреляет, даже если прицелился раньше, чем цель ушла за спину") {
+    Yard y;
+    y.order({ActionKind::Shoot, {50, 20.9f, 0}, {}});
+    y.wait_for(1.5f);
+    REQUIRE(y.launches.empty());
+    y.order({ActionKind::Shoot, {50, 19.1f, 0}, {}});
+    while (y.progress.phase == ActionPhase::Running) {
+        const std::size_t before = y.launches.size();
+        y.step();
+        if (y.launches.size() > before) CHECK(std::sin(y.body.pose.facing_rad) < -0.99f);
+    }
+    CHECK_FALSE(y.launches.empty());
+
+    // Обычный приказ спиной к врагу: пока поворачивается, не целится.
+    const auto first_shot = [](float facing) {
+        Yard shooter;
+        shooter.body.pose.facing_rad = facing;
+        shooter.run(kFire);
+        return shooter.launches.at(0).first;
+    };
+    CHECK(first_shot(-kNorth) >= first_shot(kNorth) + 8);  // полоборота при 6 рад/с это 0,52 с
 }
 
 TEST_CASE("сто на сто: повторяется до бита, время шага печатается") {

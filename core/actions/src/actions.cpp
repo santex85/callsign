@@ -208,15 +208,20 @@ private:
 
     Vec3 on_ground(Vec3 target) const { return {target.x, target.y, ground_at(target)}; }
 
-    // Куда целиться над точкой target, чтобы луч прошёл: в середину силуэта, а если она закрыта, чуть выше края.
-    std::optional<Vec3> reachable(Vec3 from, Vec3 target, RayKind ray) const {
+    // В середину силуэта, который видел. Не знает, какой он: так низко, чтобы попасть и в лежащего.
+    float aim_height(const Action& action) const {
+        return action.target_stance ? 0.5f * shapes_.at(*action.target_stance, false).top_m : n_.unknown_aim_m;
+    }
+
+    // Точка на высоте height над target, до которой проходит луч. Закрыта: чуть выше края того, что её закрывает.
+    std::optional<Vec3> reachable(Vec3 from, Vec3 target, float wanted_m, RayKind ray) const {
         const float top = shapes_.at(Stance::Standing, true).top_m;
         const auto clear = [&](float height) {
             return terrain_.visibility({from, on_ground(target) + Vec3{0.0f, 0.0f, height}, ray}).visible;
         };
         const auto at = [&](float height) { return on_ground(target) + Vec3{0.0f, 0.0f, height}; };
-        if (clear(n_.aim_height_m)) return at(n_.aim_height_m);
-        for (float height = n_.aim_height_m + 0.1f; height < top; height += 0.1f) {
+        if (clear(wanted_m)) return at(wanted_m);
+        for (float height = wanted_m + 0.1f; height < top; height += 0.1f) {
             if (!clear(height)) continue;
             const float better = std::min(height + n_.aim_margin_m, top);
             return at(clear(better) ? better : height);
@@ -307,7 +312,7 @@ private:
     Pose peeking_pose(const Pose& now, Vec3 target) const {
         const auto sees = [&](Vec3 point) -> std::optional<Pose> {
             for (const auto& pose : higher_poses(now)) {
-                if (pose && reachable(eye_position(shapes_, *pose), point, RayKind::Sight)) return pose;
+                if (pose && reachable(eye_position(shapes_, *pose), point, n_.look_height_m, RayKind::Sight)) return pose;
             }
             return std::nullopt;
         };
@@ -356,11 +361,12 @@ private:
         const ActionWeapon* weapon = find(out.loadout.weapon, WeaponKind::SmallArm);
         if (!weapon || out.loadout.rounds_loaded <= 0) return fail(out);
         const Vec3 target = out.progress.action.target;
+        const float height = aim_height(out.progress.action);
         const bool facing = face(out.pose, target, in.clock.dt());
         if (stage.name == Stage::Prepare) {
             std::optional<Pose> wanted;
             for (const auto& pose : higher_poses(out.pose)) {
-                if (!pose || !reachable(muzzle_position(shapes_, *pose), target, RayKind::Bullet)) continue;
+                if (!pose || !reachable(muzzle_position(shapes_, *pose), target, height, RayKind::Bullet)) continue;
                 wanted = pose;
                 break;
             }
@@ -370,11 +376,12 @@ private:
         }
 
         const float aimed = in_stage(in, out, stage) - weapon->aim_s * slowdown(in);
-        if (stage.count == 0 && !reached(aimed, 0.0f)) return;
+        if (!facing && stage.count > 0) return finish(out);  // цель ушла вбок посреди очереди
+        if (stage.count == 0 && (!facing || !reached(aimed, 0.0f))) return;
         // Дальше время идёт от первого выстрела.
         if (stage.count == 0) stage.since = ticks(in, out);
         const Vec3 muzzle = muzzle_position(shapes_, out.pose);
-        const auto aim = reachable(muzzle, target, RayKind::Bullet);
+        const auto aim = reachable(muzzle, target, height, RayKind::Bullet);
         if (!aim || length(*aim - muzzle) < 0.01f) return fail(out);  // цель сместилась за укрытие
         Random random = in.random;
         const float go_on = 1.0f - 1.0f / burst_length(in, *weapon);
@@ -464,7 +471,7 @@ private:
     // Где осколки не достанут: пригнуться, если этого хватает, иначе лечь.
     Pose shelter(const Pose& now, Vec3 burst) const {
         const Pose low = with(now, Stance::Crouching, false);
-        const Vec3 from = on_ground(burst) + Vec3{0.0f, 0.0f, n_.aim_height_m};
+        const Vec3 from = on_ground(burst) + Vec3{0.0f, 0.0f, n_.look_height_m};
         const bool hidden = !terrain_.visibility({from, top_position(shapes_, low), RayKind::Bullet}).visible;
         return now.stance != Stance::Prone && hidden ? low : with(now, Stance::Prone, false);
     }
