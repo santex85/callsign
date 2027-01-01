@@ -71,16 +71,38 @@ bool RouteSearch::connected(CellId cell) const {
                        [&](const Link& start) { return map_.component(start.cell) == map_.component(cell); });
 }
 
-std::optional<Route> RouteSearch::to(Vec2 goal) {
-    // Дешевле прямой без лишних подъёмов пути не бывает, искать нечего.
+std::vector<RouteSearch::Link> RouteSearch::ends(Vec2 goal) const {
+    std::vector<Link> result = links(goal, false);
+    std::erase_if(result, [&](const Link& end) { return !connected(end.cell); });
+    return result;
+}
+
+std::vector<CellId> RouteSearch::start_cells() const {
+    std::vector<CellId> cells;
+    for (const Link& start : starts_) cells.push_back(start.cell);
+    return cells;
+}
+
+std::vector<CellId> RouteSearch::end_cells(Vec2 goal) const {
+    std::vector<CellId> cells;
+    for (const Link& end : ends(goal)) cells.push_back(end.cell);
+    return cells;
+}
+
+// Дешевле прямой без лишних подъёмов пути не бывает, искать нечего.
+std::optional<Route> RouteSearch::straight_to(Vec2 goal) const {
     const double rise = std::max(double{map_.height(goal)} - map_.height(from_), 0.0);
-    if (const auto climb = map_.climb_along(from_, goal, true); climb && *climb <= rise + rounding_m) {
-        const double length = distance(from_, goal);
-        if (length > max_length_m_) return std::nullopt;
-        return Route{{goal}, length};
+    const auto climb = map_.climb_along(from_, goal, true);
+    if (!climb || *climb > rise + rounding_m) return std::nullopt;
+    return Route{{goal}, distance(from_, goal)};
+}
+
+std::optional<Route> RouteSearch::to(Vec2 goal) {
+    if (auto straight = straight_to(goal)) {
+        if (straight->length_m > max_length_m_) return std::nullopt;
+        return straight;
     }
-    std::vector<Link> ends = links(goal, false);
-    std::erase_if(ends, [&](const Link& end) { return !connected(end.cell); });
+    const std::vector<Link> ends = this->ends(goal);
     if (ends.empty()) return std::nullopt;
 
     if (!flooding_) {

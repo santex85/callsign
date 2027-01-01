@@ -15,6 +15,7 @@ constexpr float pi = std::numbers::pi_v<float>;
 constexpr float gravity_mps2 = 9.80665f;
 constexpr float probe_m = 0.125f;       // на столько вперёд смотрим под ноги: половина клетки земли
 constexpr float waist_m = 0.5f;         // на этой высоте боец упирается в препятствие; задана вместе с поиском пути
+constexpr float renew_m = 10.0f;        // столько осталось до промежуточной точки: пора искать путь дальше
 constexpr float aligned_rad = 0.02f;    // повернулся
 constexpr float run_cone_rad = pi / 3;  // бежать начинает, не довернувшись до конца
 
@@ -89,6 +90,14 @@ public:
         return out;
     }
 
+    PathNeed path_need(const ActionInput& in) const override {
+        const Action& action = in.progress.action;
+        if (weapons_.empty() || in.progress.phase != ActionPhase::Running || action.kind != ActionKind::MoveTo) return PathNeed::None;
+        const bool resumed = in.interrupted && continues(*in.interrupted, action);
+        const ActionProgress& walked = resumed ? *in.interrupted : in.progress;
+        return path_need(in.self.pose.position, walked.route, walked.route_step, action.target);
+    }
+
 private:
     static void finish(ActionResult& out) { out.progress.phase = ActionPhase::Done; }
     static void fail(ActionResult& out) { out.progress.phase = ActionPhase::Failed; }
@@ -112,7 +121,7 @@ private:
         const Vec3 shift = old.action.target - wanted.target;
         const bool same_place = std::hypot(shift.x, shift.y) <= n_.resume_m;
         switch (wanted.kind) {
-            case ActionKind::MoveTo: return same_place && old.action.stance == wanted.stance && !old.route.empty();
+            case ActionKind::MoveTo: return same_place && old.action.stance == wanted.stance;
             case ActionKind::ChangeStance: return old.action.stance == wanted.stance;
             case ActionKind::Peek:
             case ActionKind::Shoot:
@@ -231,15 +240,38 @@ private:
 
     // --- Передвижение ---
 
+    // Последняя точка пути это сама цель, а не промежуточная. Запас нужен, когда цель подвинули на ходу.
+    bool leads_to(const std::vector<Vec3>& route, Vec3 target) const {
+        return std::hypot(route.back().x - target.x, route.back().y - target.y) <= n_.resume_m;
+    }
+
+    PathNeed path_need(Vec3 at, const std::vector<Vec3>& route, std::uint32_t step, Vec3 target) const {
+        if (route.empty()) return PathNeed::Now;
+        if (leads_to(route, target)) return PathNeed::None;
+        if (step >= route.size()) return PathNeed::Now;
+        float left = 0.0f;
+        for (std::size_t i = step; i < route.size() && left <= renew_m; ++i) {
+            left += std::hypot(route[i].x - at.x, route[i].y - at.y);
+            at = route[i];
+        }
+        return left <= renew_m ? PathNeed::Soon : PathNeed::None;
+    }
+
     void move(const ActionInput& in, ActionResult& out) const {
         ActionProgress& p = out.progress;
         const float dt = in.clock.dt();
-        if (p.route.empty()) {
-            auto route = navigation_.find_path({on_ground(out.pose.position), on_ground(p.action.target)});
+        const PathNeed need = path_need(out.pose.position, p.route, p.route_step, p.action.target);
+        // Со стенки путь не ищут: сначала долезть или спрыгнуть.
+        const bool on_feet = out.pose.position.z <= ground_at(out.pose.position);
+        if (in.may_find_path && (need == PathNeed::Now || (need == PathNeed::Soon && on_feet))) {
+            auto route = navigation_.find_path_start({on_ground(out.pose.position), on_ground(p.action.target)});
             if (!route) return fail(out);
             if (route->empty()) return finish(out);
             p.route = std::move(*route);
             p.route_step = 0;
+        } else if (need == PathNeed::Now) {  // пока ждёт, встаёт и поворачивается в ту сторону
+            if (assume(with(out.pose, p.action.stance, false), in, out, Stage{})) face(out.pose, p.action.target, dt);
+            return settle(out.pose, dt);
         }
         // Поза меняется в начале и до конца пути остаётся той же, поэтому отсчёт от начала действия.
         if (!assume(with(out.pose, p.action.stance, false), in, out, Stage{})) return settle(out.pose, dt);
@@ -292,8 +324,9 @@ private:
             return fail(out);
         }
         footsteps(in, start, out);
-        if (p.route_step >= p.route.size() && out.pose.position.z <= ground_at(out.pose.position)) finish(out);
-        else if (p.route_step >= p.route.size()) settle(out.pose, dt);
+        if (p.route_step < p.route.size()) return;
+        if (out.pose.position.z > ground_at(out.pose.position)) settle(out.pose, dt);
+        else if (leads_to(p.route, p.action.target)) finish(out);
     }
 
     void footsteps(const ActionInput& in, Vec3 start, ActionResult& out) const {

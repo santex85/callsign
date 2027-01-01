@@ -30,6 +30,12 @@ public:
     // Связана ли клетка с началом хоть каким-то путём.
     bool connected(CellId cell) const;
 
+    // Прямая, если лучше неё пути быть не может.
+    std::optional<Route> straight_to(Vec2 goal) const;
+    // Клетки, с которых путь начинается, и клетки, через которые приходят к цели. Пусто: пути нет.
+    std::vector<CellId> start_cells() const;
+    std::vector<CellId> end_cells(Vec2 goal) const;
+
 private:
     struct Link {
         CellId cell = no_cell;
@@ -58,6 +64,7 @@ private:
     };
 
     std::vector<Link> links(Vec2 point, bool leaving) const;
+    std::vector<Link> ends(Vec2 goal) const;
     struct Entry {
         double estimate;
         double cost;
