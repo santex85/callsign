@@ -96,4 +96,11 @@ std::string title_of(const Wish& wish) {
            std::to_string(equal ? wish.ours : wish.theirs) + ", бой № " + std::to_string(wish.seed);
 }
 
+std::string file_name_of(const Wish& wish) {
+    const bool equal = wish.place != Place::Prototype;
+    const char* place = wish.place == Place::Prototype ? "okopy" : wish.place == Place::Copies ? "bolshaya" : "pole";
+    return std::string("boj-") + place + (equal && wish.night ? "-noch" : "") + "-" + std::to_string(wish.ours) + "-na-" +
+           std::to_string(equal ? wish.ours : wish.theirs) + "-" + std::to_string(wish.seed) + ".battle";
+}
+
 }  // namespace callsign::live

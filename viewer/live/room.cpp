@@ -72,7 +72,7 @@ Answer Room::start(const Request& request) {
     auto film = std::make_unique<viewer::LiveFilm>(setup, catalog_, title_of(wish));
     if (battle_) battle_->finish();
     battle_.reset();  // прежний бой держит свои потоки и свою запись
-    Parts parts = assemble_parts({setup.map, catalog_, data_dir_, keep_.empty() ? keep_ : keep_ / ("boj-" + std::to_string(wish.seed) + ".battle")});
+    Parts parts = assemble_parts({setup.map, catalog_, data_dir_, keep_.empty() ? keep_ : keep_ / file_name_of(wish)});
     LoopSettings settings;
     settings.threads = threads_;
     battle_ = std::make_unique<Battle>(std::move(setup), std::move(parts), catalog_, settings);

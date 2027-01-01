@@ -30,5 +30,6 @@ struct Wish {
 BattleSetup make_setup(const Wish& wish, const Catalog& catalog, const std::filesystem::path& data_dir);
 
 std::string title_of(const Wish& wish);
+std::string file_name_of(const Wish& wish);  // у разных боёв разные имена
 
 }  // namespace callsign::live

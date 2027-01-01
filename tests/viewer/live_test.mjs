@@ -56,6 +56,13 @@ try {
 
   assert.equal((await start(wish)).location, '/battle');
   const first = open((await ask('GET', '/battle')).text);
+  // Картинка с чужого сайта: Host верный, Origin нет. Пропуск открытой страницы она отнять не должна.
+  for (const site of ['cross-site', 'same-site']) {
+    for (const path of ['/battle', '/next?page=' + first.film.live + '&until=5', '/']) {
+      assert.equal((await ask('GET', path, {headers: {'Sec-Fetch-Site': site}})).status, 403, site + ' ' + path);
+    }
+  }
+  assert.equal((await ask('GET', '/', {headers: {'Sec-Fetch-Site': 'none'}})).status, 200);
   const until = 900;
   // Куски разной длины, в том числе пустые.
   for (let t = 0, n = 0; first.lastTick < until; t = first.lastTick + [1, 0, 7, 40][n++ % 4]) {
@@ -78,8 +85,8 @@ try {
   // Новый бой закрывает запись прежнего.
   assert.equal((await start('place=open&side=3&seed=8')).location, '/battle');
   assert.equal((await ask('GET', '/next?page=' + second.film.live + '&until=1500')).status, 409);
-  execFileSync(viewer, [join(folder, 'boj-7.battle')]);
-  const whole = open(readFileSync(join(folder, 'boj-7.html'), 'utf8'));
+  execFileSync(viewer, [join(folder, 'boj-okopy-8-na-12-7.battle')]);
+  const whole = open(readFileSync(join(folder, 'boj-okopy-8-na-12-7.html'), 'utf8'));
   assert.equal(whole.lastTick, end);
 
   const upTo = (list, tick) => list.filter(e => e.tick <= tick);

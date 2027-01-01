@@ -133,7 +133,10 @@ void serve(int connection, const std::string& host, const std::function<Answer(c
     if (a == std::string_view::npos || a == b) return send_answer(connection, {400, plain, "Непонятный запрос", {}});
     // Чужой сайт может заставить браузер обратиться сюда, но имя и место, откуда он пришёл, подделать не может.
     const auto origin = header(head, "Origin");
-    if (header(head, "Host") != host || (origin && *origin != "http://" + host)) {
+    if (header(head, "Host") != host) return send_answer(connection, {403, plain, "Открой http://" + host, {}});
+    // Картинка или ссылка с чужого сайта приходит без Origin, зато браузер сам пишет, откуда она.
+    const auto site = header(head, "Sec-Fetch-Site");
+    if ((origin && *origin != "http://" + host) || (site && *site != "same-origin" && *site != "none")) {
         return send_answer(connection, {403, plain, "Отвечаю только своей странице", {}});
     }
     Request request;
