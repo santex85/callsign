@@ -55,6 +55,10 @@ Arsenal find_arsenal(const Catalog& catalog) {
     arsenal.rgd5 = find("РГД-5");
     arsenal.f1 = find("Ф-1");
     arsenal.mortar = find("82-мм миномёт");
+    if (!catalog.flares.empty()) {
+        arsenal.flare = FlareTypeId{0};
+        arsenal.flare_height_m = static_cast<float>(catalog.flares.front().numbers.at("burst_height_m").value);
+    }
     return arsenal;
 }
 
@@ -121,10 +125,13 @@ bool clear_line(const MapDesc& map, Vec3 from, Vec3 to, bool sight) {
     const int steps = static_cast<int>(length(to - from) / 0.01f);
     for (int i = 1; i < steps; ++i) {
         const Vec3 p = from + (to - from) * (static_cast<float>(i) / static_cast<float>(steps));
-        const int column = static_cast<int>(p.x / map.cell_m), row = static_cast<int>(p.y / map.cell_m);
-        const MapTile& tile = map.tiles.at(static_cast<std::size_t>(row / map.tile_cells * map.tiles_x + column / map.tile_cells));
-        const int cell = row % map.tile_cells * map.tile_cells + column % map.tile_cells;
-        if (p.z < tile.heights[static_cast<std::size_t>(cell)]) return false;
+        // За краем карты земли нет, и закрывать взгляд там нечему: сорвавшийся боец может туда убежать.
+        if (p.x >= 0.0f && p.y >= 0.0f && p.x < map.width_m() && p.y < map.depth_m()) {
+            const int column = static_cast<int>(p.x / map.cell_m), row = static_cast<int>(p.y / map.cell_m);
+            const MapTile& tile = map.tiles.at(static_cast<std::size_t>(row / map.tile_cells * map.tiles_x + column / map.tile_cells));
+            const int cell = row % map.tile_cells * map.tile_cells + column % map.tile_cells;
+            if (p.z < tile.heights[static_cast<std::size_t>(cell)]) return false;
+        }
         for (const Obstacle& o : map.obstacles) {
             if (!sight && o.material == Material::Foliage) continue;
             if (p.x >= o.min.x && p.x <= o.max.x && p.y >= o.min.y && p.y <= o.max.y && p.z >= o.min.z && p.z <= o.max.z) return false;
