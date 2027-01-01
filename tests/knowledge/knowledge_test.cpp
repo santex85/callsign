@@ -235,6 +235,32 @@ TEST_CASE("состояние: пусто, если не понял; убиты�
     CHECK(head.known.contacts.size() == 2);
 }
 
+TEST_CASE("поза: какой её видел в последний раз; звук и вспышка её не меняют") {
+    Head head;
+    SeenFighter seen = enemy(7, {0, 40, 0});
+    seen.stance = Stance::Standing;
+    head.feel({seen});
+    CHECK(head.known.contacts.at(0).stance == Stance::Standing);
+    seen.stance = Stance::Prone;
+    head.feel({seen});
+    CHECK(head.known.contacts[0].stance == Stance::Prone);
+    SeenFighter shot = flash(7, {0, 41, 0}, 12.0f);
+    shot.subject.reset();
+    shot.stance.reset();
+    head.feel({shot, sound(SoundKind::Shot, north, 40.0f)});
+    head.wait(30.0);
+    REQUIRE(head.known.contacts.size() == 1);
+    CHECK(head.known.contacts[0].stance == Stance::Prone);
+
+    Head listener;
+    listener.feel({sound(SoundKind::Footsteps, north, 20.0f, 0.06f)});
+    CHECK_FALSE(listener.known.contacts.at(0).stance.has_value());
+    seen.position = {0, 21, 0};
+    listener.feel({seen});  // а теперь и увидел
+    REQUIRE(listener.known.contacts.size() == 1);
+    CHECK(listener.known.contacts[0].stance == Stance::Prone);
+}
+
 TEST_CASE("выстрел на слух: кто-то там, неточно, неизвестно чей") {
     Head head;
     head.pose.position = {10, 10, 0.5f};

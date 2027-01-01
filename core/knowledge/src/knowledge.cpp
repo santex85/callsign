@@ -341,6 +341,7 @@ private:
             }
             if (seen.condition) contact.condition = seen.condition;
             else if (in_action(contact)) contact.condition.reset();  // залёг или ранен, не понял. Убитого убитым и помнит
+            if (seen.stance) contact.stance = seen.stance;  // по вспышке позы не видно, тогда помнит прежнюю
             notice_again(person, sure, subject && !stranger);
             person.fired = person.fired || seen.firing;
             if (seen.firing) alarm(person, Shot, length(contact.last_position - here_));

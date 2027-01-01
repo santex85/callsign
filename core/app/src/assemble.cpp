@@ -2,7 +2,7 @@
 
 #include <string>
 
-#include "callsign/actions/stub.hpp"
+#include "callsign/actions/actions.hpp"
 #include "callsign/ballistics/ballistics.hpp"
 #include "callsign/data/loader.hpp"
 #include "callsign/decision/stub.hpp"
@@ -56,7 +56,8 @@ Parts assemble_parts(const AssemblyInput& input) {
     // Без папки данных у состояния нет чисел, тогда оно не меняется.
     parts.state = input.data_dir.empty() ? make_stub_state() : make_state(input.catalog, part_numbers(input, "state"));
     parts.decision = make_stub_decision();
-    parts.actions = make_stub_actions();
+    // Навигация стоит раньше: действия на неё ссылаются. Без папки данных нет чисел, и боец только ждёт.
+    parts.actions = make_actions(*parts.terrain, *parts.navigation, input.catalog, part_numbers(input, "actions"));
     parts.ballistics = make_ballistics(*parts.terrain, input.catalog, part_numbers(input, "ballistics"));
     parts.journal = make_journal(input.record_file);
     return parts;
