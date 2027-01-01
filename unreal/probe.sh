@@ -132,6 +132,7 @@ recheck_runs() {
     plan play 100-full-still-max 100 still full 0 10 4
     plan play 100-full-battle-max-plain 100 battle full 0 10 4 map plain
     plan play bare-light-max 1 still light 0 10 3 empty
+    plan play bare-full-max 1 still full 0 10 3 empty
 }
 
 # Честная пара: один и тот же тяжёлый бой одной и той же программой с паузами, без Unreal и рядом с голым Unreal.
