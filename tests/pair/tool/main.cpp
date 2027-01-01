@@ -13,8 +13,8 @@ using namespace pair;
 
 void print(const Duo& duo, int battles) {
     const Comparison result = compare(duo, battles);
-    std::printf("\n%s и %s%s: заняты разным %.0f%% боя\n", duo.names[0].c_str(), duo.names[1].c_str(),
-                duo.same_experience ? ", опыт одинаковый" : "", 100.0 * result.difference());
+    std::printf("\n%s и %s%s: распорядок в среднем разный на %.0f%%, внутри одного боя на %.0f%%\n", duo.names[0].c_str(), duo.names[1].c_str(),
+                duo.same_experience ? ", опыт одинаковый" : "", 100.0 * result.difference(), 100.0 * result.within_battle);
     const auto row = [&](const char* what, auto value) {
         std::printf("  %8.2f %8.2f  %s\n", value(result.people[0]), value(result.people[1]), what);
     };
@@ -57,7 +57,8 @@ int main(int argc, char** argv) try {
     }
     std::printf("\nДля сравнения двойники: разница только от случая\n");
     for (const char* name : {"Мастер", "Малёк", "Кремень", "Лис"}) {
-        std::printf("  %s: %.0f%% боя\n", name, 100.0 * compare({{name, name}}, battles).difference());
+        const Comparison twins = compare({{name, name}}, battles);
+        std::printf("  %s: в среднем %.0f%%, внутри одного боя %.0f%%\n", name, 100.0 * twins.difference(), 100.0 * twins.within_battle);
     }
 } catch (const std::exception& error) {
     std::fprintf(stderr, "%s\n", error.what());

@@ -243,6 +243,7 @@ Comparison compare(const Duo& duo, int battles) {
     Comparison mean;
     const double share = 1.0 / battles;
     for (const Comparison& part : parts) {
+        mean.within_battle += part.difference() * share;
         for (std::size_t i = 0; i < 2; ++i) {
             Habits& to = mean.people[i];
             const Habits& from = part.people[i];
