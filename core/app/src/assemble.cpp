@@ -11,7 +11,7 @@
 #include "callsign/navigation/stub.hpp"
 #include "callsign/perception/stub.hpp"
 #include "callsign/state/stub.hpp"
-#include "callsign/terrain/stub.hpp"
+#include "callsign/terrain/terrain.hpp"
 
 namespace callsign {
 namespace {
@@ -36,7 +36,7 @@ std::unique_ptr<DataLoader> make_data_loader() { return make_data(); }
 
 Parts assemble_parts(const AssemblyInput& input) {
     Parts parts;
-    parts.terrain = make_stub_terrain(input.map);
+    parts.terrain = make_terrain(input.map);
     parts.navigation = make_stub_navigation();
     parts.perception = make_stub_perception();
     parts.knowledge = make_stub_knowledge();
