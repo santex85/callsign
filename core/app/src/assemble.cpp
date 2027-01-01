@@ -6,7 +6,7 @@
 #include "callsign/ballistics/stub.hpp"
 #include "callsign/data/loader.hpp"
 #include "callsign/decision/stub.hpp"
-#include "callsign/journal/stub.hpp"
+#include "callsign/journal/journal.hpp"
 #include "callsign/knowledge/stub.hpp"
 #include "callsign/navigation/stub.hpp"
 #include "callsign/perception/stub.hpp"
@@ -44,7 +44,7 @@ Parts assemble_parts(const AssemblyInput& input) {
     parts.decision = make_stub_decision();
     parts.actions = make_stub_actions();
     parts.ballistics = make_stub_ballistics();
-    parts.journal = make_stub_journal();
+    parts.journal = make_journal(input.record_file);
     return parts;
 }
 

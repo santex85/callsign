@@ -28,7 +28,7 @@ struct Options {
 constexpr const char* usage =
     "callsign_battle [--ours N] [--theirs N] [--seconds N] [--threads N] [--seed N] [--data DIR] [--record FILE]\n"
     "  --threads 0  взять столько потоков, сколько есть у процессора\n"
-    "  --record     записать бой в файл; пока журнал заглушка, файл не появится\n";
+    "  --record     записать бой в файл, старый файл заменяется\n";
 
 template <class Number>
 Number parse(std::string_view name, std::string_view text) {
