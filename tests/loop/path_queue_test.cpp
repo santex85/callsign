@@ -42,7 +42,7 @@ struct Searchers final : Actions {
         result.progress.phase = ActionPhase::Running;
         result.progress.elapsed_s += in.clock.dt();
         if (path_need(in) != PathNeed::None && in.may_find_path) {
-            result.progress.route = {in.progress.action.target};
+            result.progress.route.assign(1, in.progress.action.target);
             const std::lock_guard guard(lock);
             searched[in.clock.tick].insert(in.self.id.value);
         }
@@ -56,7 +56,7 @@ struct Run {
 };
 
 Run run(unsigned threads, std::uint32_t limit, std::set<std::uint32_t> runners = {}, int count = 10, int ticks = 8,
-        std::unique_ptr<GoFar> decision = std::make_unique<GoFar>()) {
+        std::unique_ptr<GoFar> decision = std::make_unique<GoFar>(), int ours = 1000) {
     Parts parts = lively::make_parts();
     parts.decision = std::move(decision);
     auto owned = std::make_unique<Searchers>();
@@ -67,6 +67,7 @@ Run run(unsigned threads, std::uint32_t limit, std::set<std::uint32_t> runners =
     for (int i = 0; i < count; ++i) {
         FighterSpec fighter;
         fighter.pose.position = {100.0f * static_cast<float>(i), 0, 0};
+        fighter.side = i < ours ? Side::Ours : Side::Theirs;
         setup.fighters.push_back(fighter);
     }
     LoopSettings settings;
@@ -122,3 +123,9 @@ TEST_CASE("ждал путь и заново решил идти: место в 
 }
 
 TEST_CASE("ноль поисков за шаг отвергается: никто бы никуда не пошёл") { CHECK_THROWS(run(1, 0)); }
+
+TEST_CASE("при равном ожидании стороны чередуются, а не идут одна за другой") {
+    // 0–4 свои, 5–9 чужие, приказ у всех в один шаг.
+    CHECK(run(1, 4, {}, 10, 8, std::make_unique<GoFar>(), 5).searched ==
+          std::map<Tick, std::set<std::uint32_t>>{{1, {0, 1, 5, 6}}, {2, {2, 3, 7, 8}}, {3, {4, 9}}});
+}
