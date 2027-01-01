@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <cstring>
 #include <exception>
@@ -172,7 +173,7 @@ callsign_battle* open(const callsign_wish* wish) {
         LoopSettings settings;
         settings.threads = wish->threads;
         b->battle = std::make_unique<Battle>(b->setup, std::move(parts), b->catalog, settings);
-        b->last_tick = static_cast<Tick>(wish->seconds * settings.ticks_per_second + 0.5);
+        b->last_tick = std::llround(wish->seconds * settings.ticks_per_second);
         b->fresh.ready = Time::now();
         b->fresh.now = b->fighters();
         b->fresh.before = b->fresh.now;
