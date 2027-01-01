@@ -1,0 +1,43 @@
+# Как боец обращается с оружием. Свойства самого оружия лежат в data/common/weapons.toml, его разброс в data/ballistics/weapons.toml.
+# Время прицеливания отдельно не задаём: это боевая скорострельность из общего файла минус сама очередь.
+# aim_error_mrad: ошибка спокойного среднего стрелка в поле, среднеквадратичная по каждой оси.
+#
+# Откуда 6,6. На стрельбище в цель на 274 м попадала четверть выстрелов (0,24), в поле в 10 раз меньше.
+# Размер цели в документе не записан, взято 0,5 на 1 м. Тогда вся ошибка 6,6 тысячной, разброс АК-74 в ней теряется.
+# Диапазон это те же расчёты для «в 5 раз» и «в 15 раз».
+# Стрельбище: https://archive.org/stream/DTIC_AD0000346/DTIC_AD0000346_djvu.txt
+# Поле: https://roadstothegreatwar-ww1.blogspot.com/2021/08/suppression-real-role-of-small-arms-in.html
+
+[[weapon]]
+name = "АК-74"
+[weapon.numbers]
+aim_error_mrad = { value = 6.6, min = 4.6, max = 8.1, provisional = "расчёт по двум источникам с принятым размером цели, см. начало файла" }
+reload_s = { value = 5, min = 3, max = 10, provisional = "сменить магазин: норматив не нашли" }
+burst_rounds = { value = 3, min = 2, max = 5, provisional = "средняя очередь: прикидка" }
+burst_rounds_max = { value = 8, min = 5, max = 15, provisional = "длиннее не бывает: прикидка" }
+
+[[weapon]]
+name = "РПК-74"
+[weapon.numbers]
+aim_error_mrad = { value = 6.6, min = 4, max = 8.1, provisional = "взято как у АК-74" }
+reload_s = { value = 6, min = 3, max = 12, provisional = "сменить магазин: норматив не нашли" }
+cyclic_rate_rpm = { value = 600, min = 550, max = 700, provisional = "темп очереди в источниках не нашли, взято как у АК-74" }
+burst_rounds = { value = 4, min = 3, max = 8, provisional = "средняя очередь: прикидка" }
+burst_rounds_max = { value = 12, min = 6, max = 20, provisional = "длиннее не бывает: прикидка" }
+
+[[weapon]]
+name = "ПКМ"
+[weapon.numbers]
+aim_error_mrad = { value = 6.6, min = 3, max = 8.1, provisional = "взято как у АК-74; с сошек, вероятно, меньше" }
+reload_s = { value = 12, min = 6, max = 25, provisional = "сменить ленту: норматив не нашли" }
+burst_rounds = { value = 6, min = 4, max = 10, provisional = "средняя очередь: прикидка" }
+burst_rounds_max = { value = 20, min = 10, max = 30, provisional = "длиннее не бывает: прикидка" }
+
+[[weapon]]
+name = "СВД"
+[weapon.numbers]
+aim_error_mrad = { value = 3, min = 1, max = 6.6, provisional = "с оптикой, вдвое лучше АК-74: догадка" }
+reload_s = { value = 5, min = 3, max = 10, provisional = "сменить магазин: норматив не нашли" }
+practical_rate_single_rpm = { value = 30, min = 10, max = 40, provisional = "боевую скорострельность в источниках не нашли" }
+burst_rounds = { value = 1, min = 1, max = 1, design = "стреляет одиночными" }
+burst_rounds_max = { value = 1, min = 1, max = 1, design = "стреляет одиночными" }

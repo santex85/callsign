@@ -1,0 +1,74 @@
+# Действия бойца: сколько занимают и что им мешает.
+# Почти всё здесь временное: времени перезарядки, скорости ползком и смены позы в источниках не нашли.
+#
+# Имя на _error, _slowdown, _burst: во сколько раз величина больше у края. 1 значит «не влияет».
+
+[sources]
+run = "https://core.ac.uk/download/217292558.pdf"
+sleep = "https://link.springer.com/article/10.1007/s00421-009-1103-9"
+st = "https://roadstothegreatwar-ww1.blogspot.com/2021/08/suppression-real-role-of-small-arms-in.html"
+nap = "https://nap.nationalacademies.org/read/4563/chapter/11"
+
+[numbers]
+# --- Передвижение ---
+run_mps = { value = 4.3, min = 3, max = 5, source = "run", comment = "бросок 30 м из положения лёжа с грузом 21,6 кг занял 8,2 с. Вычли подъём 1,2 с, он у нас временный: 30 / 7,0 = 4,3" }
+crouch_mps = { value = 1.2, min = 0.8, max = 2, provisional = "шаг пригнувшись: прикидка" }
+crawl_mps = { value = 0.4, min = 0.2, max = 0.8, provisional = "ползком: в источниках не нашли" }
+climb_mps = { value = 0.7, min = 0.3, max = 1.5, provisional = "с какой скоростью вылезает из окопа: прикидка" }
+drop_mps = { value = 3, min = 2, max = 5, provisional = "с какой скоростью спрыгивает: прикидка" }
+step_m = { value = 0.35, min = 0.2, max = 0.5, provisional = "на такую ступеньку шагает без остановки: прикидка" }
+climb_max_m = { value = 2, min = 1.7, max = 2.5, provisional = "выше не залезет сам; не меньше, чем max_wall_m у поиска пути" }
+turn_radps = { value = 6, min = 3, max = 12, provisional = "поворот, развернуться кругом полсекунды: прикидка" }
+fatigue_speed_loss = { value = 0.1, min = 0, max = 0.3, source = "sleep", comment = "после 30 часов без сна за 30 минут пробежали 6037 м вместо 6224, это минус 3%. По data/state за 30 часов накапливается усталость около 0,3, отсюда 0,1 при полной. Опыт на беговой дорожке, не в поле" }
+leg_wound_speed_loss = { value = 0.7, min = 0.3, max = 0.9, provisional = "какую долю скорости отнимает самая тяжёлая рана ноги: догадка" }
+
+# --- Поза ---
+expose_s = { value = 0.3, min = 0.2, max = 1, provisional = "высунуться: прикидка" }
+hide_s = { value = 0.2, min = 0.1, max = 0.5, provisional = "нырнуть обратно: прикидка" }
+stand_from_crouch_s = { value = 0.5, min = 0.3, max = 1, provisional = "прикидка" }
+crouch_from_prone_s = { value = 0.7, min = 0.4, max = 1.5, provisional = "прикидка; источник про бросок говорит лишь, что половина разницы с грузом и без него набирается на подъёме" }
+crouch_from_stand_s = { value = 0.3, min = 0.2, max = 0.6, provisional = "прикидка" }
+prone_from_crouch_s = { value = 0.5, min = 0.3, max = 1, provisional = "прикидка" }
+
+# --- Раны ---
+other_wound_share = { value = 0.5, min = 0, max = 1, provisional = "насколько мешает рана не той части тела: догадка" }
+treated_wound_share = { value = 0.5, min = 0, max = 1, provisional = "насколько мешает рана, которая уже не кровоточит: догадка" }
+
+# --- Меткость: во сколько раз больше ошибка ---
+under_fire_error = { value = 3.16, min = 2.2, max = 3.9, source = "st", comment = "под ответным огнём попадают примерно в 10 раз реже (у нас 5–15). Вдали доля попаданий падает как квадрат ошибки, поэтому корень из 10" }
+fear_error = { value = 1.3, min = 1, max = 2, provisional = "у полностью испуганного, сверх подавления: догадка" }
+novice_error = { value = 1.3, min = 1, max = 2, provisional = "у новичка; у опытного во столько же раз меньше: догадка" }
+fatigue_error = { value = 1.05, min = 1, max = 1.3, source = "nap", comment = "после 90 часов без сна по неподвижной цели стреляют почти как обычно. «Почти» переведено в 5% нами" }
+arm_wound_error = { value = 2, min = 0.5, max = 5, provisional = "сколько прибавляет самая тяжёлая рана руки: догадка" }
+aim_height_m = { value = 0.5, min = 0.3, max = 0.8, provisional = "на какую высоту над землёй целится, если цель видна целиком. Позу врага решение не передаёт, 0,5 м это середина пригнувшегося" }
+aim_margin_m = { value = 0.1, min = 0.05, max = 0.2, provisional = "насколько выше края укрытия целится: прикидка" }
+
+# --- Работа руками ---
+stress_slowdown = { value = 0.5, min = 0, max = 2, provisional = "сколько времени прибавляет полное подавление или страх: догадка" }
+arm_wound_slowdown = { value = 1, min = 0, max = 3, provisional = "сколько времени прибавляет самая тяжёлая рана руки: догадка" }
+novice_slowdown = { value = 1.2, min = 1, max = 2, provisional = "новичок медленнее, опытный быстрее: догадка" }
+fumble_chance = { value = 0.3, min = 0, max = 0.6, provisional = "как часто не выходит перезарядить или перевязать при полном подавлении или страхе, у спокойного всегда выходит: догадка" }
+
+# --- Длина очереди ---
+undisciplined_burst = { value = 1.5, min = 1, max = 3, provisional = "у недисциплинированного длиннее, у дисциплинированного короче: догадка" }
+fear_burst = { value = 1.5, min = 1, max = 3, provisional = "у полностью испуганного длиннее: догадка" }
+thrifty_magazines = { value = 2, min = 1, max = 3, design = "с последних двух магазинов очереди короче; дисциплинированный начинает раньше" }
+thrifty_burst = { value = 0.5, min = 0.3, max = 1, provisional = "во сколько раз короче очередь, когда бережёт: догадка" }
+
+# --- Выглянуть, бросить, перевязать ---
+peek_s = { value = 3, min = 1, max = 10, provisional = "сколько смотрит за раз: прикидка" }
+throw_s = { value = 2.5, min = 1.5, max = 5, provisional = "достать гранату, выдернуть чеку, замахнуться: прикидка" }
+throw_error_mrad = { value = 50, min = 20, max = 150, provisional = "ошибка самого бойца сверх разброса броска из data/ballistics: догадка, около метра на 20 метрах" }
+throw_stress_error = { value = 1.5, min = 0, max = 4, provisional = "сколько ошибки прибавляет полное подавление или страх: догадка" }
+release_m = { value = 0.3, min = 0.1, max = 0.6, provisional = "насколько выше головы рука в момент броска: прикидка" }
+bandage_s = { value = 45, min = 20, max = 120, provisional = "перевязать себя: норматива на повязку не нашли. Для сравнения, жгут по нормативу накладывают за 50–70 с" }
+bandage_power = { value = 0.6, min = 0.3, max = 1, provisional = "сколько кровотечения останавливает одна повязка: слабое целиком, сильное частично. Догадка" }
+
+resume_m = { value = 2, min = 0.5, max = 5, design = "если цель сдвинулась не больше, боец продолжает начатое, а не начинает заново" }
+
+# --- Звук ---
+footstep_s = { value = 0.5, min = 0.3, max = 1, design = "как часто создаётся звук шагов" }
+run_audible_m = { value = 50, min = 20, max = 150, provisional = "дальность слышимости бега: в источниках не нашли" }
+crouch_audible_m = { value = 20, min = 5, max = 60, provisional = "дальность слышимости осторожного шага: в источниках не нашли" }
+crawl_audible_m = { value = 10, min = 2, max = 30, provisional = "дальность слышимости ползущего: в источниках не нашли" }
+reload_audible_m = { value = 30, min = 10, max = 100, provisional = "дальность слышимости перезарядки: в источниках не нашли" }
