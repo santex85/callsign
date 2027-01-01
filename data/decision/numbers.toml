@@ -24,6 +24,7 @@ danger_from = { value = 0.05, min = 0.01, max = 0.2, provisional = "слабее
 run_full_m = { value = 20, min = 10, max = 40, provisional = "пробежать столько по открытому это полная опасность" }
 path_cost = { value = 0.002, min = 0, max = 0.02, provisional = "из двух одинаковых укрытий выбирает ближнее, за метр пути" }
 path_keep = { value = 0.1, min = 0, max = 0.3, provisional = "раз уж бежит, не меняет укрытие ради меньшего выигрыша" }
+taken_m = { value = 1.2, min = 0.5, max = 2, provisional = "ближе этого к месту уже кто-то есть: место занято. Двое лежащих углом друг к другу умещаются примерно с 1,1 м" }
 same_place_m = { value = 1.5, min = 0.5, max = 3, provisional = "цель бега сдвинулась меньше: это то же место" }
 crawl_slow = { value = 5, min = 3, max = 10, provisional = "во сколько раз ползти дольше, чем бежать" }
 crawl_max_m = { value = 15, min = 5, max = 40, provisional = "дальше под огнём не ползёт" }

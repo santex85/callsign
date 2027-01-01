@@ -45,7 +45,7 @@ struct Numbers {
     float order_weight, order_discipline, order_fear, order_trust, risk_spare, risk_any_cost;
     float bandage_weight, bandage_base, bandage_later, bandage_endurance;
     float commit_weight, commit_discipline, commit_first, commit_first_s, failed_weight;
-    float same_place_m, same_target_m, danger_from, fresh_from, look_ahead_m, look_turn_m, blind_share, thrift_start;
+    float same_place_m, taken_m, same_target_m, danger_from, fresh_from, look_ahead_m, look_turn_m, blind_share, thrift_start;
     float suppression_busy, busy_covered, bandage_started, effort_start, effort_crawl, effort_covered, path_cost, path_keep;
     float cover_bonus, rival_share, friends_stay, friend_known_from, friend_error_m;
     float unknown_weight, unknown_discipline, unknown_experience, unknown_own, unknown_near, unknown_near_m, unknown_fired, fired_at_me_s;
@@ -170,6 +170,7 @@ struct Numbers {
         weight("failed_weight", failed_weight);
 
         size("same_place_m", same_place_m);
+        size("taken_m", taken_m);
         size("same_target_m", same_target_m);
         size("look_ahead_m", look_ahead_m);
         size("look_turn_m", look_turn_m);
@@ -888,12 +889,20 @@ const Tick since = in_.clock.tick - running_ticks();
         }
     }
 
+    // Помнит, что там уже кто-то есть, живой или нет: двое на одном месте не поместятся.
+    bool is_taken(Vec3 place) const {
+        return std::any_of(in_.knowledge.contacts.begin(), in_.knowledge.contacts.end(), [&](const Contact& c) {
+            return c.subject && c.confidence >= n_.friend_known_from && c.position_error_m <= n_.friend_error_m &&
+                   flat_distance(c.last_position, place) < n_.taken_m;
+        });
+    }
+
     void take_cover() {
         if (!in_danger()) return;
         const CoverSpot* best = nullptr;
         float least = 0.0f;
         for (const CoverSpot& spot : in_.covers) {
-            if (spot.is_current) continue;
+            if (spot.is_current || is_taken(spot.position)) continue;
             const float time = unit(spot.path_length_m / n_.run_full_m);
             float cost = risk(Stance::Standing, false, nullptr) * time + risk(std::max(spot.stance, Stance::Crouching), false, &spot) +
                          n_.path_cost * spot.path_length_m + (spot.can_return_fire ? 0.0f : 2.0f * n_.fire_position / care_);
@@ -1011,7 +1020,7 @@ const Tick since = in_.clock.tick - running_ticks();
 
     // Бежит туда, чего в списке вариантов сейчас нет: например, навигация перестала отдавать это место.
     void go_on() {
-        if (!doing(ActionKind::MoveTo)) return;
+        if (!doing(ActionKind::MoveTo) || (in_danger() && is_taken(in_.activity.action.target))) return;
         if (std::any_of(options_.begin(), options_.end(), [&](const Option& o) { return matches(o); })) return;
         // Приказное место он уже достиг, а отход без опасности окончен.
         if (!in_danger() || (in_.order.kind != OrderKind::None && inside_order(in_.activity.action.target) && inside_order(self_.pose.position))) return;
