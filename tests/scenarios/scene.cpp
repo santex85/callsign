@@ -55,6 +55,10 @@ Arsenal find_arsenal(const Catalog& catalog) {
     arsenal.rgd5 = find("РГД-5");
     arsenal.f1 = find("Ф-1");
     arsenal.mortar = find("82-мм миномёт");
+    if (!catalog.flares.empty()) {
+        arsenal.flare = FlareTypeId{0};
+        arsenal.flare_height_m = static_cast<float>(catalog.flares.front().numbers.at("burst_height_m").value);
+    }
     return arsenal;
 }
 

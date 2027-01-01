@@ -138,6 +138,19 @@ TEST_CASE("срыв снимает запреты, но только если о
     CHECK_FALSE(perform(sample, panic_of({"Спичка", "Лис"})).passed());
 }
 
+TEST_CASE("падение при осветительной мине засчитывается как разрешённое") {
+    const Sample sample = all_samples().at(8);
+    const char* text = "упал, когда взлетела осветительная мина";
+    const Report upright = perform(sample, {}), dropped = perform(sample, sample.accepted.front().change);
+    for (const Report* report : {&upright, &dropped}) {
+        const Rule* rule = find_rule(*report, text);
+        REQUIRE(rule);
+        CHECK(rule->kind == RuleKind::Allowed);
+        CHECK((rule->yes > 0) == (report == &dropped));
+        CHECK(report->passed());
+    }
+}
+
 TEST_CASE("на заглушках все десять запускаются и не проходят") {
     const Catalog& catalog = game_catalog();
     const auto scenarios = all_scenarios();
