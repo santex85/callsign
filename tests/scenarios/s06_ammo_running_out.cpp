@@ -11,6 +11,10 @@ constexpr int kStart = 4 * kMagazine;
 constexpr int kLongBurst = 10;      // треть магазина одной очередью; временное
 constexpr double kWindow = 20.0;    // по скольким секундам считаем темп; временное
 
+// Прижатым бойца держит одна пуля каждые 2-5 секунд (Сторр). Здесь он должен стрелять сам, поэтому огонь взят на редком краю:
+// в среднем пуля в пять секунд, то есть очередь из трёх пуль раз в пятнадцать. Какой темп обычен для боя, не нашли; временное.
+constexpr double kBurstEvery = 15.0;
+
 int ammo(const Moment& m) { return m.self.loadout.rounds_loaded + m.self.loadout.rounds_spare; }
 
 Scene build(const std::string&, const std::string& fighter, const Arsenal& arsenal, std::uint64_t seed) {
@@ -24,12 +28,14 @@ Scene build(const std::string&, const std::string& fighter, const Arsenal& arsen
     scene.subject().loadout.rounds_loaded = kMagazine;
     scene.subject().loadout.rounds_spare = kStart - kMagazine;
     // Восемь манекенов поднимаются по очереди: целей всегда поровну, и темп огня меняется не из-за них.
+    // Стреляют тоже по очереди, в таком порядке, чтобы стрелок в свой черёд был поднят.
+    constexpr int turn[8] = {0, 2, 1, 3, 4, 6, 5, 7};
     for (int i = 0; i < 8; ++i) {
         const double shift = i % 2 == 0 ? 0.0 : 6.0;
         scene.add_puppet({[=](double t) {
             const bool up = std::fmod(t + shift, 12.0) < 6.0;
             return pose_at({32.0f + 5.0f * static_cast<float>(i), 90.0f, 0.0f}, up ? Stance::Crouching : Stance::Prone, up, kSouth);
-        }, bursts(2.0, 600.0, 12.0, (12.0 - shift) + 0.3 * i)});
+        }, bursts(2.0, 600.0, 8 * kBurstEvery, turn[i] * kBurstEvery)});
     }
     return scene;
 }
