@@ -44,14 +44,17 @@ play() {
         sleep 1
       done > "$OUT/$name-gpu-percent.txt" ) &
     sampler=$!
-    trap 'kill "$sampler" 2>/dev/null || true' EXIT
+    game=
+    trap 'kill "$sampler" ${game:+"$game"} 2>/dev/null || true' EXIT
     trap 'exit 130' INT  # Ctrl+C останавливает весь замер, а не один прогон
     trap 'exit 143' TERM
     "$UE/Engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor" "$project" -game -Res="$RES" -ForceRes \
         -nosplash -nosound -unattended -abslog="$OUT/$name-log.txt" \
         -CallsignLib="$lib" -CallsignData="$root/data" -Out="$OUT/$name" \
         -Side="$2" -Battle="$3" -Quality="$4" -Fps="$5" -Threads="$THREADS" -Measure="$6" -Settle="$7" -Scene="${8:-map}" -Shadows="${9:-virtual}" \
-        > /dev/null 2>&1 || echo "игра закончилась с ошибкой, смотри $OUT/$name-log.txt" >&2
+        > /dev/null 2>&1 &
+    game=$!
+    wait "$game" || echo "игра закончилась с ошибкой, смотри $OUT/$name-log.txt" >&2
     kill "$sampler" 2>/dev/null || true
     trap - EXIT INT TERM
     [ -f "$OUT/$name-run.txt" ] && return 0
@@ -143,16 +146,23 @@ pair_runs() {
         paced nopauses "$side"
         paced quiet "$side" pauses
     done
+    busy=
+    unreal=
+    trap 'kill ${busy:+"$busy"} ${unreal:+"$unreal"} 2>/dev/null || true' EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
     ( while :; do :; done ) &
     busy=$!
     paced busythread 100 pauses
     kill "$busy"
+    busy=
     play bare-beside 1 still full 60 15 3 empty &
     unreal=$!
     sleep 25  # Unreal открывается и начинает рисовать
     for side in 100 500; do paced unreal "$side" pauses; done
     kill -0 "$unreal" 2>/dev/null || { echo "Unreal закрылся раньше, чем кончился бой рядом с ним" >&2; failed=1; }
     wait "$unreal" || failed=1
+    trap - EXIT INT TERM
     for side in 100 500; do paced quiet-again "$side" pauses; done  # не изменились ли условия за это время
     for file in "$OUT"/pair-*.csv; do
         awk -F, -v name="$(basename "$file" .csv)" 'NR > 2 { sum += $2; n++; if ($2 > most) most = $2; if ($6 != 0) mark = $6 }
@@ -181,9 +191,11 @@ quick)
     finish ;;
 look)
     [ -f "$module" ] && [ -f "$lib" ] || { echo "Сначала: unreal/probe.sh build" >&2; exit 1; }
-    exec "$UE/Engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor" "$project" -game -Res="$RES" -ForceRes \
+    "$UE/Engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor" "$project" -game -Res="$RES" -ForceRes \
         -nosplash -nosound -unattended -abslog="$build/look-log.txt" -CallsignLib="$lib" -CallsignData="$root/data" -Threads="$THREADS" \
-        -Watch -Side="${1:-100}" -Battle="${2:-battle}" -Quality="${3:-full}" > /dev/null 2>&1 ;;
+        -Watch -Side="${1:-100}" -Battle="${2:-battle}" -Quality="${3:-full}" > /dev/null 2>&1 || true
+    # Игра закрылась сама: сказать почему.
+    ! grep -E "LogProbe: Error|Fatal error" "$build/look-log.txt" >&2 ;;
 recheck)
     mkdir -p "$OUT"
     describe

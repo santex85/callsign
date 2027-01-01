@@ -99,7 +99,6 @@ TEST_CASE("залпы те же, что в замере ядра, и без па
     REQUIRE(opened.battle != nullptr);
     const auto steps = wait_for_end(opened.battle);
     REQUIRE(steps.size() == 100);
-    CHECK(steps.back().ended_s < 4.0);
 
     const Catalog catalog = make_data_loader()->load_catalog(CALLSIGN_DATA_DIR);
     scale::BigBattle big;
@@ -115,6 +114,17 @@ TEST_CASE("залпы те же, что в замере ядра, и без па
         CHECK(step.active == 40);
         if (step.tick % 20 == 0) CHECK(step.digest == plain.digest());
     }
+}
+
+TEST_CASE("без пауз бой не ждёт часов") {
+    callsign_wish wish = small(3.0);
+    wish.per_side = 2;
+    wish.no_pauses = 1;
+    const Opened opened(wish);
+    REQUIRE(opened.battle != nullptr);
+    const auto steps = wait_for_end(opened.battle);
+    REQUIRE(steps.size() == 60);
+    CHECK(steps.back().ended_s < 2.95);  // с паузами последний шаг раньше не начался бы
 }
 
 TEST_CASE("закрыть можно и посреди боя") {
