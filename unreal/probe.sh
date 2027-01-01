@@ -34,18 +34,32 @@ build_all() {
     fi
 }
 
+screen_locked() { ioreg -n Root -d 1 | grep -q '"CGSSessionScreenIsLocked"=Yes'; }
+
+# На заблокированном экране Unreal зависает, не открывшись на весь экран. Пока идёт замер, экран сам не гаснет.
+need_screen() {
+    ! screen_locked || { echo "Экран заблокирован: разблокируй Mac и запусти снова" >&2; exit 1; }
+    caffeinate -d -i -w $$ &
+}
+
+# Просит закрыться, через 5 секунд закрывает силой: Unreal, зависший при запуске, на просьбу не отвечает.
+stop() {
+    kill "$1" 2>/dev/null || return 0
+    for _ in 1 2 3 4 5; do
+        sleep 1
+        kill -0 "$1" 2>/dev/null || return 0
+    done
+    kill -9 "$1" 2>/dev/null || true
+}
+
 # имя, бойцов на сторону, бой, качество, предел кадров, секунд замера, ожидание, сцена (map, если не сказано), тени (virtual)
 play() {
     name="$1"
     echo "== $name"
-    # Загрузка видеокарты раз в секунду, прав администратора не нужно.
-    ( while :; do
-        ioreg -r -d 1 -c IOAccelerator | sed -n 's/.*"Device Utilization %"=\([0-9]*\).*/\1/p' | head -1
-        sleep 1
-      done > "$OUT/$name-gpu-percent.txt" ) &
-    sampler=$!
+    ! screen_locked || { echo "$name: экран заблокирован, не запускаю" >&2; return 1; }
+    sampler=
     game=
-    trap 'kill "$sampler" ${game:+"$game"} 2>/dev/null || true' EXIT
+    trap 'kill ${sampler:+"$sampler"} 2>/dev/null || true; [ -z "$game" ] || stop "$game"' EXIT
     trap 'exit 130' INT  # Ctrl+C останавливает весь замер, а не один прогон
     trap 'exit 143' TERM
     "$UE/Engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor" "$project" -game -Res="$RES" -ForceRes \
@@ -54,9 +68,21 @@ play() {
         -Side="$2" -Battle="$3" -Quality="$4" -Fps="$5" -Threads="$THREADS" -Measure="$6" -Settle="$7" -Scene="${8:-map}" -Shadows="${9:-virtual}" \
         > /dev/null 2>&1 &
     game=$!
+    # Загрузка видеокарты раз в секунду, прав администратора не нужно. Заодно предел времени: первый запуск собирает шейдеры, ему дольше.
+    case "$name" in warmup*) limit=900 ;; *) limit=$((180 + $6 + $7)) ;; esac
+    ( seconds=0
+      while [ "$seconds" -lt "$limit" ]; do
+        ioreg -r -d 1 -c IOAccelerator | sed -n 's/.*"Device Utilization %"=\([0-9]*\).*/\1/p' | head -1
+        sleep 1
+        seconds=$((seconds + 1))
+      done > "$OUT/$name-gpu-percent.txt"
+      echo "$name: не закончился за $limit с, закрываю" >&2
+      stop "$game" ) &
+    sampler=$!
     wait "$game" || echo "игра закончилась с ошибкой, смотри $OUT/$name-log.txt" >&2
     kill "$sampler" 2>/dev/null || true
     trap - EXIT INT TERM
+    ! screen_locked || { echo "$name: экран заблокировался, прогон не годится" >&2; return 1; }
     [ -f "$OUT/$name-run.txt" ] && return 0
     [ ! -f "$OUT/$name-error.txt" ] || cat "$OUT/$name-error.txt" >&2
     echo "нет результата: $name" >&2
@@ -184,6 +210,7 @@ build)
     mkdir -p "$build"
     build_all ;;
 quick)
+    need_screen
     mkdir -p "$OUT"
     describe
     mode=plan; quick_runs; mode=run
@@ -198,6 +225,7 @@ look)
     # Игра закрылась сама: сказать почему.
     ! grep -E "LogProbe: Error|Fatal error" "$build/look-log.txt" >&2 ;;
 recheck)
+    need_screen
     mkdir -p "$OUT"
     describe
     mode=plan; recheck_runs; mode=run
@@ -206,6 +234,7 @@ recheck)
     pair_runs
     finish ;;
 measure)
+    need_screen
     mkdir -p "$OUT"
     [ $# -gt 0 ] || set -- 100 200 500
     describe
