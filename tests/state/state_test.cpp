@@ -642,3 +642,35 @@ TEST_CASE("внутри разрешённых диапазонов любое �
         }
     }
 }
+
+TEST_CASE("дело отвлекает и тогда, когда под разрывом боец пригнулся") {
+    Life life("Мастер");
+    life.activity = doing(ActionKind::Peek);
+    life.run(300.0);
+    CHECK(life.state.occupied > 0.95f);
+    life.activity = doing(ActionKind::Wait);
+    life.step();
+    CHECK(life.state.occupied > 0.9f);
+    life.run(600.0);
+    CHECK(life.state.occupied < 0.05f);
+
+    // Смотрит 10 секунд из 15, но в миг разрыва всегда внизу. Второй всё время внизу.
+    const auto mean_fear = [](bool has_job) {
+        double sum = 0.0;
+        for (std::uint64_t seed = 1; seed <= 3; ++seed) {
+            Life l("Мастер");
+            l.seed = seed;
+            l.knowledge.threats = {threat(CanRespond::No, 0.8f)};
+            constexpr int cycle = 15 * kTicksPerSecond, ticks = 1200 * kTicksPerSecond;
+            for (int i = 0; i < ticks; ++i) {
+                const bool looks = has_job && i % cycle >= 3 * kTicksPerSecond && i % cycle < 13 * kTicksPerSecond;
+                l.activity = looks ? doing(ActionKind::Peek) : doing(ActionKind::Wait);
+                if (i % cycle == 0) l.step({bullet(12.0f, "82-мм миномёт")});
+                else l.step();
+                sum += l.state.fear / (3.0 * ticks);
+            }
+        }
+        return sum;
+    };
+    CHECK(mean_fear(true) < 0.9 * mean_fear(false));
+}
