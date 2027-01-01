@@ -295,6 +295,22 @@ TEST_CASE("вспышка не выдаёт, что пропавший враг 
     CHECK(other.known.contacts[0].last_position == Vec3{0, 40, 0});  // на глаз было точнее
 }
 
+TEST_CASE("вспышка без имени: приписана тому, кого боец там помнит, увиденным он от этого не становится") {
+    Head head;
+    head.feel({enemy(7, {0, 40, 0})});
+    head.wait(5.0);
+    SeenFighter seen = flash(7, {2, 42, 0}, 12.0f);
+    seen.subject.reset();
+    head.feel({seen});
+    REQUIRE(head.known.contacts.size() == 1);
+    CHECK(head.known.contacts[0].subject == FighterId{7});
+    CHECK(head.known.contacts[0].last_noticed == 1);
+    seen.position = {80, 10, 0};
+    head.feel({seen});
+    REQUIRE(head.known.contacts.size() == 2);
+    CHECK_FALSE(head.known.contacts[1].subject.has_value());
+}
+
 TEST_CASE("боец ошибается: чужой выстрел приписан тому, о ком он помнит, ложные шаги становятся человеком") {
     Head head;
     head.feel({enemy(7, {0, 40, 0})});
