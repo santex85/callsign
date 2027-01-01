@@ -782,6 +782,15 @@ TEST_CASE("на последних магазинах стреляет реже,
     CHECK(share(s, ActionKind::Shoot) == 0.0);
 }
 
+TEST_CASE("на открытом месте с пустым магазином перезаряжается, а не смотрит") {
+    Situation s;
+    s.as("Сыч").enemy(60.0f);
+    s.self.pose.stance = Stance::Prone;
+    s.self.loadout.rounds_loaded = 0;
+    CHECK(share(s, ActionKind::Reload) > 0.9);
+    CHECK(share(s, ActionKind::Peek) < 0.05);
+}
+
 TEST_CASE("только что поднялся: сразу не прячется, но срочному это не мешает") {
     Situation s;
     s.as("Сыч").in_trench().enemy(50.0f, false);
@@ -791,6 +800,12 @@ TEST_CASE("только что поднялся: сразу не прячетс�
     SUBCASE("магазин пуст") {
         s.self.loadout.rounds_loaded = 0;
         CHECK(share(s, ActionKind::Reload) > 0.9);
+    }
+    SUBCASE("замахнулся гранатой: стрелять вместо броска не начинает") {
+        s.self.loadout.grenades = 2;
+        s.knowledge.contacts.front().last_position = {50.0f, 42.0f, 0.0f};
+        s.doing(ActionKind::ThrowGrenade, 1.0f, {50.0f, 42.0f, 0.0f});
+        CHECK(share(s, [](const Decision& d) { return d.keep_current; }) > 0.9);
     }
     SUBCASE("сильно течёт кровь") {
         s.self.loadout.bandages = 2;

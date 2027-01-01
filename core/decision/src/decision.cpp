@@ -461,8 +461,9 @@ private:
 
     // Подняться над укрытием: общее для «выглянуть», «стрелять» и «бросить».
     void weigh_rising(Option& option) const {
-        // Высовывается ненадолго, остальное время лежит тут же: на открытом месте его достанут и тогда.
-        const float up = risk(option.action.stance, true, here_), down = risk(option.action.stance, false, here_);
+        // Высовывается ненадолго, остальное время прячется тут же: на открытом месте его достанут и тогда.
+        const float up = risk(option.action.stance, true, here_);
+        const float down = std::min({risk(Stance::Prone, false, here_), risk(Stance::Crouching, false, here_), risk(Stance::Standing, false, here_)});
         weigh_risk(option, down + (up - down) * n_.glance_share, "высунуться опасно");
         option.add(Argument::State, -n_.suppression_weight * state_.suppression, "прижат огнём");
         option.add(Argument::State, -n_.fresh_weight * (just_fired_at_ ? 1.0f : unit((state_.suppression - n_.fresh_from) / (1.0f - n_.fresh_from))), "пуля только что прошла рядом");
@@ -947,14 +948,15 @@ const Tick since = in_.clock.tick - running_ticks();
     }
 
     void commit() {
-        // Поднялся только что: сразу обратно не прячется и начатую очередь взглядом не обрывает. Остальному, что важнее,
-        // это не мешает: перезарядить пустой магазин, перевязаться, уйти.
+        // Поднялся только что: сразу обратно не прячется, и начатую очередь или бросок не меняет на другое такое же.
+        // Тому, что важнее, это не мешает: перезарядить пустой магазин, перевязаться, уйти.
         // На открытом месте не поднимаются, там под огнём падают. Пуля рядом решимость сбивает.
         const bool just_up = running_ && is_raised(in_.activity.action.kind) && in_.activity.elapsed_s < n_.commit_first_s && !incoming_ &&
                              !just_fired_at_ && (here_ || self_.pose.stance == Stance::Prone);
+        const bool busy = !doing(ActionKind::Peek);  // уже стреляет или замахнулся
         for (Option& option : options_) {
             option.current = matches(option);
-            if (just_up && (option.intent == Intent::Hide || (option.intent == Intent::Look && !option.current))) {
+            if (just_up && (option.intent == Intent::Hide || (busy && is_raised(option.action.kind) && !option.current))) {
                 option.add(Argument::State, -n_.commit_first, "только что поднялся", true);
             }
             if (!option.current || option.action.kind == ActionKind::Wait) continue;
