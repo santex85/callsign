@@ -58,10 +58,17 @@ struct ThreatType {
     ParameterTable numbers;
 };
 
+// Осветительная мина. Числа: burn_time_s, descent_mps, intensity_cd, burst_height_m.
+struct FlareType {
+    std::string name;
+    ParameterTable numbers;
+};
+
 struct Catalog {
     std::vector<WeaponType> weapons;
     std::vector<ThreatType> threats;
     BodyShapes body;
+    std::vector<FlareType> flares;
 };
 
 }  // namespace callsign

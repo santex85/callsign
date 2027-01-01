@@ -101,6 +101,9 @@ half_width_m = { min = 0, max = 2, provisional = "пример" }
 half_length_m = { min = 0, max = 2, provisional = "пример" }
 )";  // 6 строк
 
+const std::string flares = "[[flare]]\nname = \"Факел\"\n[flare.numbers]\n"
+                           "burn_time_s = { value = 30, min = 20, max = 40, provisional = \"пример\" }\n";
+
 const std::string body = body_marks + shape("standing", "false") + shape("standing", "true") +
                          shape("crouching", "false") + shape("crouching", "true") + shape("prone", "false") +
                          shape("prone", "true");
@@ -256,6 +259,7 @@ TEST_CASE("каталог: номера из common, остальные част
     dir.write("common/weapons.toml", weapons);
     dir.write("common/threats.toml", threats);
     dir.write("common/body.toml", body);
+    dir.write("common/flares.toml", flares);
     dir.write("ballistics/weapons.toml", R"([[weapon]]
 name = "Граната"
 [weapon.numbers]
@@ -283,6 +287,9 @@ danger = { value = 1, min = 0, max = 1, design = "пример" }
     CHECK(catalog.threats[0].saved_by == std::vector{Protection::Parapet, Protection::Smoke});
     CHECK(catalog.threats[0].can_respond == CanRespond::Yes);
     CHECK(catalog.threats[0].numbers.contains("danger"));
+    REQUIRE(catalog.flares.size() == 1);
+    CHECK(catalog.flares[0].name == "Факел");
+    CHECK(catalog.flares[0].numbers.at("burn_time_s").value == 30.0);
 }
 
 TEST_CASE("каталог: ошибки") {
@@ -326,6 +333,7 @@ TEST_CASE("размеры тела: читаются для каждой поз�
     dir.write("common/weapons.toml", weapons);
     dir.write("common/threats.toml", threats);
     dir.write("common/body.toml", replaced(body, "\"prone\"\nexposed = true\neye_m = 0.5", "\"prone\"\nexposed = true\neye_m = 0.55"));
+    dir.write("common/flares.toml", flares);
     const BodyShapes shapes = make_data()->load_catalog(dir.path()).body;
     CHECK(shapes.at(Stance::Prone, true).eye_m == 0.55f);
     const BodyShape& other = shapes.at(Stance::Standing, false);
@@ -355,6 +363,16 @@ TEST_CASE("размеры тела: ошибки") {
     check(replaced(body, "half_width_m = 0.2", "half_width_m = 0"), 13, "код принимает только");
     check(replaced(body, "exposed = false", "exposed = 0"), 9, "true или false");
     check(replaced(body, "\"crouching\"", "\"sitting\""), 24, "незнакомое слово sitting");
+}
+
+TEST_CASE("осветительная мина: число без пометки и лишнее поле не загружаются") {
+    const TempDir dir;
+    dir.write("common/weapons.toml", weapons);
+    dir.write("common/threats.toml", threats);
+    dir.write("common/body.toml", body);
+    const auto load = [&] { make_data()->load_catalog(dir.path()); };
+    check_error(dir.write("common/flares.toml", replaced(flares, ", provisional = \"пример\"", "")), 4, "ровно одна пометка", load);
+    check_error(dir.write("common/flares.toml", "[[flare]]\nname = \"Факел\"\nkind = \"mortar\"\n"), 3, "незнакомое поле kind", load);
 }
 
 TEST_CASE("бойцы: черты, снаряжение и состояние") {

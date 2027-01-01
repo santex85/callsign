@@ -58,6 +58,7 @@ inline void add(Digest& d, const std::string& v) {
 inline void add(Digest& d, FighterId v) { d.bits(v.value); }
 inline void add(Digest& d, WeaponId v) { d.bits(v.value); }
 inline void add(Digest& d, ThreatTypeId v) { d.bits(v.value); }
+inline void add(Digest& d, FlareTypeId v) { d.bits(v.value); }
 
 #define CALLSIGN_DIGEST(Type, ...)                 \
     inline void add(Digest& d, const Type& v) {    \
@@ -95,6 +96,7 @@ CALLSIGN_DIGEST(Hit, target, weapon, direction, wound)
 CALLSIGN_DIGEST(Explosion, weapon, position)
 CALLSIGN_DIGEST(Sound, kind, origin, radius)
 CALLSIGN_DIGEST(SelfAid, target, wound, stopped)
+CALLSIGN_DIGEST(FlareLit, type, position)
 CALLSIGN_DIGEST(Event, cause, body)
 
 #undef CALLSIGN_DIGEST

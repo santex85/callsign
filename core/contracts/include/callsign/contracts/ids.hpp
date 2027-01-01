@@ -24,6 +24,12 @@ struct ThreatTypeId {
     auto operator<=>(const ThreatTypeId&) const = default;
 };
 
+// Номер строки в каталоге осветительных мин (Catalog::flares).
+struct FlareTypeId {
+    std::uint32_t value = std::numeric_limits<std::uint32_t>::max();
+    auto operator<=>(const FlareTypeId&) const = default;
+};
+
 enum class Side : std::uint8_t { Ours, Theirs };
 
 }  // namespace callsign
