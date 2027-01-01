@@ -73,7 +73,7 @@ TEST_CASE("дальний путь кусками доводит туда же, 
     const Field& f = big();
     Random random(4, 1);
     double whole = 0.0, pieces = 0.0;
-    int found = 0, missing = 0;
+    int found = 0;
     for (int i = 0; i < 60; ++i) {
         const Vec3 from = random_place(f, random, 1, 199), to = random_place(f, random, 1, 199);
         if (f.touches(ground(from), 0.25f) || f.touches(ground(to), 0.25f)) continue;  // внутри дерева не стоят
@@ -83,7 +83,6 @@ TEST_CASE("дальний путь кусками доводит туда же, 
         REQUIRE(path.has_value() == walked.has_value());
         if (!path) {
             CHECK_FALSE(f.navigation->find_path_start({from, to}));
-            ++missing;
             continue;
         }
         whole += length_of(from, *path);
