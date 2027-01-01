@@ -40,10 +40,10 @@ TEST_CASE("в собранном бою путь обходит стену, а �
             Threat threat;
             threat.source = Vec3{50.0f, 90.0f, 0.0f};
             threat.direction = {0.0f, 1.0f, 0.0f};
-            threat.saved_by = {Protection::Parapet};
+            threat.saved_by.push_back(Protection::Parapet);
             threat.confidence = 1.0f;
             threat.danger = 1.0f;
-            fighter.knowledge.threats = {threat};
+            fighter.knowledge.threats.push_back(threat);
             if (wall) setup.map.obstacles.push_back({{45.0f, 55.0f, 0.0f}, {55.0f, 55.3f, 2.0f}, Material::Brick});
 
             Parts parts = assemble_parts({setup.map, catalog, CALLSIGN_DATA_DIR, {}});

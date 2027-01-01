@@ -63,7 +63,9 @@ private:
         std::vector<Node> nodes_;
     };
 
-    std::vector<Link> links(Vec2 point, bool leaving) const;
+    // leaving пуст: идут к точке, а не от неё.
+    std::vector<Link> links(Vec2 point, std::optional<GroundMap::Start> leaving) const;
+    std::vector<Link> starts() const;
     std::vector<Link> ends(Vec2 goal) const;
     struct Entry {
         double estimate;

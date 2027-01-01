@@ -1,6 +1,4 @@
 // Дальний путь кусками: find_path_start.
-#include <random>
-
 #include "field.hpp"
 
 using namespace field;
@@ -73,12 +71,12 @@ std::optional<float> go(const Field& f, Vec3 from, Vec3 to) {
 
 TEST_CASE("дальний путь кусками доводит туда же, куда целый, и почти той же длины") {
     const Field& f = big();
-    std::mt19937 random(4);
-    std::uniform_real_distribution<float> anywhere(1.0f, f.map.width_m() - 1.0f);
+    Random random(4, 1);
     double whole = 0.0, pieces = 0.0;
     int found = 0, missing = 0;
     for (int i = 0; i < 60; ++i) {
-        const Vec3 from = f.at(anywhere(random), anywhere(random)), to = f.at(anywhere(random), anywhere(random));
+        const Vec3 from = random_place(f, random, 1, 199), to = random_place(f, random, 1, 199);
+        if (f.touches(ground(from), 0.25f) || f.touches(ground(to), 0.25f)) continue;  // внутри дерева не стоят
         CAPTURE(i);
         const auto path = f.navigation->find_path({from, to});
         const auto walked = go(f, from, to);
@@ -93,18 +91,19 @@ TEST_CASE("дальний путь кусками доводит туда же, 
         CHECK(*walked < 1.25f * length_of(from, *path) + 2.0f);
         ++found;
     }
-    CHECK(found > 50);
+    CHECK(found > 40);
     CHECK(pieces < 1.03 * whole);
 }
 
 TEST_CASE("до близкой цели кусок это весь путь") {
     const Field& f = big();
-    std::mt19937 random(7);
-    std::uniform_real_distribution<float> place(30.0f, 170.0f), near(-8.0f, 8.0f);
+    Random random(7, 1);
     int compared = 0;
     for (int i = 0; i < 100; ++i) {
-        const float x = place(random), y = place(random);
-        const PathQuery query{f.at(x, y), f.at(x + near(random), y + near(random))};
+        const Vec3 from = random_place(f, random, 30, 170);
+        const float x = from.x + random.between(-8, 8);
+        const float y = from.y + random.between(-8, 8);
+        const PathQuery query{from, f.at(x, y)};
         const auto path = f.navigation->find_path(query);
         if (path && length_of(query.from, *path) > 20.0f) continue;
         CHECK(f.navigation->find_path_start(query) == path);
@@ -128,6 +127,16 @@ TEST_CASE("дальний путь обходит длинную стену, а 
     REQUIRE(walked);
     CHECK(*walked < 1.05f * length_of(from, *path));
     CHECK_FALSE(f.navigation->find_path_start({from, f.at(23, 153)}));
+}
+
+TEST_CASE("дальний путь не срезает угол высокой стенки") {
+    Field f(make_flat_map(100, 100));
+    f.dig({30, 50}, {100, 51}, 2.6f);  // вал, который не взять: идти вокруг его левого угла
+    f.build();
+    for (float x = 31.0f; x < 90.0f; x += 7.0f) {
+        CAPTURE(x);
+        CHECK(go(f, f.at(x, 40), f.at(x + 5.0f, 60)));
+    }
 }
 
 TEST_CASE("промежуточная точка не оказывается рядом с целью") {

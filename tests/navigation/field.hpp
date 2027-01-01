@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "callsign/contracts/random.hpp"
 #include "callsign/data/loader.hpp"
 #include "callsign/navigation/navigation.hpp"
 #include "callsign/terrain/terrain.hpp"
@@ -114,14 +115,24 @@ struct Field {
             if (std::hypot(area.center.x - place.x, area.center.y - place.y) <= area.radius_m) return true;
         }
         const float reach = number("edge_m") + map.cell_m;
-        for (float y = place.y - reach; y <= place.y + reach; y += 0.125f) {
-            for (float x = place.x - reach; x <= place.x + reach; x += 0.125f) {
-                if (terrain->contains({x, y}) && terrain->visibility({eye, at(x, y) + Vec3{0, 0, 0.06f}, RayKind::Sight}).visible) return true;
+        // Сначала крупно, потом мелко: видимый клочок бывает уже крупного шага.
+        for (const float step : {0.125f, 0.05f}) {
+            for (float y = place.y - reach; y <= place.y + reach; y += step) {
+                for (float x = place.x - reach; x <= place.x + reach; x += step) {
+                    if (terrain->contains({x, y}) && terrain->visibility({eye, at(x, y) + Vec3{0, 0, 0.06f}, RayKind::Sight}).visible) return true;
+                }
             }
         }
         return false;
     }
 };
+
+// Числа берём по одному: порядок аргументов функции в C++ не задан, и на разных компиляторах выходили бы разные места.
+inline Vec3 random_place(const Field& field, Random& random, float low, float high) {
+    const float x = random.between(low, high);
+    const float y = random.between(low, high);
+    return field.at(x, y);
+}
 
 inline Field flat() { return Field(make_flat_map(100.0f, 100.0f)); }
 
