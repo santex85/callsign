@@ -354,6 +354,41 @@ TEST_CASE("с длинной очередью бой тот же при любо
     }
 }
 
+TEST_CASE("угроз несколько: боец узнаёт и о местах, которые спасают не от всех") {
+    struct Asked final : callsign::Navigation {
+        mutable std::mutex lock;
+        mutable std::vector<bool> partial;
+        std::optional<std::vector<Vec3>> find_path(const PathQuery& query) const override { return std::vector{query.to}; }
+        std::vector<CoverSpot> find_cover(const CoverQuery& query) const override {
+            const std::lock_guard guard(lock);
+            partial.push_back(query.include_partial);
+            return {};
+        }
+    };
+    const auto asked = [](std::size_t threats) {
+        Script script;
+        script.threats = [threats](Tick) {
+            Threat threat;
+            threat.direction = {0, 1, 0};
+            threat.confidence = 1.0f;
+            threat.danger = 0.5f;
+            return std::vector<Threat>(threats, threat);
+        };
+        Parts parts = lively::make_parts();
+        parts.knowledge = std::make_unique<ScriptedKnowledge>(script);
+        auto owned = std::make_unique<Asked>();
+        const Asked& navigation = *owned;
+        parts.navigation = std::move(owned);
+        BattleSetup setup;
+        setup.fighters.emplace_back();
+        Battle battle(std::move(setup), std::move(parts), lively::make_catalog(), {});
+        battle.step();
+        return navigation.partial;
+    };
+    CHECK(asked(1) == std::vector{false});
+    CHECK(asked(2) == std::vector{true});  // и ищет один раз, а не два
+}
+
 TEST_CASE("плохие настройки поиска укрытий отвергаются") {
     const auto with = [](auto change) {
         LoopSettings settings;

@@ -533,6 +533,63 @@ TEST_CASE("погибший и почти забытый свой огню не 
     CHECK(share(s, ActionKind::Shoot) == 0.0);
 }
 
+TEST_CASE("свой, которого давно не видел, стрелять не запрещает, но и не забыт") {
+    const auto with_friend = [](float error_m) {
+        Situation s;
+        s.in_trench().enemy(50.0f);
+        s.doing(ActionKind::Peek, 1.0f, {50.0f, 70.0f, 0.0f});
+        Contact friendly;
+        friendly.subject = FighterId{3};
+        friendly.side = Side::Ours;
+        friendly.confidence = 1.0f;
+        friendly.last_position = {50.0f, 45.0f, 0.0f};
+        friendly.position_error_m = error_m;
+        s.knowledge.contacts.push_back(friendly);
+        return s;
+    };
+    CHECK(share(with_friend(1.0f), ActionKind::Shoot) == 0.0);  // видел только что: он там и есть
+    CHECK(share(with_friend(50.0f), ActionKind::Shoot) > 0.9);  // мог уйти куда угодно
+    const auto wish = [&](float error_m) {
+        const Decision d = with_friend(error_m).decide();
+        if (d.action.kind == ActionKind::Shoot) return d.score;
+        const RejectedOption* shot = rejected(d, ActionKind::Shoot);
+        REQUIRE(shot);
+        return shot->score;
+    };
+    CHECK(wish(10.0f) < wish(25.0f));
+    CHECK(wish(25.0f) < wish(50.0f));
+}
+
+TEST_CASE("начал целиться: не бросает перед самым выстрелом, как бы долго ни вставал") {
+    Situation s;
+    s.in_trench().enemy(70.0f, false, 0.6f);  // пока вставал, потерял его из виду
+    s.state.suppression = 0.85f;
+    for (const float elapsed : {0.5f, 2.0f, 2.7f, 3.5f}) {
+        CAPTURE(elapsed);
+        s.doing(ActionKind::Shoot, elapsed, {50.0f, 90.0f, 0.0f}, Stance::Standing);
+        s.since_shot_s.reset();
+        CHECK(share(s, ActionKind::Shoot) > 0.9);
+        s.since_shot_s = elapsed + 5.0f;  // стрелял, но до этого
+        CHECK(share(s, ActionKind::Shoot) > 0.9);
+    }
+}
+
+TEST_CASE("враг рядом и его не видно: на дне не отлёживается, а испуганный отлёживается") {
+    const auto rises = [](const Decision& d) { return d.action.kind == ActionKind::Peek || d.action.kind == ActionKind::Shoot; };
+    const auto lying = [&](float metres, float fear) {
+        Situation s;
+        s.in_trench().enemy(metres, false, 0.6f);
+        s.self.pose.stance = Stance::Prone;
+        s.state.suppression = 0.3f;
+        s.state.fear = fear;
+        s.doing(ActionKind::Wait, 1.0f, {}, Stance::Prone);
+        return share(s, rises);
+    };
+    CHECK(lying(12.0f, 0.0f) > 0.9);
+    CHECK(lying(70.0f, 0.0f) < 0.5);
+    CHECK(lying(12.0f, 0.8f) < 0.5);
+}
+
 TEST_CASE("погибший свой не держит на месте") {
     Situation s;
     s.in_trench().way_back().enemy(25.0f, false, 1.0f, 0.9f);
