@@ -129,6 +129,7 @@ private:
     static Merit merit(const Shelter& shelter);
     static CoverSpot describe(Vec3 p, const Shelter& shelter);
 
+    class Search;  // один поиск, cover_search.cpp
     template <class Visit>
     void for_each_place(Vec2 center, double radius_m, Visit&& visit) const;
 
