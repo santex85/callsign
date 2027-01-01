@@ -9,6 +9,7 @@
 #include "callsign/journal/journal.hpp"
 #include "callsign/knowledge/stub.hpp"
 #include "callsign/navigation/stub.hpp"
+#include "callsign/perception/perception.hpp"
 #include "callsign/perception/stub.hpp"
 #include "callsign/state/stub.hpp"
 #include "callsign/terrain/terrain.hpp"
@@ -44,7 +45,10 @@ Parts assemble_parts(const AssemblyInput& input) {
     Parts parts;
     parts.terrain = make_terrain(input.map);
     parts.navigation = make_stub_navigation();
-    parts.perception = make_stub_perception();
+    // Без папки данных нет ни чисел, ни размеров тела: смотреть и слушать нечем.
+    parts.perception = input.data_dir.empty()
+                           ? make_stub_perception()
+                           : make_perception(*parts.terrain, input.catalog.body, part_numbers(input, "perception"));
     parts.knowledge = make_stub_knowledge();
     parts.state = make_stub_state();
     parts.decision = make_stub_decision();
