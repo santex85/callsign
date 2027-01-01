@@ -84,14 +84,13 @@ struct GridSize {
     std::int64_t row(double y) const { return place(y, cell_m, rows); }
 };
 
-// Обходит клетки под лучом по порядку. Обе функции возвращают true, чтобы остановиться.
+// Обходит клетки под лучом по порядку. face: через какую грань луч вошёл в начало span. Обе функции возвращают true, чтобы остановиться.
 //   visit(x, y, span, face): луч прошёл по клетке.
 //   corner(ax, ay, bx, by, t, face): луч прошёл ровно через угол, между клетками a и b.
 template <class Visit, class Corner>
-void walk(const GridSize& grid, const Ray& ray, Span span, Visit&& visit, Corner&& corner) {
+void walk(const GridSize& grid, const Ray& ray, Span span, Face face, Visit&& visit, Corner&& corner) {
     std::int64_t x = grid.column(ray.at(0, span.begin));
     std::int64_t y = grid.row(ray.at(1, span.begin));
-    Face face;
     if (ray.is_point) {
         if (grid.has(x, y)) visit(x, y, span, face);
         return;
@@ -168,14 +167,14 @@ public:
 
         Hit first;
         walk(
-            blocks_grid_, ray, on_map,
+            blocks_grid_, ray, on_map, map_edge,
             [&](std::int64_t x, std::int64_t y, Span span, Face) {
                 const Block& block = blocks_[blocks_grid_.index(x, y)];
-                for (const std::uint32_t id : block.obstacles) hit_obstacle(ray, query.ray, on_map, obstacles_[id], first);
+                for (const std::uint32_t id : block.obstacles) hit_obstacle(ray, query.ray, on_map, map_edge, obstacles_[id], first);
                 // Запас в 1 мм, чтобы угол на границе блоков попал внутрь обхода клеток.
                 const double margin = 1000.0 * ray.touch;
                 const Span wide{std::max(on_map.begin, span.begin - margin), std::min(on_map.end, span.end + margin)};
-                if (ray.lowest(wide.begin, wide.end) < block.top) hit_ground(ray, wide, first);
+                if (ray.lowest(wide.begin, wide.end) < block.top) hit_ground(ray, wide, wide.begin == on_map.begin ? map_edge : Face{}, first);
                 return first.t <= span.end;
             },
             [](auto&&...) { return false; });
@@ -231,9 +230,8 @@ private:
         }
     }
 
-    static void hit_obstacle(const Ray& ray, RayKind kind, Span span, const Obstacle& o, Hit& first) {
+    static void hit_obstacle(const Ray& ray, RayKind kind, Span span, Face face, const Obstacle& o, Hit& first) {
         if (kind == RayKind::Bullet && o.material == Material::Foliage) return;
-        Face face;
         if (!clip(ray, 0, o.min.x, o.max.x, span, face) || !clip(ray, 1, o.min.y, o.max.y, span, face) ||
             !clip(ray, 2, o.min.z, o.max.z, span, face)) {
             return;
@@ -241,7 +239,7 @@ private:
         if (span.begin < first.t) first = {span.begin, face, Blocker::Obstacle, o.material};
     }
 
-    void hit_ground(const Ray& ray, Span span, Hit& first) const {
+    void hit_ground(const Ray& ray, Span span, Face entry, Hit& first) const {
         const auto stop = [&](double t, Face face) {
             if (t <= first.t) first = {t, face, Blocker::Ground, Material::Soil};
             return true;
@@ -250,7 +248,7 @@ private:
             return cells_.has(x, y) && z < heights_[cells_.index(x, y)] - height_slack_m;
         };
         walk(
-            cells_, ray, span,
+            cells_, ray, span, entry,
             [&](std::int64_t x, std::int64_t y, Span cell, Face face) {
                 if (!solid_at(x, y, ray.lowest(cell.begin, cell.end))) return false;
                 if (solid_at(x, y, ray.at(2, cell.begin))) return stop(cell.begin, face);  // упёрся в стенку

@@ -299,6 +299,38 @@ TEST_CASE("за краем карты ничего не мешает, на ка�
     check_point(shell.blocked_at, {25, 5, 0});
 }
 
+TEST_CASE("стенка на самом краю карты: точка попадания отступает наружу") {
+    MapDesc map = flat();
+    strip(map, 0.0f, 0.25f, 3.0f);
+    map.obstacles.push_back({{49, 0, 0}, {50, 5, 2}, Material::Brick});
+    map.obstacles.push_back({{20, -1, 0}, {21, 1, 2}, Material::Brick});  // торчит за край
+    const auto terrain = make_terrain(map);
+    const auto ground_hit = terrain->visibility({{-5, 5, 1}, {5, 5, 1}});
+    CHECK(ground_hit.blocker == Blocker::Ground);
+    CHECK(ground_hit.blocked_at.x < 0.0f);
+    check_point(ground_hit.blocked_at, {0, 5, 1});
+    const Vec3 box = terrain->visibility({{55, 2, 1}, {40, 2, 1}}).blocked_at;
+    CHECK(box.x > 50.0f);
+    check_point(box, {50, 2, 1});
+    const Vec3 cut = terrain->visibility({{20.5f, -5, 1}, {20.5f, 5, 1}}).blocked_at;
+    CHECK(cut.y < 0.0f);
+    check_point(cut, {20.5f, 0, 1});
+    // От места попадания назад видно.
+    CHECK(sees(*terrain, ground_hit.blocked_at, {-5, 5, 1}));
+    CHECK(sees(*terrain, box, {55, 2, 1}));
+}
+
+TEST_CASE("луч в плоскости боковой стенки: граница принадлежит клетке и коробке, у которых она нижняя") {
+    MapDesc map = flat();
+    strip(map, 10.0f, 11.0f, 0.55f);
+    map.obstacles.push_back({{20, 0, 0}, {21, 25, 2}, Material::Brick});
+    const auto terrain = make_terrain(map);
+    CHECK_FALSE(sees(*terrain, {10, 1, 0.3f}, {10, 20, 0.3f}));
+    CHECK(sees(*terrain, {11, 1, 0.3f}, {11, 20, 0.3f}));
+    CHECK_FALSE(sees(*terrain, {20, 1, 1}, {20, 20, 1}));
+    CHECK(sees(*terrain, {21, 1, 1}, {21, 20, 1}));
+}
+
 TEST_CASE("ошибка в карте или точке не проходит молча") {
     const auto broken = [](auto change) {
         MapDesc map = flat(10, 2, 2);
@@ -429,4 +461,19 @@ TEST_CASE("случайные лучи: ответ совпадает с про�
     // Проверка не пустая: есть и закрытые, и открытые лучи.
     CHECK(blocked > 300);
     CHECK(blocked < 2700);
+}
+
+TEST_CASE("случайные лучи: точка попадания никогда не внутри твёрдого") {
+    const auto terrain = make_terrain(rough(80));
+    Dice dice;
+    int checked = 0;
+    for (int i = 0; i < 5000; ++i) {
+        CAPTURE(i);
+        const auto query = random_ray(dice, i);
+        const auto got = terrain->visibility(query);
+        if (got.visible || got.blocked_at == query.from) continue;  // начался внутри твёрдого
+        ++checked;
+        REQUIRE(terrain->visibility({got.blocked_at, got.blocked_at, query.ray}).visible);
+    }
+    CHECK(checked > 1000);
 }
