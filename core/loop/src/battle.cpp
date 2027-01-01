@@ -4,11 +4,11 @@
 #include <cmath>
 #include <stdexcept>
 #include <string>
-#include <tuple>
 #include <utility>
 
 #include "callsign/contracts/body_shape.hpp"
 #include "callsign/contracts/digest.hpp"
+#include "turns.hpp"
 
 namespace callsign {
 namespace {
@@ -211,49 +211,39 @@ Battle::CoverNeed Battle::cover_need(const CoverMemory& memory, const Thought& t
 
 // Раздаёт поиски этого шага в одном потоке, поэтому от числа потоков ответ не зависит.
 void Battle::share_cover_searches() {
-    struct Request {
-        std::size_t index;
-        Tick waited;
-        bool overdue, urgent, under_fire;
-        float danger;
-        float lot;  // при равной опасности жребий, а не номер: иначе одна сторона всегда была бы первой
-    };
     const RandomSource random(setup_.seed, clock_.tick);
-    std::vector<Request> requests;
+    std::vector<Turn> turns;
     std::size_t urgent = 0;
     for (std::size_t i = 0; i < thoughts_.size(); ++i) {
         const Thought& thought = thoughts_[i];
         if (thought.need == CoverNeed::None) continue;
-        Request request{i, 0, false, thought.need == CoverNeed::Urgent, thought.under_fire, 0.0f,
-                        random.stream(RandomUse::Turn, bodies_[i].id).unit()};
-        if (const Tick since = cover_memory_[i].urgent_since; since >= 0) request.waited = clock_.tick - since;
-        request.overdue = request.waited >= settings_.cover_wait_ticks;
-        for (const Threat& threat : thought.knowledge.threats) request.danger = std::max(request.danger, threat.danger * threat.confidence);
-        urgent += request.urgent;
-        requests.push_back(request);
+        const Tick since = cover_memory_[i].urgent_since;
+        const Tick waited = since >= 0 ? clock_.tick - since : 0;
+        Turn turn;
+        turn.index = i;
+        turn.must = waited >= settings_.cover_wait_ticks;
+        // Сначала под огнём, потом у кого вышел срок, потом остальные срочные. Обновить список можно и позже.
+        turn.rank = thought.under_fire ? 0 : turn.must ? 1 : thought.need == CoverNeed::Urgent ? 2 : 3;
+        for (const Threat& threat : thought.knowledge.threats) turn.weight = std::max(turn.weight, threat.danger * threat.confidence);
+        turn.waited = static_cast<float>(waited);
+        turn.lot = random.stream(RandomUse::Turn, bodies_[i].id).unit();
+        turns.push_back(turn);
+        urgent += thought.need == CoverNeed::Urgent;
     }
-    std::sort(requests.begin(), requests.end(), [](const Request& a, const Request& b) {
-        return std::tuple(!a.under_fire, !a.overdue, !a.urgent, -a.danger, -a.waited, a.lot, a.index) <
-               std::tuple(!b.under_fire, !b.overdue, !b.urgent, -b.danger, -b.waited, b.lot, b.index);
-    });
     // Очередь длиннее обычного расходится ровно, а не разом, когда у всех выйдет срок.
     const auto wait = static_cast<std::size_t>(settings_.cover_wait_ticks);
-    const std::size_t room = std::max<std::size_t>(settings_.cover_searches_per_tick, (urgent + wait - 1) / wait);
-    deciding_.clear();
-    for (std::size_t k = 0; k < requests.size(); ++k) {
-        const Request& request = requests[k];
-        if (k < room || request.overdue) {
-            thoughts_[request.index].search = true;
-            deciding_.push_back(request.index);
-            stats_.longest_cover_wait = std::max(stats_.longest_cover_wait, request.waited);
-        } else if (request.urgent && request.waited == 0) {
-            ++stats_.cover_delayed;
-        }
+    deciding_ = take_turns(std::move(turns), std::max<std::size_t>(settings_.cover_searches_per_tick, (urgent + wait - 1) / wait));
+    for (const std::size_t i : deciding_) {
+        thoughts_[i].search = true;
+        const Tick since = cover_memory_[i].urgent_since;
+        if (since >= 0) stats_.longest_cover_wait = std::max(stats_.longest_cover_wait, clock_.tick - since);
     }
     stats_.cover_searches += deciding_.size();
     stats_.most_cover_searches = std::max(stats_.most_cover_searches, static_cast<std::uint32_t>(deciding_.size()));
     for (std::size_t i = 0; i < thoughts_.size(); ++i) {
-        if (!thoughts_[i].decides || thoughts_[i].search) continue;
+        if (thoughts_[i].search) continue;
+        stats_.cover_delayed += thoughts_[i].need == CoverNeed::Urgent && cover_memory_[i].urgent_since < 0;
+        if (!thoughts_[i].decides) continue;
         deciding_.push_back(i);
         stats_.cover_reused += !thoughts_[i].knowledge.threats.empty() && cover_memory_[i].searched_at >= 0;
     }
