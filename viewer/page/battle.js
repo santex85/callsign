@@ -239,7 +239,7 @@ function openBattle(film) {
         if (m.cause < 0 || m.cause === m.target || fighters[m.cause].side !== fighters[m.target].side) continue;
         put(m.cause + '>' + m.target, m.tick, m.cause, () => {
           const idea = battle.known(m.cause, m.tick).contacts.find(c => c.subject === m.target);
-          return 'Попал в своего: ' + fighters[m.target].name + ' (' + (!idea ? 'о нём не знал' : idea.side < 0 ? 'не понял, чей он'
+          return 'Попал в своего: ' + fighters[m.target].name + ' (' + (!idea ? 'не знал, что это он' : idea.side < 0 ? 'не понял, чей он'
             : idea.side === fighters[m.cause].side ? 'знал, что свой' : 'принял за врага') + ')';
         }, ', всего попаданий: ', true);
       }

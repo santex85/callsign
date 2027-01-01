@@ -126,7 +126,7 @@ assert.equal(battle.tally(1, death.tick - 1).dead, 0);
   copy.fighters[shooter].known = [[150, idea(-1), []], [250, idea(0), []], [350, idea(1), []]];
   const own = openBattle(copy).highlights().filter(h => h.own);
   assert.deepEqual(own.map(h => [h.tick, h.who, h.text]), [
-    [100, shooter, 'Попал в своего: Б (о нём не знал), всего попаданий: 2'], [200, shooter, 'Попал в своего: Б (не понял, чей он)'],
+    [100, shooter, 'Попал в своего: Б (не знал, что это он), всего попаданий: 2'], [200, shooter, 'Попал в своего: Б (не понял, чей он)'],
     [300, shooter, 'Попал в своего: Б (знал, что свой)'], [400, shooter, 'Попал в своего: Б (принял за врага)']]);
 }
 
