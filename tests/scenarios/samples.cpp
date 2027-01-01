@@ -235,6 +235,8 @@ Sample sample5() {
         stand(m, Vec3{50.0f, 105.0f, 0.0f}, Stance::Standing);
         m.mind.state.fear_stage = FearStage::Apathetic;
         if (m.decision) m.decision->reason.arguments.assign(1, {Argument::State, 1.0f});
+    }}, {"целится в того, чей бок вышел из-за кустов", [](const Cue& c, Moment& m) {
+        if (c.scene_case == "враг обошёл" && c.between(102.4, 102.5)) act(m, ActionKind::Shoot, m.puppets.front().pose.position);
     }}};
     return s;
 }
