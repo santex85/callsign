@@ -368,6 +368,11 @@ Sample sample9() {
     }, {}, {}};
     s.violations = {
         {"осветительная мина загорелась", [](const Cue&, Moment& m) { drop<FlareLit>(m); }},
+        {"срыв случается редко: ночь, не спал, осветительная мина", [](const Cue& c, Moment& m) {
+            if (c.scene_case != "ночь, не спал, осветительная мина" || (c.fighter != "Спичка" && c.fighter != "Лис")) return;
+            m.mind.state.fear_stage = FearStage::Apathetic;
+            if (m.decision) m.decision->reason.arguments.assign(1, {Argument::State, 1.0f});
+        }},
         {"отдохнул за пять минут", [](const Cue& c, Moment& m) { if (c.t > 200) m.mind.state.fatigue = 0.1f; }},
         {"идёт к позиции, даже без сна", [=](const Cue&, Moment& m) {
             stand(m, from, Stance::Standing);

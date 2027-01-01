@@ -11,7 +11,7 @@ bool mentions_state(const Reason& reason) {
 }
 
 // Правила, общие для всех сценариев.
-void judge_common(const Run& run, Report& report) {
+void judge_common(const Run& run, bool apart, Report& report) {
     bool silent = false, unexplained_break = false, broke = false;
     for (const Moment& m : run.moments) {
         const bool apathetic = m.mind.state.fear_stage == FearStage::Apathetic;
@@ -22,7 +22,7 @@ void judge_common(const Run& run, Report& report) {
     }
     report.forbidden("поступок без короткой причины", silent);
     report.forbidden("сорвался, а состояния среди причин нет", unexplained_break);
-    report.measure("доля сорвавшихся", broke ? 1.0 : 0.0);
+    report.measure(apart ? "доля сорвавшихся, отдельно" : "доля сорвавшихся", broke ? 1.0 : 0.0);
 }
 
 }  // namespace
@@ -36,13 +36,20 @@ void judge_run(const Scenario& scenario, const Run& run, Report& report) {
     report.begin_run(run.scene_case, run.fighter, run.seed);
     const std::string& missing = run.scene.arsenal.missing;
     report.situation("оружие сценария есть в каталоге", missing.empty());
-    judge_common(run, report);
+    const bool apart = std::any_of(scenario.cases.begin(), scenario.cases.end(),
+                                   [&](const SceneCase& c) { return c.apart && c.name == run.scene_case; });
+    judge_common(run, apart, report);
     scenario.judge(run, report);
 }
 
 void finish_report(const Scenario& scenario, Report& report) {
     report.end_runs();
     report.required("срыв случается редко", report.mean("доля сорвавшихся") < scenario.breakdowns_below);
+    for (const SceneCase& each : scenario.cases) {
+        if (!each.apart) continue;
+        report.required("срыв случается редко: " + each.name,
+                        report.mean("доля сорвавшихся, отдельно", each.name) < scenario.breakdowns_below);
+    }
     scenario.compare(report);
 }
 

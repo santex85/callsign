@@ -123,7 +123,7 @@ void compare(Report& report) {
 }  // namespace
 
 Scenario second_night_awake() {
-    return {9, "Вторые сутки без сна, движение в темноте", {{kTired, {}}, {kFlare, {}}, {kRested, {}}, {kDay, {}}, {kShootTired, {}}, {kShootRested, {}}, {kPause, {}}}, 10, build, judge,
+    return {9, "Вторые сутки без сна, движение в темноте", {{kTired, {}}, {kFlare, {}, true}, {kRested, {}}, {kDay, {}}, {kShootTired, {}}, {kShootRested, {}}, {kPause, {}}}, 10, build, judge,
             compare,
             "Этап 2: забыть часть приказа и переспросить."};
 }
