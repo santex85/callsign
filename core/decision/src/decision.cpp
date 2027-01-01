@@ -462,7 +462,8 @@ private:
     // Подняться над укрытием: общее для «выглянуть», «стрелять» и «бросить».
     void weigh_rising(Option& option) const {
         // Высовывается ненадолго, остальное время прячется тут же: на открытом месте его достанут и тогда.
-        const float up = risk(option.action.stance, true, here_);
+        // Ниже, чем сейчас, действие его не опустит: кто стоит, тот стоя и стреляет. Меньшая поза выше.
+        const float up = risk(std::min(option.action.stance, self_.pose.stance), true, here_);
         const float down = std::min({risk(Stance::Prone, false, here_), risk(Stance::Crouching, false, here_), risk(Stance::Standing, false, here_)});
         weigh_risk(option, down + (up - down) * n_.glance_share, "высунуться опасно");
         option.add(Argument::State, -n_.suppression_weight * state_.suppression, "прижат огнём");
@@ -969,8 +970,11 @@ const Tick since = in_.clock.tick - running_ticks();
                 default: return true;
             }
         };
+        // Ложится или пригибается: это меньше секунды, и на полпути стрелять не встаёт.
+        const bool going_down = doing(ActionKind::ChangeStance) && in_.activity.elapsed_s < n_.commit_first_s;
         for (Option& option : options_) {
             option.current = matches(option);
+            if (going_down && is_raised(option.action.kind)) option.add(Argument::State, -n_.commit_first, "уже ложится", true);
             if (just_up && !option.current && can_wait(option)) option.add(Argument::State, -n_.commit_first, "только что поднялся", true);
             if (!option.current || option.action.kind == ActionKind::Wait) continue;
             option.add(Argument::Character, n_.commit_weight * factor(traits_.discipline, n_.commit_discipline), "начатое доводит до конца", true);

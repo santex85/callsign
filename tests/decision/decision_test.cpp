@@ -784,6 +784,30 @@ TEST_CASE("на последних магазинах стреляет реже,
     CHECK(share(s, ActionKind::Shoot) == 0.0);
 }
 
+TEST_CASE("на открытом месте под огнём стоящий перестаёт стрелять раньше, чем лежащий") {
+    Situation s;
+    s.as("Сыч").enemy(60.0f, true, 1.0f, 1.0f);
+    const auto stops_at = [&](Stance stance) {
+        s.self.pose.stance = stance;
+        for (s.state.suppression = 0.0f; s.state.suppression < 1.0f; s.state.suppression += 0.05f) {
+            if (share(s, ActionKind::Shoot) < 0.5) break;
+        }
+        return s.state.suppression;
+    };
+    CHECK(stops_at(Stance::Standing) + 0.1f < stops_at(Stance::Prone));
+}
+
+TEST_CASE("начал ложиться: на полпути стрелять не встаёт") {
+    Situation s;
+    s.as("Сыч").enemy(60.0f);
+    s.doing(ActionKind::ChangeStance, 0.5f, {}, Stance::Prone);
+    CHECK(share(s, [](const Decision& d) { return d.keep_current; }) > 0.9);
+    // Лёг: стреляет.
+    s.self.pose.stance = Stance::Prone;
+    s.doing(ActionKind::ChangeStance, 1.0f, {}, Stance::Prone, ActionPhase::Done);
+    CHECK(share(s, ActionKind::Shoot) > 0.9);
+}
+
 TEST_CASE("на открытом месте с пустым магазином перезаряжается, а не смотрит") {
     Situation s;
     s.as("Сыч").enemy(60.0f);
