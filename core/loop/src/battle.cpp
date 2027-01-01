@@ -175,7 +175,7 @@ Battle::Thought Battle::think(std::size_t index) const {
     }
 
     thought.state = parts_.state->update({clock_, random.stream(RandomUse::State, body.id), mind.character, mind.state,
-                                          thought.knowledge, mind.activity, inbox.own_events});
+                                          thought.knowledge, mind.activity, inbox.own_events, body.side});
     if (thought.state.condition != Condition::Active) return thought;
 
     const bool on_schedule = clock_.tick >= thought.schedule.next_think;

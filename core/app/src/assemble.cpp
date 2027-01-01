@@ -10,6 +10,7 @@
 #include "callsign/knowledge/stub.hpp"
 #include "callsign/navigation/stub.hpp"
 #include "callsign/perception/stub.hpp"
+#include "callsign/state/state.hpp"
 #include "callsign/state/stub.hpp"
 #include "callsign/terrain/terrain.hpp"
 
@@ -46,7 +47,8 @@ Parts assemble_parts(const AssemblyInput& input) {
     parts.navigation = make_stub_navigation();
     parts.perception = make_stub_perception();
     parts.knowledge = make_stub_knowledge();
-    parts.state = make_stub_state();
+    // Без папки данных у состояния нет чисел, тогда оно не меняется.
+    parts.state = input.data_dir.empty() ? make_stub_state() : make_state(input.catalog, part_numbers(input, "state"));
     parts.decision = make_stub_decision();
     parts.actions = make_stub_actions();
     parts.ballistics = make_ballistics(*parts.terrain, input.catalog, part_numbers(input, "ballistics"));

@@ -8,7 +8,7 @@ namespace callsign {
 
 // Состояние и характер: подавление, страх, усталость, стресс, раны.
 //
-// numbers: data/state/state.toml. Из каталога нужны вид оружия и числа suppression_half_m,
+// numbers: data/state/numbers.toml. Из каталога нужны вид оружия и числа suppression_half_m,
 // suppression_strong_m из data/state/weapons.toml. Не хватает числа или оно не имеет смысла:
 // std::out_of_range или std::invalid_argument сразу, а не посреди боя.
 //
