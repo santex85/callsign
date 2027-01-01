@@ -97,6 +97,7 @@ CALLSIGN_DIGEST(Explosion, weapon, position)
 CALLSIGN_DIGEST(Sound, kind, origin, radius)
 CALLSIGN_DIGEST(SelfAid, target, wound, stopped)
 CALLSIGN_DIGEST(FlareLit, type, position)
+CALLSIGN_DIGEST(OrderGiven, target, order, from, radius)
 CALLSIGN_DIGEST(Event, cause, body)
 
 #undef CALLSIGN_DIGEST

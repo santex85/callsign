@@ -22,7 +22,7 @@ void require(bool ok, const std::string& message) {
 
 void check_settings(const LoopSettings& s) {
     require(s.ticks_per_second > 0, "ticks_per_second должно быть больше нуля");
-    require(s.think_under_fire_ticks > 0 && s.think_contact_ticks > 0 && s.think_quiet_ticks > 0,
+    require(s.think_under_fire_ticks > 0 && s.think_contact_ticks > 0 && s.think_quiet_ticks > 0 && s.command_ticks > 0,
             "частота решений должна быть больше нуля");
     require(s.nearby_cell_m > 0.0f, "nearby_cell_m должно быть больше нуля");
     require(s.cover_keep_ticks >= 0 && s.cover_max_age_ticks >= s.cover_keep_ticks,
@@ -58,6 +58,22 @@ void check_flares(const std::vector<ScriptedFlare>& flares, const std::vector<Fl
         const float land = terrain.contains(place) ? terrain.height_at(place) : 0.0f;
         require(lowest >= static_cast<double>(land), "осветительная мина загорелась слишком низко: она упадёт раньше, чем догорит");
     }
+}
+
+// Номер отделения каждого бойца. Пусто: он сам по себе.
+std::vector<std::optional<std::size_t>> squads_by_fighter(const BattleSetup& setup) {
+    std::vector<std::optional<std::size_t>> result(setup.fighters.size());
+    for (std::size_t squad = 0; squad < setup.squads.size(); ++squad) {
+        const std::vector<FighterId>& members = setup.squads[squad].members;
+        require(!members.empty(), "в отделении никого нет");
+        for (const FighterId id : members) {
+            require(id.value < result.size(), "в отделении боец, которого нет в бою");
+            require(!result[id.value], "боец записан в отделение дважды");
+            require(setup.fighters[id.value].side == setup.fighters[members.front().value].side, "в отделении бойцы разных сторон");
+            result[id.value] = squad;
+        }
+    }
+    return result;
 }
 
 void check_position(const Body& body) {
@@ -101,6 +117,8 @@ Battle::Battle(BattleSetup setup, Parts parts, const Catalog& catalog, LoopSetti
       workers_(settings.threads) {
     check_parts(parts_);
     check_flares(setup_.scripted_flares, flare_types_, *parts_.terrain);
+    squad_of_ = squads_by_fighter(setup_);
+    require(setup_.squads.empty() || parts_.squad, "в бою есть отделения, а часть, которая ими командует, не подключена");
     require(std::isfinite(setup_.environment.haze_visibility_m) && setup_.environment.haze_visibility_m >= 0.0f,
             "видимость в дымке должна быть числом не меньше нуля");
     require(body_shapes_.complete(), "в каталоге не для всех поз есть размеры тела");
@@ -167,6 +185,10 @@ void Battle::deliver_events() {
     }
     std::vector<const Event*> sounds;
     for (const Event& event : events_) {
+        if (const auto* given = std::get_if<OrderGiven>(&event.body)) {
+            hear_order(*given);
+            continue;
+        }
         if (const auto target = event_target(event.body)) inboxes_.at(target->value).own_events.push_back(event.body);
         if (std::holds_alternative<Sound>(event.body)) sounds.push_back(&event);
     }
@@ -183,6 +205,24 @@ void Battle::deliver_events() {
             inboxes_[i].sounds.push_back(sound);
         }
     });
+}
+
+// Не разобрал слов: остаётся с прежним приказом и о новом не знает.
+void Battle::hear_order(const OrderGiven& given) {
+    const std::size_t index = given.target.value;
+    const Body& body = bodies_.at(index);
+    const Vec3 apart = body.pose.position - given.from;
+    if (body.condition != Condition::Active || !(length(apart) <= given.audible_radius_m)) return;
+    minds_[index].order = given.order;
+    inboxes_[index].own_events.push_back(given);
+}
+
+std::vector<OrderGiven> Battle::command(std::size_t index, const Thought& thought) const {
+    // Сдвиг на номер бойца, чтобы командиры думали вразнобой.
+    if (!squad_of_[index] || (clock_.tick + static_cast<Tick>(index)) % settings_.command_ticks != 0) return {};
+    const Body& body = bodies_[index];
+    return parts_.squad->command({clock_, RandomSource(setup_.seed, clock_.tick).stream(RandomUse::Squad, body.id), body,
+                                  minds_[index].character, thought.state, thought.knowledge, setup_.squads[*squad_of_[index]]});
 }
 
 // Закончил дело: решает, что дальше, не дожидаясь своей очереди. Три ограничения, чтобы не думать каждый шаг:
@@ -238,8 +278,10 @@ Battle::Thought Battle::notice(std::size_t index) const {
                                           thought.knowledge, mind.activity, inbox.own_events, body.side});
     if (thought.state.condition != Condition::Active) return thought;
 
+    thought.orders = command(index, thought);
+    const bool heard_order = std::ranges::any_of(inbox.own_events, [](const EventBody& e) { return std::holds_alternative<OrderGiven>(e); });
     const bool on_schedule = clock_.tick >= thought.schedule.next_think;
-    thought.decides = on_schedule || sharp || just_finished(mind, thought.schedule);
+    thought.decides = on_schedule || sharp || heard_order || just_finished(mind, thought.schedule);
     thought.sharp = sharp;
     thought.need = cover_need(cover_memory_[index], thought, body.pose.position);
     return thought;
@@ -495,6 +537,7 @@ void Battle::apply() {
     std::vector<Launch> launches;
 
     for (std::size_t i = 0; i < bodies_.size(); ++i) {
+        for (const OrderGiven& given : thoughts_[i].orders) events_.push_back({bodies_[i].id, given});
         if (!moves_[i].acts) continue;
         Body& body = bodies_[i];
         Mind& mind = minds_[i];
