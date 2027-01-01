@@ -972,9 +972,12 @@ const Tick since = in_.clock.tick - running_ticks();
         };
         // Ложится или пригибается: это меньше секунды, и на полпути стрелять не встаёт.
         const bool going_down = doing(ActionKind::ChangeStance) && in_.activity.elapsed_s < n_.commit_first_s;
+        // Побежал: первые шаги не раздумывает, даже если стреляют. На полпути опаснее, чем там или тут.
+        const bool set_off = doing(ActionKind::MoveTo) && in_.activity.elapsed_s < n_.commit_first_s && !incoming_;
         for (Option& option : options_) {
             option.current = matches(option);
-            if (going_down && is_raised(option.action.kind)) option.add(Argument::State, -n_.commit_first, "уже ложится", true);
+            if (set_off && !option.current) option.add(Argument::State, -n_.commit_first, "начатое доводит до конца", true);
+            if (going_down && is_raised(option.action.kind)) option.add(Argument::State, -n_.commit_first, "начатое доводит до конца", true);
             if (just_up && !option.current && can_wait(option)) option.add(Argument::State, -n_.commit_first, "только что поднялся", true);
             if (!option.current || option.action.kind == ActionKind::Wait) continue;
             option.add(Argument::Character, n_.commit_weight * factor(traits_.discipline, n_.commit_discipline), "начатое доводит до конца", true);

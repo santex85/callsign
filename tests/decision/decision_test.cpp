@@ -797,6 +797,38 @@ TEST_CASE("на открытом месте под огнём стоящий п�
     CHECK(stops_at(Stance::Standing) + 0.1f < stops_at(Stance::Prone));
 }
 
+TEST_CASE("в окопе к соседнему укрытию либо бежит, либо нет, но не мечется") {
+    Situation s;
+    s.as("Мастер").in_trench().enemy(60.0f, true, 1.0f, 1.0f);
+    s.trench_at(s.self.pose.position + Vec3{2.5f, 0.0f, 0.0f});
+    const Vec3 near = s.covers.back().position;
+
+    SUBCASE("стреляет очередь: в соседнее не срывается") {
+        for (const float pressed : {0.0f, 0.5f, 0.9f}) {
+            s.state.suppression = pressed;
+            s.doing(ActionKind::Shoot, 1.0f, s.knowledge.contacts[0].last_position);
+            CHECK(share(s, ActionKind::MoveTo) < 0.05);
+        }
+    }
+    SUBCASE("побежал, и рядом прошла пуля: добегает") {
+        for (const float pressed : {0.0f, 0.5f, 1.0f}) {
+            s.state.suppression = pressed;
+            s.doing(ActionKind::MoveTo, 0.2f, near);
+            Contact shot;  // только что услышал выстрел
+            shot.last_position = {50.0f, 80.0f, 0.0f};
+            shot.confidence = 1.0f;
+            shot.last_noticed = s.tick;
+            s.knowledge.contacts.push_back(shot);
+            CHECK(share(s, [](const Decision& d) { return d.keep_current; }) > 0.95);
+        }
+    }
+    SUBCASE("побежал, а магазин пуст: всё равно сначала добегает") {
+        s.self.loadout.rounds_loaded = 0;
+        s.doing(ActionKind::MoveTo, 0.2f, near);
+        CHECK(share(s, [](const Decision& d) { return d.keep_current; }) > 0.9);
+    }
+}
+
 TEST_CASE("начал ложиться: на полпути стрелять не встаёт") {
     Situation s;
     s.as("Сыч").enemy(60.0f);
@@ -843,7 +875,7 @@ TEST_CASE("только что поднялся: сразу не прячетс�
     }
     SUBCASE("сильно течёт кровь") {
         s.self.loadout.bandages = 2;
-        s.state.wounds = {{BodyRegion::Arm, 0.5f, 1.0f}};
+        s.state.wounds.push_back({BodyRegion::Arm, 0.5f, 1.0f});
         s.state.blood_loss = 0.2f;
         CHECK(share(s, ActionKind::BandageSelf) > 0.5);  // кто-то сперва доглядит
     }
