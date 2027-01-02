@@ -88,7 +88,7 @@ struct Drill {
         enemy.side = Side::Theirs;
         enemy.last_position = place;
         enemy.confidence = 1.0f;
-        enemies = {enemy};
+        enemies.assign(1, enemy);
     }
 
     std::set<std::size_t> running() const {
