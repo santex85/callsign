@@ -864,6 +864,27 @@ TEST_CASE("разглядел не до конца: испуганному и н
     CHECK(doubt(0.8f, 0.0f, {}) == doctest::Approx(doubt(0.8f, 1.0f, {})));  // не видел вовсе: чудиться нечему
 }
 
+TEST_CASE("сказали, откуда ждать врага: неопознанный впереди своих скорее враг, а позади скорее свой") {
+    Situation s;
+    s.in_trench().enemy(50.0f, false);  // только слышал
+    s.knowledge.contacts.front().side.reset();
+    s.doing(ActionKind::Peek, 3.0f, s.knowledge.contacts.front().last_position, Stance::Standing, ActionPhase::Done);
+    const auto wish = [&](std::optional<Briefing> told) {
+        s.knowledge.briefing = std::move(told);
+        const Decision d = s.decide();
+        if (d.action.kind == ActionKind::Shoot) return d.score;
+        const RejectedOption* shot = rejected(d, ActionKind::Shoot);
+        REQUIRE(shot);
+        return shot->score;
+    };
+    const Vec3 north{0.0f, 1.0f, 0.0f}, south{0.0f, -1.0f, 0.0f};
+    const Vec3 further = s.self.pose.position + Vec3{20.0f, 90.0f, 0.0f};
+    const float untold = wish({});
+    CHECK(wish(Briefing{north, {}}) > untold + 0.3f);
+    CHECK(wish(Briefing{south, {}}) < untold - 0.3f);
+    CHECK(wish(Briefing{north, {further}}) < untold);  // туда послали своих: это могут быть они
+}
+
 TEST_CASE("гранату в неопознанного не бросает, даже если тот похож на врага") {
     Situation s;
     s.in_trench().enemy(25.0f);

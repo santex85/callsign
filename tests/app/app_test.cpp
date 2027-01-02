@@ -55,6 +55,26 @@ TEST_CASE("к началу боя каждый знает своё отделе�
     CHECK(again.fighters[0].knowledge.contacts.size() == setup.fighters[0].knowledge.contacts.size());
 }
 
+TEST_CASE("перед боем сказали, откуда ждать врага и где другие группы, но не где стоит враг") {
+    BattleSetup setup = make_empty_battle(20, 10, 1);
+    for (std::uint32_t me = 0; me < setup.fighters.size(); ++me) {
+        const bool ours = me < 20;
+        const auto& told = setup.fighters[me].knowledge.briefing;
+        REQUIRE(told.has_value());
+        CHECK(told->foe_from.x == doctest::Approx(0.0f));
+        CHECK(told->foe_from.y == doctest::Approx(ours ? 1.0f : -1.0f));
+        CHECK(told->own_places.size() == (ours ? 2 : 1));  // приказов нет, поэтому у группы одно место
+        for (const Vec3& place : told->own_places) CHECK((place.y < 50.0f) == ours);
+    }
+
+    BattleSetup alone = make_empty_battle(8, 0, 1);
+    CHECK_FALSE(alone.fighters[0].knowledge.briefing.has_value());  // врага нет, и ждать его неоткуда
+
+    setup.fighters[0].knowledge.briefing->foe_from = {1.0f, 0.0f, 0.0f};
+    introduce_squads(setup);
+    CHECK(setup.fighters[0].knowledge.briefing->foe_from.x == 1.0f);  // сказанное раньше не меняет
+}
+
 TEST_CASE("число бойцов задаётся настройкой, все стоят на карте в разных местах") {
     for (const auto& [ours, theirs] : {std::pair{0u, 0u}, {1u, 0u}, {8u, 12u}, {100u, 100u}, {500u, 500u}}) {
         const BattleSetup setup = make_empty_battle(ours, theirs, 1);

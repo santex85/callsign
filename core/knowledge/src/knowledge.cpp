@@ -559,6 +559,7 @@ private:
             Knowledge& known = result.knowledge;
             known.next_contact_id = in_.previous.next_contact_id;
             known.familiar = in_.previous.familiar;
+            known.briefing = in_.previous.briefing;
             // Кто не попал в полный список угроз, весил не больше последней из них. Его возвращение в список не новость.
             float unlisted = 0.0f;
             if (!in_.previous.threats.empty() && in_.previous.threats.size() >= n_.threats) {

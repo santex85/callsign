@@ -71,12 +71,19 @@ struct FamiliarArea {
     float radius_m = 0.0f;
 };
 
+// Что сказали перед боем. Общими словами: сторона света и места групп, а не люди.
+struct Briefing {
+    Vec3 foe_from;                 // откуда ждать врага: направление длиной 1
+    std::vector<Vec3> own_places;  // где стоят другие группы своих и куда их послали
+};
+
 // Картина боя в голове бойца. Может быть неверной.
 struct Knowledge {
     std::vector<Contact> contacts;
     std::vector<Threat> threats;
     std::vector<FamiliarArea> familiar;
     std::uint32_t next_contact_id = 0;
+    std::optional<Briefing> briefing = {};  // пусто: ничего не сказали
 };
 
 }  // namespace callsign

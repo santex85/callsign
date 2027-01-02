@@ -112,6 +112,8 @@ unknown_experience = { value = 1.3, min = 1, max = 2, provisional = "опытн�
 unknown_own = { value = 0.5, min = 0.3, max = 0.7, provisional = "пока ничего не знает, свой и чужой одинаково вероятны" }
 unknown_near = { value = 0.3, min = 0, max = 0.5, provisional = "насколько это меняет знакомый свой или враг рядом с ним" }
 unknown_near_m = { value = 15, min = 5, max = 30, provisional = "рядом это ближе этого" }
+unknown_ahead = { value = 0.15, min = 0.05, max = 0.5, provisional = "впереди всех своих, откуда сказали ждать врага: настолько похоже, что это свой" }
+unknown_ahead_m = { value = 15, min = 5, max = 50, provisional = "впереди или позади своих это дальше этого" }
 unknown_fired = { value = 0.1, min = 0, max = 0.5, provisional = "пули с его стороны проходят вплотную: сомнений остаётся столько" }
 unknown_fear = { value = 0.5, min = 0, max = 1, provisional = "разглядел не до конца: насколько меньше верит, что это свой, насмерть испуганный и совсем не хладнокровный. В опытах напуганным полицейским чаще чудилось оружие, числа для игры нет" }
 fired_at_me_s = { value = 30, min = 3, max = 60, provisional = "столько помнит, что оттуда стреляли по нему" }

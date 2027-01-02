@@ -601,6 +601,15 @@ TEST_CASE("издалека уверенность копится по приз�
     }
 }
 
+TEST_CASE("что сказали перед боем, помнит до конца") {
+    Head head;
+    head.known.briefing = Briefing{north, {{10.0f, 0.0f, 0.0f}}};
+    head.wait(5.0);
+    REQUIRE(head.known.briefing.has_value());
+    CHECK(head.known.briefing->foe_from == north);
+    CHECK(head.known.briefing->own_places.size() == 1);
+}
+
 TEST_CASE("похожий на врага опаснее непонятного, похожий на своего безопаснее") {
     const auto danger = [](std::optional<Side> side, std::optional<float> looks_own) {
         Head head;

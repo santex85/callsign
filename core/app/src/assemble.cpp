@@ -1,6 +1,10 @@
 #include "callsign/app/assemble.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
+#include <numbers>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -73,9 +77,56 @@ Parts assemble_parts(const AssemblyInput& input) {
     return parts;
 }
 
+namespace {
+
+Vec3 middle(const std::vector<Vec3>& places) {
+    Vec3 sum;
+    for (const Vec3& place : places) sum = sum + place;
+    return sum * (1.0f / static_cast<float>(places.size()));
+}
+
+// Перед боем каждому говорят, откуда ждать врага и где другие группы своих. Сторону называют по восьми сторонам света,
+// поэтому настоящих мест врага боец отсюда не узнаёт. Кому уже сказали, остаётся как было.
+void brief(BattleSetup& setup, std::size_t squad_size) {
+    std::array<std::vector<Vec3>, 2> stand;
+    std::array<std::vector<std::vector<Vec3>>, 2> groups;  // на каждую группу: где стоит и куда послана
+    std::array<std::vector<FighterSpec*>, 2> people;
+    for (FighterSpec& fighter : setup.fighters) {
+        const auto side = static_cast<std::size_t>(fighter.side);
+        stand[side].push_back(fighter.pose.position);
+        people[side].push_back(&fighter);
+    }
+    if (stand[0].empty() || stand[1].empty()) return;
+    for (std::size_t side = 0; side < 2; ++side) {
+        for (std::size_t first = 0; first < people[side].size(); first += squad_size) {
+            std::vector<Vec3> here, sent;
+            for (std::size_t i = first; i < std::min(first + squad_size, people[side].size()); ++i) {
+                here.push_back(people[side][i]->pose.position);
+                if (people[side][i]->order.kind != OrderKind::None) sent.push_back(people[side][i]->order.place);
+            }
+            groups[side].push_back({middle(here)});
+            if (!sent.empty()) groups[side].back().push_back(middle(sent));
+        }
+        const Vec3 way = middle(stand[1 - side]) - middle(stand[side]);
+        const float eighth = std::numbers::pi_v<float> / 4.0f;
+        const float turn = std::round(std::atan2(way.y, way.x) / eighth) * eighth;
+        for (std::size_t i = 0; i < people[side].size(); ++i) {
+            std::optional<Briefing>& told = people[side][i]->knowledge.briefing;
+            if (told) continue;
+            told = Briefing{{std::cos(turn), std::sin(turn), 0.0f}, {}};
+            for (std::size_t group = 0; group < groups[side].size(); ++group) {
+                if (group != i / squad_size) told->own_places.insert(told->own_places.end(), groups[side][group].begin(), groups[side][group].end());
+            }
+        }
+    }
+}
+
+}  // namespace
+
 void introduce_squads(BattleSetup& setup, std::size_t squad_size) {
     constexpr float place_error_m = 1.0f;  // временное: где стоят, показали до боя, шаг влево, шаг вправо
     if (squad_size == 0) return;
+    brief(setup, squad_size);
     for (const Side side : {Side::Ours, Side::Theirs}) {
         std::vector<std::uint32_t> people;
         for (std::uint32_t i = 0; i < setup.fighters.size(); ++i) {

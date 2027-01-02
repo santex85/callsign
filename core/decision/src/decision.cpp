@@ -44,7 +44,7 @@ struct Numbers {
     float same_place_m, taken_m, same_target_m, danger_from, fresh_from, look_ahead_m, look_turn_m, blind_share, thrift_start;
     float suppression_busy, busy_covered, bandage_started, effort_start, effort_crawl, effort_covered, path_cost, path_keep;
     float head_known_from, rush_weight, rush_m, cover_bonus, rival_share, friends_stay, friend_known_from, friend_error_m;
-    float unknown_weight, unknown_discipline, unknown_experience, unknown_own, unknown_near, unknown_near_m, unknown_fired, unknown_fear, fired_at_me_s;
+    float unknown_weight, unknown_discipline, unknown_experience, unknown_own, unknown_near, unknown_near_m, unknown_ahead, unknown_ahead_m, unknown_fired, unknown_fear, fired_at_me_s;
     float identify_weight, empty_m;
     std::size_t rejected_max;
 
@@ -180,6 +180,8 @@ struct Numbers {
         part("unknown_own", unknown_own);
         part("unknown_near", unknown_near);
         size("unknown_near_m", unknown_near_m);
+        part("unknown_ahead", unknown_ahead);
+        size("unknown_ahead_m", unknown_ahead_m);
         part("unknown_fired", unknown_fired);
         part("unknown_fear", unknown_fear);
         size("fired_at_me_s", fired_at_me_s);
@@ -710,6 +712,21 @@ const Tick since = in_.clock.tick - running_ticks();
         return along > 0.0f && along < far + n_.line_beyond_m && aside < n_.line_friend_m + doubt_m(c);
     }
 
+    // Перед боем сказали, где свои и откуда ждать врага. Кто впереди всех своих, тот скорее враг, кто позади, тот скорее свой.
+    // Чем хуже известно место, тем меньше это значит. Ничего не сказали: 0.5.
+    float own_by_place(const Contact& c) const {
+        const std::optional<Briefing>& told = in_.knowledge.briefing;
+        if (!told) return 0.5f;
+        const auto ahead = [&](Vec3 place) { return dot(place - self_.pose.position, told->foe_from); };
+        float front = 0.0f;  // сам он тоже свой
+        for (const Vec3& place : told->own_places) front = std::max(front, ahead(place));
+        for (const Contact& other : in_.knowledge.contacts) {
+            if (is_friend(other) && !out_of_action(other) && other.confidence >= n_.friend_known_from) front = std::max(front, ahead(other.last_position));
+        }
+        const float beyond = std::clamp((ahead(c.last_position) - front) / (n_.unknown_ahead_m + c.position_error_m), -1.0f, 1.0f);
+        return 0.5f - (0.5f - n_.unknown_ahead) * beyond;
+    }
+
     // Насколько похоже, что неопознанный свой. Рядом с ним знакомый свой: больше похоже, знакомый враг: меньше.
     // Стреляет по нему самому: почти наверняка враг, хотя бывает и ошибка.
     float may_be_own(const Contact& c) const {
@@ -722,6 +739,7 @@ const Tick since = in_.clock.tick - running_ticks();
             nearest = std::min(nearest, flat_distance(other.last_position, c.last_position));
         }
         own = unit(own + n_.unknown_near * (foe_m - friend_m) / n_.unknown_near_m);
+        own = together(own, own_by_place(c));
         if (c.looks_own) {  // разглядел, но не до конца: испуганному и нервному чудится враг
             const float looks = *c.looks_own * (1.0f - n_.unknown_fear * unit(state_.fear) * (1.0f - unit(traits_.composure)));
             own = together(own, looks);
