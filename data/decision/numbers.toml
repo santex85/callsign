@@ -146,6 +146,18 @@ order_trust = { value = 0.6, min = 0, max = 2, provisional = "полное до�
 risk_spare = { value = 0.3, min = 0, max = 1, provisional = "«беречь людей»: опасность весит больше на эту долю" }
 risk_any_cost = { value = 0.4, min = 0, max = 0.8, provisional = "«любой ценой»: опасность весит меньше на эту долю" }
 
+# --- Друг и раненый ---
+help_weight = { value = 0.6, min = 0, max = 2, provisional = "самого заботливого тянет к раненому своему, незаботливого не тянет" }
+help_friend = { value = 1, min = 0, max = 3, provisional = "сколько прибавляет то, что ранен друг; почти столько же весит приказ" }
+help_late = { value = 0.5, min = 0, max = 2, provisional = "сколько прибавляет страх не успеть, у кого он есть" }
+help_max_m = { value = 40, min = 10, max = 100, provisional = "к раненому дальше этого сам не бежит; столько между двумя позициями прототипа" }
+help_beside_m = { value = 2, min = 1.5, max = 5, provisional = "ближе этого он уже рядом с раненым" }
+help_enough = { value = 0.3, min = 0, max = 1, provisional = "рядом с раненым уже кто-то есть: чужого тянет слабее, доля. На друга не действует" }
+help_pause = { value = 1, min = 0, max = 3, provisional = "прижат огнём: к раненому идёт, когда стихнет, это сверх обычной помехи бежать" }
+help_pause_discipline = { value = 2, min = 1, max = 4, provisional = "дисциплинированный выжидает паузу, недисциплинированный бежит не глядя" }
+friend_stay = { value = 0.3, min = 0, max = 1.2, provisional = "друг рядом и в строю: отходить не хочется" }
+friend_near_m = { value = 15, min = 5, max = 40, provisional = "дальше этого друг уже не рядом" }
+
 # --- Рана ---
 bandage_weight = { value = 1, min = 0.3, max = 3, provisional = "желание остановить сильную кровь" }
 bandage_base = { value = 0.4, min = 0.1, max = 1, provisional = "желание перевязать любую кровоточащую рану" }

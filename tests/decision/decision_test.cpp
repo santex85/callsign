@@ -1454,3 +1454,150 @@ TEST_CASE("занятое укрытие: туда, где кто-то уже л
     forgotten.knowledge.contacts.push_back(neighbour({53, 20, 0}, 0.05f));
     CHECK(runs_to(forgotten) == Vec3{53, 20, 0});
 }
+
+// --- Друг и раненый ---
+
+namespace {
+
+constexpr FighterId kBuddy{4}, kOther{5}, kThird{6};
+
+Situation& remembers(Situation& s, FighterId who, Vec3 offset, Condition condition) {
+    Contact c;
+    c.id = s.knowledge.next_contact_id++;
+    c.subject = who;
+    c.side = Side::Ours;
+    c.last_position = s.self.pose.position + offset;
+    c.position_error_m = 0.5f;
+    c.confidence = 1.0f;
+    c.last_noticed = s.tick;
+    c.condition = condition;
+    s.knowledge.contacts.push_back(c);
+    return s;
+}
+
+// Тихо, приказ держать место. В 15 м лежит раненый: друг или другой свой.
+Situation wounded_nearby(const std::string& name, FighterId who, Condition condition = Condition::Incapacitated) {
+    Situation s;
+    s.as(name);
+    s.character.buddy = kBuddy;
+    s.order = {OrderKind::Hold, s.self.pose.position, 5.0f, RiskLimit::Normal};
+    return remembers(s, who, {15.0f, 0.0f, 0.0f}, condition);
+}
+
+bool goes_to_wounded(const Decision& d) { return d.action.kind == ActionKind::MoveTo && std::abs(d.action.target.x - 65.0f) < 2.0f; }
+
+}  // namespace
+
+TEST_CASE("к раненому другу идут чаще, чем к чужому, и каждый по-своему") {
+    const auto going = [](const std::string& name, FighterId who) { return share(wounded_nearby(name, who), goes_to_wounded); };
+    std::string line;
+    for (const char* name : {"Мастер", "Сыч", "Кремень", "Спичка", "Лис", "Док", "Якорь", "Малёк"}) {
+        const double to_friend = going(name, kBuddy), to_other = going(name, kOther);
+        line += std::string(" ") + name + " " + std::to_string(to_friend).substr(0, 4) + "/" + std::to_string(to_other).substr(0, 4);
+        CHECK(to_friend >= to_other);
+    }
+    MESSAGE("приказано держать место, пошёл к раненому другу/другому своему:" << line);
+    CHECK(going("Якорь", kBuddy) > 0.9);
+    // В тишине Якорь идёт к любому своему, а из окопа при враге вдалеке только к другу.
+    const auto from_trench = [](FighterId who) {
+        Situation s = wounded_nearby("Якорь", who);
+        s.in_trench().enemy(60.0f, false, 1.0f, 0.5f);
+        return share(s, goes_to_wounded);
+    };
+    CHECK(from_trench(kBuddy) > 0.8);
+    CHECK(from_trench(kOther) < 0.2);
+    CHECK(going("Кремень", kBuddy) < 0.2);  // держит сектор, пока не скажут уйти
+    CHECK(going("Сыч", kOther) < 0.2);
+}
+
+TEST_CASE("идёт к раненому: причина видна, к убитому и к чужому раненому не идёт") {
+    const Decision d = wounded_nearby("Якорь", kBuddy).decide();
+    CHECK(goes_to_wounded(d));
+    CHECK(d.reason.text == "Бегу к раненому: друг ранен");
+    CHECK(share(wounded_nearby("Якорь", kBuddy, Condition::Dead), goes_to_wounded) < 0.05);
+    Situation enemy = wounded_nearby("Якорь", kOther);
+    enemy.knowledge.contacts.back().side = Side::Theirs;
+    CHECK(share(enemy, goes_to_wounded) < 0.05);
+}
+
+TEST_CASE("страх не успеть гонит Якоря к чужому раненому, даже когда опасно") {
+    Situation s = wounded_nearby("Якорь", kOther);
+    s.order = {};
+    s.in_trench().enemy(60.0f, false, 1.0f, 0.7f);
+    const double afraid = share(s, goes_to_wounded);
+    s.character.personal_fear = PersonalFear::None;
+    CHECK(share(s, goes_to_wounded) < afraid - 0.3);
+}
+
+TEST_CASE("возле раненого уже есть свой: чужого оставляет ему, друга нет") {
+    Situation stranger = wounded_nearby("Док", kOther);
+    stranger.order = {};
+    stranger.doing(ActionKind::Wait, 1.0f);
+    Situation helped = stranger;
+    remembers(helped, kThird, {16.0f, 0.0f, 0.0f}, Condition::Active);
+    CHECK(share(helped, goes_to_wounded) < share(stranger, goes_to_wounded));
+    Situation friend_helped = wounded_nearby("Якорь", kBuddy);
+    remembers(friend_helped, kThird, {16.0f, 0.0f, 0.0f}, Condition::Active);
+    CHECK(share(friend_helped, goes_to_wounded) > 0.9);
+}
+
+TEST_CASE("возле раненого друга остаётся, хотя приказано идти дальше") {
+    const auto leaves = [](const std::string& name, FighterId who) {
+        Situation s;
+        s.as(name);
+        s.character.buddy = kBuddy;
+        s.order = {OrderKind::Take, {50.0f, 60.0f, 0.0f}, 5.0f, RiskLimit::Normal};
+        remembers(s, who, {1.5f, 0.0f, 0.0f}, Condition::Incapacitated);
+        return share(s, [](const Decision& d) { return d.action.kind == ActionKind::MoveTo; });
+    };
+    CHECK(leaves("Якорь", kBuddy) < 0.1);
+    CHECK(leaves("Кремень", kBuddy) > leaves("Якорь", kBuddy));
+    CHECK(leaves("Сыч", kOther) > 0.9);
+}
+
+TEST_CASE("под огнём из окопа к раненому не бросаются сразу, когда стихло, идут") {
+    const auto going = [](const std::string& name, float suppression) {
+        Situation s = wounded_nearby(name, kBuddy);
+        s.in_trench().enemy(60.0f);
+        s.state.suppression = suppression;
+        return share(s, goes_to_wounded);
+    };
+    CHECK(going("Док", 0.9f) < 0.05);
+    Situation free = wounded_nearby("Док", kBuddy);  // и без приказа ждёт паузы в стрельбе
+    free.order = {};
+    free.in_trench().enemy(60.0f, false, 1.0f, 0.7f);
+    const double quiet = share(free, goes_to_wounded);
+    free.state.suppression = 0.9f;
+    MESSAGE("Док к другу без приказа, тихо " << quiet << ", под огнём " << share(free, goes_to_wounded));
+    CHECK(quiet > 0.8);
+    CHECK(share(free, goes_to_wounded) < 0.3);
+    Situation anchor = wounded_nearby("Якорь", kBuddy);  // а этот бежит, не глядя по сторонам
+    anchor.order = {};
+    anchor.in_trench().enemy(60.0f, false, 1.0f, 0.7f);
+    anchor.state.suppression = 0.6f;
+    Situation calm = anchor;
+    calm.character = wounded_nearby("Док", kBuddy).character;
+    calm.state.experience = 1.0f;
+    MESSAGE("прижаты наполовину: Якорь " << share(anchor, goes_to_wounded) << ", Док " << share(calm, goes_to_wounded));
+    CHECK(share(anchor, goes_to_wounded) > share(calm, goes_to_wounded));
+    CHECK(going("Якорь", 0.9f) < 0.5);
+}
+
+TEST_CASE("друг рядом: отходит реже, чем рядом с другим своим") {
+    const auto retreats = [](FighterId who) {
+        Situation s;
+        s.as("Спичка");
+        s.character.buddy = kBuddy;
+        s.state.fear = 0.8f;
+        s.enemy(25.0f).in_trench().way_back();
+        remembers(s, who, {2.0f, 0.0f, 0.0f}, Condition::Active);
+        const Decision d = s.decide();
+        if (goes_back(d)) return d.score;
+        for (const RejectedOption& r : d.rejected) {
+            if (r.action.kind == ActionKind::MoveTo && r.action.target.y < 15.0f) return r.score;
+        }
+        FAIL("отход не рассмотрен");
+        return 0.0f;
+    };
+    CHECK(retreats(kBuddy) < retreats(kOther) - 0.2f);
+}

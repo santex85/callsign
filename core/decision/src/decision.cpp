@@ -50,6 +50,7 @@ struct Numbers {
     float head_known_from, rush_weight, rush_m, cover_bonus, rival_share, friends_stay, friend_known_from, friend_error_m;
     float unknown_weight, unknown_discipline, unknown_experience, unknown_own, unknown_near, unknown_near_m, unknown_fired, fired_at_me_s;
     float identify_weight, empty_m;
+    float help_weight, help_friend, help_late, help_max_m, help_beside_m, help_enough, help_pause, help_pause_discipline, friend_stay, friend_near_m;
     std::size_t rejected_max;
 
     explicit Numbers(const ParameterTable& table) {
@@ -204,6 +205,16 @@ struct Numbers {
         part("friend_known_from", friend_known_from);
         weight("suppression_busy", suppression_busy);
         weight("friends_stay", friends_stay);
+        weight("help_weight", help_weight);
+        weight("help_friend", help_friend);
+        weight("help_late", help_late);
+        size("help_max_m", help_max_m);
+        size("help_beside_m", help_beside_m);
+        part("help_enough", help_enough);
+        weight("help_pause", help_pause);
+        spread("help_pause_discipline", help_pause_discipline);
+        weight("friend_stay", friend_stay);
+        size("friend_near_m", friend_near_m);
         read("fresh_from", fresh_from, 0.0f, 0.99f);
 
         float count = 0.0f;
@@ -245,7 +256,7 @@ WeaponNumbers weapon_numbers(const WeaponType& weapon) {
     return result;
 }
 
-enum class Intent : std::uint8_t { Hide, Look, Shoot, Reload, Grenade, Bandage, TakeCover, FollowOrder, Retreat, GoOn };
+enum class Intent : std::uint8_t { Hide, Look, Shoot, Reload, Grenade, Bandage, TakeCover, FollowOrder, Retreat, GoOn, Help };
 
 struct Phrases {
     const char* chosen;
@@ -268,6 +279,9 @@ Phrases phrases(Intent intent, const Action& action) {
         case Intent::FollowOrder: return {"Иду, куда приказано", "Не иду, куда приказано"};
         case Intent::Retreat: return {"Отхожу", "Не отхожу"};
         case Intent::GoOn: return {"Двигаюсь дальше", "Не двигаюсь дальше"};
+        case Intent::Help:
+            return action.stance == Stance::Prone ? Phrases{"Ползу к раненому", "Не ползу к раненому"}
+                                                  : Phrases{"Бегу к раненому", "Не бегу к раненому"};
     }
     return {"", ""};
 }
@@ -392,6 +406,7 @@ public:
                 just_fired_at_ = just_fired_at_ || age_s(c) <= n_.fresh_s;
             }
         }
+        calling_ = who_calls();
         care_ = n_.threat_weight * factor(traits_.composure, 1.0f / n_.threat_composure) * (1.0f + n_.threat_fear * state_.fear);
         if (in_.order.kind != OrderKind::None) {
             order_ = n_.order_weight * factor(traits_.discipline, n_.order_discipline) * (1.0f - n_.order_fear * state_.fear);
@@ -420,6 +435,7 @@ public:
         bandage();
         take_cover();
         follow_order();
+        help();
         retreat();
         go_on();
         commit();
@@ -971,7 +987,7 @@ const Tick since = in_.clock.tick - running_ticks();
         weigh_risk(option, risk(option.action.stance, false, open ? nullptr : here_) * time + risk_there * (1.0f - time),
                    open ? "бежать по открытому опасно" : "двигаться опасно");
         // В укрытие и под огнём бежать легче, чем по делу.
-        const bool errand = option.intent == Intent::FollowOrder || option.intent == Intent::GoOn;
+        const bool errand = option.intent == Intent::FollowOrder || option.intent == Intent::GoOn || option.intent == Intent::Help;
         // Прыгнуть на два шага легче, чем бежать двадцать метров. По окопу можно и под огнём.
         const float effort = (n_.effort_start + (1.0f - n_.effort_start) * time) * (crawl ? n_.effort_crawl : 1.0f) * (open ? 1.0f : n_.effort_covered);
         option.add(Argument::State, -(errand ? n_.suppression_weight : n_.suppression_move) * state_.suppression * effort, "прижат огнём");
@@ -1032,6 +1048,87 @@ const Tick since = in_.clock.tick - running_ticks();
         weigh_move(option, metres, true, risk(Stance::Crouching, false, nullptr));
         weigh_order(option, 1.0f, "приказ");
         if (!is_covered()) weigh_near_cover(option);
+        weigh_abandoning(option);
+    }
+
+    // --- Друг и раненый ---
+
+    bool is_buddy(const Contact& c) const { return traits_.buddy && c.subject == traits_.buddy; }
+
+    // Раненый, к которому его тянет, и почему.
+    struct Calling {
+        const Contact* who = nullptr;
+        float metres = 0.0f;
+        float other = 0.0f;  // забота о любом своём
+        float buddy = 0.0f;  // это друг
+        float late = 0.0f;  // боится не успеть
+        float sum() const { return other + buddy + late; }
+    };
+
+    // Есть ли возле раненого кто-то ещё. Двое уже рядом: остаётся тот, чей номер меньше, иначе ушли бы оба.
+    bool has_company(const Contact& wounded, bool beside) const {
+        return std::ranges::any_of(in_.knowledge.contacts, [&](const Contact& c) {
+            return c.subject && c.subject != wounded.subject && is_friend(c) && !out_of_action(c) && c.confidence >= n_.friend_known_from &&
+                   (!beside || c.subject->value < self_.id.value) && flat_distance(c.last_position, wounded.last_position) <= n_.help_beside_m;
+        });
+    }
+
+    // К кому тянет сильнее всего. Судит по памяти. К убитому не бежит.
+    std::optional<Calling> who_calls() const {
+        std::optional<Calling> best;
+        for (const Contact& c : in_.knowledge.contacts) {
+            if (!c.subject || !is_friend(c) || c.condition != Condition::Incapacitated || c.confidence < n_.friend_known_from) continue;
+            Calling calling{&c, flat_distance(c.last_position, self_.pose.position)};
+            if (calling.metres >= n_.help_max_m) continue;
+            const float sure = unit(c.confidence);
+            calling.buddy = is_buddy(c) ? n_.help_friend * sure : 0.0f;
+            const bool enough = has_company(c, calling.metres <= n_.help_beside_m);
+            calling.other = n_.help_weight * traits_.care * sure * (enough ? n_.help_enough : 1.0f);
+            if (traits_.personal_fear == PersonalFear::BeingLate) calling.late = n_.help_late * sure * (enough ? n_.help_enough : 1.0f);
+            if (!best || calling.sum() > best->sum() || (calling.sum() == best->sum() && calling.metres < best->metres)) best = calling;
+        }
+        return best;
+    }
+
+    void weigh_calling(Option& option, float sign) const {
+        const Calling& calling = *calling_;
+        const bool going = sign > 0.0f;
+        if (calling.other > 0.0f) option.add(Argument::Character, sign * calling.other, going ? "свой ранен" : "раненого не бросит");
+        if (calling.buddy > 0.0f) option.add(Argument::Character, sign * calling.buddy, going ? "друг ранен" : "раненого друга не бросит");
+        if (calling.late > 0.0f) option.add(Argument::Character, sign * calling.late, going ? "боится не успеть" : "боится оставить раненого");
+    }
+
+    // Бежать к раненому своему. Ложится рядом, а не на него. Перевязать другого боец пока не умеет.
+    void help() {
+        if (!calling_ || calling_->metres <= n_.help_beside_m) return;
+        const Vec3 there = calling_->who->last_position, here = self_.pose.position;
+        const float metres = calling_->metres - 0.75f * n_.help_beside_m;
+        const Vec3 place = here + (there - here) * (metres / calling_->metres);
+        for (const Stance gait : {Stance::Standing, Stance::Prone}) {
+            if (gait == Stance::Prone && (!in_danger() || metres > n_.crawl_max_m)) continue;
+            Option& option = make(Intent::Help, {ActionKind::MoveTo, place, gait == Stance::Standing && !in_danger() ? Stance::Crouching : gait});
+            weigh_move(option, metres, true, risk(std::max(gait, Stance::Crouching), false, nullptr));
+            weigh_calling(option, 1.0f);
+            option.add(Argument::State, -n_.help_pause * state_.suppression * factor(traits_.discipline, n_.help_pause_discipline), "ждёт, когда стихнет");
+            if (in_.order.kind == OrderKind::Rescue && inside_order(there)) weigh_order(option, 1.0f, "приказано вытащить");
+            if (!is_covered()) weigh_near_cover(option);
+            weigh_leaving(option);
+        }
+    }
+
+    // Уйти от раненого, возле которого он уже есть.
+    void weigh_abandoning(Option& option) const {
+        if (!calling_ || calling_->metres > n_.help_beside_m) return;
+        if (flat_distance(option.action.target, calling_->who->last_position) > n_.help_beside_m) weigh_calling(option, -1.0f);
+    }
+
+    // Насколько рядом друг, который в строю.
+    float buddy_beside() const {
+        for (const Contact& c : in_.knowledge.contacts) {
+            if (!is_buddy(c) || !is_friend(c) || out_of_action(c)) continue;
+            return unit(c.confidence) * (1.0f - unit(flat_distance(c.last_position, self_.pose.position) / n_.friend_near_m));
+        }
+        return 0.0f;
     }
 
     // Насколько дальше от врага окажется. Врагов несколько: считает по тому, от кого ушёл меньше всего.
@@ -1094,6 +1191,8 @@ const Tick since = in_.clock.tick - running_ticks();
         option.add(Argument::Character, n_.retreat_initiative * lean(traits_.initiative),
                    traits_.initiative > 0.5f ? "легко меняет место" : "с места сам не уйдёт");
         if (friends_ > 0.0f) option.add(Argument::Character, -n_.friends_stay * traits_.care * friends_, "своих не бросит");
+        if (const float beside = buddy_beside(); beside > 0.0f) option.add(Argument::Character, -n_.friend_stay * beside, "друга не бросит");
+        weigh_abandoning(option);
         if (gun_ && self_.loadout.rounds_loaded + self_.loadout.rounds_spare <= 0) {
             option.add(Argument::Supplies, n_.no_ammo_retreat, "патронов нет");
         }
@@ -1257,6 +1356,7 @@ const Tick since = in_.clock.tick - running_ticks();
     float lit_ = 0.0f;
     bool incoming_ = false;
     bool just_fired_at_ = false;
+    std::optional<Calling> calling_;
     float friends_ = 0.0f;  // насколько уверен, что свои рядом
     float care_ = 0.0f;     // сколько весит полная опасность
     float order_ = 0.0f, trust_ = 0.0f, risk_limit_ = 0.0f;

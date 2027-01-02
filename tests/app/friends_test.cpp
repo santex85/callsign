@@ -72,3 +72,26 @@ TEST_CASE("в собранном бою Спичка рядом с Кремне�
     };
     CHECK(fear(3.0f) < 0.9f * fear(60.0f));
 }
+
+// Целая цепочка: увидел, что Малёк лежит, побежал к нему и остался рядом.
+TEST_CASE("в собранном бою Якорь добегает к раненому Мальку и остаётся рядом, причина видна") {
+    BattleSetup setup = people_in_row(8, 0.0f);
+    setup.fighters = {setup.fighters[6], setup.fighters[7]};
+    setup.fighters[1].pose.position.x += 20.0f;
+    setup.fighters[1].pose.stance = Stance::Prone;
+    setup.fighters[1].state.condition = Condition::Incapacitated;
+    setup.fighters[0].order = {OrderKind::Hold, setup.fighters[0].pose.position, 5.0f, RiskLimit::Normal};
+    introduce_squads(setup);
+    Parts parts = assemble_parts({setup.map, catalog(), CALLSIGN_DATA_DIR, {}});
+    Battle battle(std::move(setup), std::move(parts), catalog(), {});
+    bool named = false;
+    for (int i = 0; i < 20 * 20; ++i) {
+        battle.step();
+        named = named || battle.minds()[0].reason.text.starts_with("Бегу к раненому: ");
+    }
+    const auto apart = [&] { return length(battle.bodies()[0].pose.position - battle.bodies()[1].pose.position); };
+    CHECK(named);
+    CHECK(apart() < 3.0f);
+    battle.run_seconds(20.0);
+    CHECK(apart() < 3.0f);
+}
