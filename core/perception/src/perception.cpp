@@ -96,6 +96,8 @@ struct Numbers {
     }
 };
 
+constexpr float look_width_m = 3.0f;  // одним взглядом осматривает столько вокруг точки: прикидка
+
 float mix(float from, float to, float share) { return from + (to - from) * share; }
 
 // Угол между направлениями на земле, от 0 до pi.
@@ -147,6 +149,7 @@ public:
         hear(in, eye, std::min(attention, 1.0f), random, result);
         imagine(in, 1.0f - awake, random, result);
         look(in, eye, attention, random, result);
+        check_places(in, eye, attention, result);
         for (const Flare& flare : in.world.flares) {
             if (!terrain_.visibility({eye, flare.position}).visible) continue;
             const Vec3 way = flare.position - eye;
@@ -371,6 +374,32 @@ private:
         const float across = error(random) * n_.side_error;
         return target.body.pose.position +
                Vec3{target.way.x * (along - 1.0f) - target.way.y * across, target.way.y * (along - 1.0f) + target.way.x * across, 0.0f};
+    }
+
+    // Смотрит туда, где помнит людей. Судит только по памяти: есть ли там кто на самом деле, эта функция не знает.
+    // Считает так, будто человек там лежит: если лежащего отсюда не увидеть, то и пустота ничего не доказывает.
+    void check_places(const PerceptionInput& in, Vec3 eye, float attention, std::vector<Percept>& result) const {
+        constexpr Tick every = 5;  // четыре раза в секунду: лучи дорогие
+        if (!in.known || (in.clock.tick + in.self.id.value) % every != 0) return;
+        const float lux = daylight(in.world.environment);
+        const BodyShape& shape = body_.at(Stance::Prone, false);
+        for (const Contact& contact : in.known->contacts) {
+            if (contact.last_noticed + every >= in.clock.tick || contact.gone_since) continue;
+            if (contact.condition && *contact.condition != Condition::Active) continue;  // упавший никуда не ушёл
+            const Vec3 way = contact.last_position - eye;
+            const float in_sector = sector(in.self.pose, way);
+            if (in_sector < 1.0f) continue;
+            const Body nobody;
+            const Target target{nobody, shape, way, length(way), shape.half_width_m, in_sector, false};
+            const float apparent = apparent_m(target, in.world.environment, lux, 1.0f);
+            if (!(apparent <= n_.sight_limit_m)) continue;
+            const float seconds = static_cast<float>(every) * in.clock.dt();
+            // Чем хуже помнит место, тем большую площадь надо осмотреть.
+            const float area = std::min(1.0f, look_width_m / std::max(contact.position_error_m, 0.1f));
+            const float missed = area * chance_over(seconds, notice_s(apparent) * n_.still_factor / attention);
+            const Vec3 lying{0.0f, 0.0f, shape.top_m * 0.75f};
+            if (terrain_.visibility({eye, contact.last_position + lying}).visible) result.push_back(LookedEmpty{contact.id, missed});
+        }
     }
 
     // Дорогое здесь это лучи. Поэтому сначала бросаем жребий так, будто цель вся на виду и освещена, и только

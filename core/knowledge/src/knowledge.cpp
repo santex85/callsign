@@ -42,7 +42,7 @@ struct Kind {
 };
 
 struct Numbers {
-    float half_confidence_s, forget_below, review_s, spread_mps, spread_max_m, spread_observation_factor;
+    float half_confidence_s, forget_below, gone_confidence, review_s, spread_mps, spread_max_m, spread_observation_factor;
     float match_sigma, heard_range_error, turn, flare_error, same_direction, same_danger;
     float sure_seen, sure_flash, sure_heard, sure_felt;
     float unknown_share, nerves_factor, sharp_rise, warning_experience, close_m, newcomer_share, familiar_radius_m;
@@ -52,6 +52,7 @@ struct Numbers {
         const auto get = [&](const char* name) { return static_cast<float>(table.at(name).value); };
         half_confidence_s = get("half_confidence_s");
         forget_below = get("forget_below");
+        gone_confidence = get("gone_confidence");
         review_s = get("review_s");
         spread_mps = get("spread_mps");
         spread_max_m = get("spread_max_m");
@@ -181,6 +182,7 @@ private:
             for (const Percept& percept : in_.percepts) {
                 if (const auto* felt = std::get_if<FeltDanger>(&percept)) feel(*felt);
                 if (const auto* flare = std::get_if<SeenFlare>(&percept)) notice(Flash, flare->direction, n_.flare_error, std::nullopt, n_.sure_seen);
+                if (const auto* empty = std::get_if<LookedEmpty>(&percept)) doubt(*empty);
             }
             forget();
             explain();
@@ -298,6 +300,7 @@ private:
         void notice_again(Remembered& person, float sure, bool seen) const {
             person.noticed = true;
             person.contact.confidence = std::max(person.contact.confidence, sure);
+            person.contact.gone_since.reset();
             if (seen || !person.contact.subject) person.contact.last_noticed = in_.clock.tick;
         }
 
@@ -350,6 +353,16 @@ private:
             notice_again(person, sure, subject && !stranger);
             person.fired = person.fired || seen.firing;
             if (seen.firing) alarm(person, Shot, length(contact.last_position - here_));
+        }
+
+        // Смотрит на место и никого не видит: чем дольше, тем меньше верит, что он там (правило Байеса).
+        void doubt(const LookedEmpty& empty) {
+            for (Remembered& person : people_) {
+                if (person.contact.id != empty.contact || person.noticed || person.is_new) continue;
+                float& sure = person.contact.confidence;
+                sure = std::max(sure * (1.0f - empty.missed) / (1.0f - sure * empty.missed), std::min(sure, n_.gone_confidence));
+                if (sure <= n_.gone_confidence) person.contact.gone_since = in_.clock.tick;
+            }
         }
 
         void hear(const HeardSound& sound) {

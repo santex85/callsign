@@ -46,7 +46,13 @@ struct SeenFlare {
     float age_s = 0.0f;  // ноль: вспыхнула только что
 };
 
-using Percept = std::variant<SeenFighter, HeardSound, FeltDanger, SeenFlare>;
+// Смотрел туда, где помнит человека, и никого не заметил.
+struct LookedEmpty {
+    std::uint32_t contact = 0;  // Contact::id
+    float missed = 0.0f;        // 0..1: с какой вероятностью заметил бы его, будь он там
+};
+
+using Percept = std::variant<SeenFighter, HeardSound, FeltDanger, SeenFlare, LookedEmpty>;
 
 // Что боец помнит о другом человеке.
 struct Contact {
@@ -61,6 +67,7 @@ struct Contact {
     std::optional<Stance> stance;        // каким видел в последний раз. Пусто: только слышал
     std::optional<Tick> fired_at_me = {};  // когда в последний раз пуля с его стороны прошла вплотную или попала
     std::optional<Tick> still_since = {};  // с какого шага лежит, не шевелится и не стреляет. Пусто: подаёт признаки жизни или состояние понятно
+    std::optional<Tick> gone_since = {};  // с какого шага знает, что на прежнем месте его нет. Пусто: думает, что он там
 };
 
 // Место, которое боец знает, даже если сейчас его не видит: свой окоп, пройденный путь.

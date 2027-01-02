@@ -45,7 +45,7 @@ struct Numbers {
     float suppression_busy, busy_covered, bandage_started, effort_start, effort_crawl, effort_covered, path_cost, path_keep;
     float head_known_from, rush_weight, rush_m, cover_bonus, rival_share, friends_stay, friend_known_from, friend_error_m;
     float unknown_weight, unknown_discipline, unknown_experience, unknown_own, unknown_near, unknown_near_m, unknown_fired, fired_at_me_s;
-    float identify_weight, empty_m;
+    float identify_weight, empty_m, horizon_s, run_mps, rise_s, search_s, search_step, search_look_s;
     std::size_t rejected_max;
 
     explicit Numbers(const ParameterTable& table) {
@@ -184,6 +184,13 @@ struct Numbers {
         size("fired_at_me_s", fired_at_me_s);
         weight("identify_weight", identify_weight);
         size("empty_m", empty_m);
+        size("horizon_s", horizon_s);
+        size("run_mps", run_mps);
+        size("rise_s", rise_s);
+        size("search_s", search_s);
+        size("search_step_deg", search_step);
+        search_step *= 3.14159265f / 180.0f;
+        size("search_look_s", search_look_s);
         part("danger_from", danger_from);
         part("blind_share", blind_share);
         part("thrift_start", thrift_start);
@@ -624,7 +631,33 @@ const Tick since = in_.clock.tick - running_ticks();
         return latest;
     }
 
+    // Враг, которого на прежнем месте уже нет. Из нескольких последний потерянный.
+    const Contact* lost() const {
+        const Contact* latest = nullptr;
+        for (const Contact& c : in_.knowledge.contacts) {
+            if (is_friend(c) || !c.gone_since || gone_s(c) > n_.search_s) continue;
+            if (!latest || *c.gone_since > *latest->gone_since) latest = &c;
+        }
+        return latest;
+    }
+    float gone_s(const Contact& c) const { return static_cast<float>(in_.clock.tick - *c.gone_since) * in_.clock.dt(); }
+
+    // Ищет только тогда, когда не занят врагом, про которого знает, где он.
+    bool is_searching() const { return lost() && !in_danger_now() && !just_fired_at_; }
+    bool in_danger_now() const {
+        return std::any_of(in_.knowledge.contacts.begin(), in_.knowledge.contacts.end(), [&](const Contact& c) { return is_foe(c) && is_seen(c) && !out_of_action(c); });
+    }
+
+    // Вправо, влево, дальше вправо: вокруг места, где видел его последний раз.
+    Vec3 search_place(const Contact& c) const {
+        const int turn = static_cast<int>(gone_s(c) / n_.search_look_s) + 1;
+        const float angle = n_.search_step * static_cast<float>((turn + 1) / 2) * (turn % 2 == 1 ? 1.0f : -1.0f);
+        const Vec3 way = c.last_position - self_.pose.position;
+        return self_.pose.position + Vec3{way.x * std::cos(angle) - way.y * std::sin(angle), way.x * std::sin(angle) + way.y * std::cos(angle), way.z};
+    }
+
     Vec3 where_to_look() const {
+        if (is_searching()) return search_place(*lost());
         if (doing(ActionKind::Peek)) {  // начал смотреть туда: досмотрит, если враг не объявился в другом месте
             const Contact* other = appeared_elsewhere(in_.activity.action.target);
             return other ? other->last_position : in_.activity.action.target;
@@ -660,8 +693,10 @@ const Tick since = in_.clock.tick - running_ticks();
         // После очереди не прячется сразу, если ничто не гонит вниз: смотрит, попал ли.
         const bool just_shot = in_.activity.action.kind == ActionKind::Shoot && in_.activity.phase == ActionPhase::Done && self_.pose.exposed;
         if (doing(ActionKind::Peek) || just_shot || (just_looked && in_.order.kind == OrderKind::Cover)) urge = 1.0f;
+        const bool searching = is_searching();
+        if (searching) urge = std::max(urge, 1.0f);
         if (just_fired_at_) urge = 0.0f;  // сколько бы ни ждал, тишины ещё нет
-        option.add(Argument::Knowledge, n_.look_weight * urge, "надо понять, что там");
+        option.add(Argument::Knowledge, n_.look_weight * urge, searching ? "там его уже нет, ищу" : "надо понять, что там");
         option.add(Argument::State, n_.nerve_weight * nerve(), nerve() > 0.0f ? "собрался с духом" : "не по себе");
         option.add(Argument::Character, n_.look_observation * lean(traits_.observation) * std::min(urge, 1.0f),
                    traits_.observation > 0.5f ? "привык всё замечать" : "наблюдать не привык");
@@ -753,7 +788,7 @@ const Tick since = in_.clock.tick - running_ticks();
     }
 
     // Помнит врага там, где стоит сам, а его не видно: значит, ушёл. Под ноги себе не стреляет.
-    bool not_there(const Contact& c) const { return !is_seen(c) && flat_distance(c.last_position, self_.pose.position) < n_.empty_m; }
+    bool not_there(const Contact& c) const { return !is_seen(c) && (c.gone_since || flat_distance(c.last_position, self_.pose.position) < n_.empty_m); }
 
     bool friend_near(Vec3 burst) const {
         return std::any_of(in_.knowledge.contacts.begin(), in_.knowledge.contacts.end(), [&](const Contact& c) {
@@ -960,11 +995,19 @@ const Tick since = in_.clock.tick - running_ticks();
 
     // --- Движение ---
 
+    // Какую долю ближайшего времени он проведёт в движении. Остальное лежит там, куда добрался: это и есть исход дела,
+    // и сравнивать надо его, а не один опасный миг с другим.
+    float moving_share(float metres, bool crawl) const {
+        const float rise = self_.pose.stance == Stance::Prone && !crawl ? n_.rise_s : 0.0f;
+        return unit((metres * (crawl ? n_.crawl_slow : 1.0f) / n_.run_mps + rise) / n_.horizon_s);
+    }
+
     // Бежать metres по открытому и оказаться в позе stance на месте there.
     void weigh_move(Option& option, float metres, bool open, float risk_there) const {
         const bool crawl = option.action.stance == Stance::Prone;
         const float time = unit(metres * (crawl ? n_.crawl_slow : 1.0f) / n_.run_full_m);
-        weigh_risk(option, risk(option.action.stance, false, open ? nullptr : here_) * time + risk_there * (1.0f - time),
+        const float moving = moving_share(metres, crawl);
+        weigh_risk(option, risk(option.action.stance, false, open ? nullptr : here_) * moving + risk_there * (1.0f - moving),
                    open ? "бежать по открытому опасно" : "двигаться опасно");
         // В укрытие и под огнём бежать легче, чем по делу.
         const bool errand = option.intent == Intent::FollowOrder || option.intent == Intent::GoOn;
@@ -998,7 +1041,7 @@ const Tick since = in_.clock.tick - running_ticks();
         float least = 0.0f;
         for (const CoverSpot& spot : in_.covers) {
             if (spot.is_current || is_taken(spot.position)) continue;
-            const float time = unit(spot.path_length_m / n_.run_full_m);
+            const float time = moving_share(spot.path_length_m, false);
             float cost = risk(Stance::Standing, false, nullptr) * time + risk(std::max(spot.stance, Stance::Crouching), false, &spot) +
                          n_.path_cost * spot.path_length_m + (spot.can_return_fire ? 0.0f : 2.0f * n_.fire_position / care_);
             // Раз уж бежит, не перескакивает между похожими местами.
@@ -1025,7 +1068,10 @@ const Tick since = in_.clock.tick - running_ticks();
         if (!must_go()) return;
         const float metres = flat_distance(in_.order.place, self_.pose.position);
         Option& option = make(Intent::FollowOrder, {ActionKind::MoveTo, in_.order.place, in_danger() ? Stance::Standing : Stance::Crouching});
-        weigh_move(option, metres, true, risk(Stance::Crouching, false, nullptr));
+        // Добежит и заляжет: в укрытии, если оно там есть.
+        const auto spot = std::find_if(in_.covers.begin(), in_.covers.end(), [&](const CoverSpot& s) { return flat_distance(s.position, in_.order.place) < n_.same_place_m; });
+        const bool covered = spot != in_.covers.end();
+        weigh_move(option, metres, true, risk(covered ? std::max(spot->stance, Stance::Crouching) : Stance::Prone, false, covered ? &*spot : nullptr));
         weigh_order(option, 1.0f, "приказ");
         if (!is_covered()) weigh_near_cover(option);
     }
@@ -1156,12 +1202,16 @@ const Tick since = in_.clock.tick - running_ticks();
         const bool going_down = doing(ActionKind::ChangeStance) && in_.activity.elapsed_s < n_.commit_first_s;
         // Побежал: первые шаги не раздумывает, даже если стреляют. На полпути опаснее, чем там или тут.
         const bool set_off = doing(ActionKind::MoveTo) && in_.activity.elapsed_s < n_.commit_first_s && !incoming_;
+        // Побежал по приказу: добегает. Останавливают только срыв, летящая мина и то, что рывок затянулся.
+        const bool rushing = doing(ActionKind::MoveTo) && in_.activity.action.stance == Stance::Standing && in_.order.kind != OrderKind::None &&
+                             flat_distance(in_.activity.action.target, in_.order.place) < n_.same_place_m && in_.activity.elapsed_s < n_.dash_s && !incoming_;
         const bool throwing = is_throwing();
         const bool treating = is_treating_in_quiet();
         for (Option& option : options_) {
             if (throwing && !option.current) option.add(Argument::State, -n_.forbid_weight, "граната уже в руке", true);
             const bool idle = option.action.kind == ActionKind::Wait || option.action.kind == ActionKind::Peek;
             if (treating && idle) option.add(Argument::State, -n_.commit_first, "начатое доводит до конца", true);
+            if (rushing && !option.current) option.add(Argument::State, -n_.forbid_weight, "начатый рывок доводит до конца", true);
             if (set_off && !option.current) option.add(Argument::State, -n_.commit_first, "начатое доводит до конца", true);
             if (going_down && is_raised(option.action.kind)) option.add(Argument::State, -n_.commit_first, "начатое доводит до конца", true);
             if (just_up && !option.current && can_wait(option)) option.add(Argument::State, -n_.commit_first * sure, in_.activity.elapsed_s < n_.commit_first_s ? "только что поднялся" : "уже целится", true);

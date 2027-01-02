@@ -22,6 +22,12 @@ glance_share = { value = 0.5, min = 0.2, max = 1, provisional = "какую ча
 comfort = { value = 0.05, min = 0, max = 0.2, provisional = "ради меньшего выигрыша в опасности позу не меняет" }
 danger_from = { value = 0.05, min = 0.01, max = 0.2, provisional = "слабее этого опасностью не считает" }
 run_full_m = { value = 20, min = 10, max = 40, provisional = "пробежать столько по открытому это полная опасность" }
+horizon_s = { value = 30, min = 10, max = 90, provisional = "на столько вперёд прикидывает, чем кончится дело: сколько из этого времени бежит, а сколько лежит там, куда добежал" }
+run_mps = { value = 4.3, min = 2, max = 6, provisional = "так быстро, по его мнению, он бежит; скорость бега из data/actions" }
+rise_s = { value = 1.2, min = 0.5, max = 3, provisional = "столько встаёт лёжа; сумма из data/actions" }
+search_s = { value = 20, min = 5, max = 60, provisional = "врага на прежнем месте нет: столько ищет его вокруг" }
+search_step_deg = { value = 15, min = 5, max = 40, provisional = "на столько в сторону переводит взгляд, пока ищет: то вправо, то влево, всё дальше" }
+search_look_s = { value = 3, min = 1, max = 6, provisional = "столько смотрит в одну сторону, пока ищет" }
 path_cost = { value = 0.002, min = 0, max = 0.02, provisional = "из двух одинаковых укрытий выбирает ближнее, за метр пути" }
 path_keep = { value = 0.1, min = 0, max = 0.3, provisional = "раз уж бежит, не меняет укрытие ради меньшего выигрыша" }
 taken_m = { value = 1.2, min = 0.5, max = 2, provisional = "ближе этого к месту уже кто-то есть: место занято. Двое лежащих углом друг к другу умещаются примерно с 1,1 м" }
