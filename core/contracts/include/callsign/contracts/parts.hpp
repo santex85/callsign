@@ -166,6 +166,8 @@ public:
     virtual FighterState update(const StateInput& input) const = 0;
     // Какой он сейчас: врождённые черты вместе с тем, что пережил. Всем остальным частям цикл отдаёт эти, а не врождённые.
     virtual Character now(const Character& born, const FighterState& /*state*/) const { return born; }
+    // Через сколько секунд он берётся за услышанный приказ.
+    virtual float heed_s(const Character& /*now*/, const FighterState& /*state*/) const { return 0.0f; }
     // Каким он выйдет на следующий бой: успел отдохнуть и залечить раны, а пережитое и опыт остались. begun: каким начинал этот.
     virtual FighterState after_battle(const Character& /*born*/, const FighterState& begun, const FighterState& /*ended*/) const { return begun; }
 };
@@ -284,6 +286,20 @@ enum class DefenceIdea : std::uint8_t {
     ThrowOut,    // их мало, наших рядом хватает: выбить
 };
 
+// Последнее, что игрок велел бойцу.
+struct StandingAsk {
+    PlayerAsked ask;
+    Tick at = -1;  // -1: ещё ничего
+};
+
+// Как командир понял слова игрока.
+struct AskedOrder {
+    Tick at = -1;  // о каком StandingAsk речь
+    Order order;
+    Tick there = -1;    // когда боец дошёл
+    bool done = false;  // сделано, дальше им распоряжается командир
+};
+
 struct SquadPlan {
     SquadPhase phase = SquadPhase::Advance;
     Tick since = 0;          // с какого шага длится phase
@@ -331,6 +347,7 @@ struct SquadPlan {
     std::uint8_t entry = 0;            // у какого подхода встречают, номер в SquadSpec::ways
     std::uint32_t wires_weighed = 0;   // о скольких растяжках знал, когда в последний раз сравнивал подходы
     bool mined = false;                // последний подход бросил из-за растяжек
+    std::vector<AskedOrder> asked;     // что велел игрок, по порядку SquadSpec::members. Пусто: ничего
     Why why;        // чем его последний замысел не такой, как у среднего человека
     Spoken spoken;  // у командира пусто
 };
@@ -350,6 +367,7 @@ struct CommandInput {
     std::optional<float> since_shot_s = {};  // сколько прошло с его последней пули. Пусто: не стрелял
     std::vector<const SquadPlan*> friends = {};  // что сказали по рации командиры других отделений его стороны
     const Character* born = nullptr;  // врождённые черты, чтобы назвать причину замысла. Пусто: те же, что character
+    std::vector<StandingAsk> asked = {};  // что велел игрок, по порядку SquadSpec::members. Пусто: ничего
 };
 
 struct CommandResult {

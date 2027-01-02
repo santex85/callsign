@@ -417,3 +417,100 @@ TEST_CASE("новичок знает только прямую дорогу, и 
     CHECK(novice.way == 1);
     CHECK(novice.why.motive == Motive::Novice);
 }
+
+// --- Приказы игрока ---
+
+// Оборона, которую ведёт сам командир, и слова игрока к ней.
+struct Led {
+    Drill drill = attack({}, 0.5f);
+    std::vector<StandingAsk> asked{8};
+    std::vector<OrderGiven> said;
+
+    void ask(std::size_t who, OrderKind kind, Vec3 place = {}, RiskLimit risk = RiskLimit::Normal) {
+        asked[who] = {{drill.squad.members[who], kind, place, risk}, drill.tick};
+    }
+    void second() {
+        drill.tick += Drill::ticks;
+        CommandInput in = input();
+        CommandResult result = drill.part->command(in);
+        drill.plan = std::move(result.plan);
+        said = std::move(result.orders);
+        for (const OrderGiven& given : said) drill.orders[given.target.value] = given.order;
+    }
+    const OrderGiven* to(std::size_t who) const {
+        const auto found = std::ranges::find(said, drill.squad.members[who], &OrderGiven::target);
+        return found == said.end() ? nullptr : &*found;
+    }
+
+private:
+    Body self_;
+    Knowledge knowledge_;
+    CommandInput input() {
+        self_.id = drill.squad.members[0];
+        self_.pose.position = drill.places[0];
+        knowledge_.contacts = drill.enemies;
+        for (std::size_t i = 1; i < drill.places.size(); ++i) {
+            Contact mate;
+            mate.subject = drill.squad.members[i];
+            mate.side = self_.side;
+            mate.last_position = drill.places[i];
+            mate.confidence = 1.0f;
+            mate.condition = drill.known[i];
+            knowledge_.contacts.push_back(mate);
+        }
+        CommandInput in{{drill.tick, Drill::ticks}, {1, 1}, self_, drill.character, drill.state, knowledge_, drill.squad, drill.plan};
+        in.asked = asked;
+        return in;
+    }
+};
+
+TEST_CASE("командир передаёт слова игрока своим голосом, остальными распоряжается сам") {
+    Led led;
+    led.second();
+    led.ask(3, OrderKind::Take, {20, 30, 0}, RiskLimit::AtAnyCost);
+    led.second();
+    const OrderGiven* given = led.to(3);
+    REQUIRE(given);
+    CHECK(given->reason == OrderReason::Player);
+    CHECK(given->order.kind == OrderKind::Take);
+    CHECK(given->order.risk == RiskLimit::AtAnyCost);
+    CHECK(length(given->order.place - Vec3{20, 30, 0}) < 10.0f);
+    for (const OrderGiven& other : led.said) {
+        if (other.target != led.drill.squad.members[3]) CHECK(other.reason != OrderReason::Player);
+    }
+    // Пока игрок не передумал, командир им не распоряжается, что бы ни задумал.
+    for (int s = 0; s < 120; ++s) {
+        led.second();
+        if (const OrderGiven* again = led.to(3)) CHECK(again->reason == OrderReason::Player);
+    }
+    led.ask(3, OrderKind::None);
+    bool returned = false;
+    for (int s = 0; s < 30 && !returned; ++s) {
+        led.second();
+        returned = led.to(3) && led.to(3)->reason != OrderReason::Player;
+    }
+    CHECK(returned);
+}
+
+TEST_CASE("отойти ведёт к месту сбора, двоих в одну точку не ставит, выбывшему не говорит") {
+    Led led;
+    for (const std::size_t who : {2, 3}) led.ask(who, OrderKind::Withdraw);
+    led.ask(4, OrderKind::Hold, {50, 20, 0});
+    led.drill.known[4] = Condition::Incapacitated;
+    led.second();
+    REQUIRE(led.to(2));
+    REQUIRE(led.to(3));
+    CHECK(led.to(2)->order.kind == OrderKind::Withdraw);
+    CHECK(length(led.to(2)->order.place - *led.drill.squad.rally) < 10.0f);
+    CHECK_FALSE(led.to(2)->order.place == led.to(3)->order.place);
+    CHECK_FALSE(led.to(4));
+
+    // Дошёл: там и держится, а не бежит к той же точке снова.
+    led.drill.places[2] = led.to(2)->order.place;
+    bool holds = false;
+    for (int s = 0; s < 30 && !holds; ++s) {
+        led.second();
+        holds = led.to(2) && led.to(2)->order.kind == OrderKind::Hold && led.to(2)->reason == OrderReason::Player;
+    }
+    CHECK(holds);
+}

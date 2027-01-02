@@ -14,6 +14,20 @@ button, select { font: inherit; color: inherit; background: #fff; border: 1px so
 button:hover { background: #eef0e8; }
 :focus-visible { outline: 3px solid #e0a100; outline-offset: 1px; }
 main { flex: 1; min-height: 0; display: grid; grid-template-columns: 240px minmax(0, 1fr) 360px; border-block: 1px solid var(--line); }
+#command { background: #fff; border-top: 1px solid var(--line); padding: 6px 16px; }
+#team { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 6px; }
+#team button { text-align: left; padding: 3px 8px; border-width: 2px; display: flex; flex-direction: column; justify-content: flex-start; }
+#team button[aria-pressed=true] { border-color: #e0348b; background: #fdeaf3; }
+#team b { white-space: nowrap; }
+#team small { line-height: 1.25; min-height: 5em; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; color: var(--soft); }
+#team .yes small { color: #1d6039; } #team .no small { color: #b00014; }
+#orders { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+#orders button { font-weight: 600; }
+#orders button[aria-pressed=true] { background: #e0348b; color: #fff; }
+#orders button:disabled { opacity: .5; cursor: default; }
+#orders label { margin-left: 8px; }
+#hint { color: var(--soft); }
+#map.placing { cursor: crosshair; }
 #roster, #panel { overflow: auto; background: #fff; }
 #side { display: flex; flex-direction: column; min-height: 0; background: #fff; border-right: 1px solid var(--line); }
 #tally { padding: 6px 10px; font-size: 13px; border-bottom: 1px solid var(--line); }
@@ -76,8 +90,10 @@ footer { padding: 6px 16px 10px; background: #fff; }
 #seek { width: 100%; margin: 0; }
 @media (max-width: 900px) {
   html, body { height: auto; }
-  main { display: flex; flex-direction: column; }
-  #field { order: -1; flex: none; height: 55vh; }
+  main { display: contents; }
+  header, #note, #broken, #calc { order: -3; }
+  #field { order: -2; flex: none; height: 44vh; }
+  #command { order: -1; }
   #whose { display: none; }
   #side { display: block; border: 0; }
   #important { max-height: 30vh; }
@@ -88,4 +104,9 @@ footer { padding: 6px 16px 10px; background: #fff; }
   #panel { border: 0; }
   footer { position: sticky; bottom: 0; border-top: 1px solid var(--line); }
   header label { margin-left: 0; }
+  #command { padding: 6px 10px; }
+  #team { display: flex; overflow-x: auto; }
+  #team button { flex: none; width: 138px; }
+  #orders button, #orders select { min-height: 40px; }
+  #orders label { margin-left: 0; }
 }

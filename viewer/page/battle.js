@@ -3,8 +3,10 @@
 
 const MARK = {shot: 0, nearMiss: 1, hit: 2, explosion: 3, incoming: 4, voice: 5, reload: 6, selfAid: 7, flare: 8, unheard: 9};
 const OUT = {active: 0, down: 1, dead: 2};
-const ORDER = {take: 1, hold: 2, cover: 3};
-const REASON = {none: 0, enemyQuiet: 3};
+const ORDER = {none: 0, take: 1, hold: 2, cover: 3, rescue: 5, withdraw: 6};
+const REASON = {none: 0, enemyQuiet: 3, player: 27};
+const OBEYING = -2;  // вместо причины отказа: исполняет
+const WORD = {notSaid: 0, heard: 1, tooFar: 2, out: 3, taken: 4};  // что стало со словами игрока
 const MOVE = 1;  // ActionKind::MoveTo
 const RUSH = 'рывок';
 const ACTION_WITH_TARGET = [1, 3, 4, 6];  // перейти, выглянуть, стрелять, бросить гранату
@@ -57,10 +59,10 @@ function openBattle(film) {
     arguments: Array.from({length: o[7].length / 2}, (_, i) => ({name: words.argument[o[7][2 * i]], weight: real(o[7][2 * i + 1]) / 100})),
   });
   const fighters = film.fighters.map(f => ({
-    ...f, body: unpack([], 8), ammo: unpack([], 5), state: unpack([], 10), order: unpack([], 8), lived: unpack([], 17), why: unpack([], 3), squad: -1, wounds: [], activity: [], known: [], choices: [],
+    ...f, body: unpack([], 8), ammo: unpack([], 5), state: unpack([], 10), order: unpack([], 8), lived: unpack([], 17), why: unpack([], 3), asked: unpack([], 6), refused: unpack([], 2), squad: -1, wounds: [], activity: [], known: [], choices: [],
   }));
   film.squads.forEach((s, n) => s.members.forEach(i => { fighters[i].squad = n; }));
-  const TRACKS = ['body', 'ammo', 'state', 'order', 'lived', 'why'], LISTS = ['wounds', 'activity', 'choices'];
+  const TRACKS = ['body', 'ammo', 'state', 'order', 'lived', 'why', 'asked', 'refused'], LISTS = ['wounds', 'activity', 'choices'];
   const listAt = (list, tick) => list[lastAt(list.length, i => list[i][0], tick)];
   const marks = [], flights = [];
   const lastShot = new Map();
@@ -165,6 +167,52 @@ function openBattle(film) {
       const t = fighters[i].order, r = t.at(tick);
       return {kind: t.get(r, 1), x: t.get(r, 2) / 100, y: t.get(r, 3) / 100, radius: t.get(r, 4) / 100, risk: t.get(r, 5),
         from: t.get(r, 6), reason: t.get(r, 7), since: t.get(r, 0)};  // from -1: дан до боя
+    },
+
+    // --- Что велел игрок ---
+    asked(i, tick) {
+      const t = fighters[i].asked, r = t.at(tick);
+      return {kind: t.get(r, 1), x: t.get(r, 2) / 100, y: t.get(r, 3) / 100, risk: t.get(r, 4), word: t.get(r, 5), since: t.get(r, 0)};
+    },
+    everAsked: i => Array.from({length: fighters[i].asked.count}, (_, r) => fighters[i].asked.get(r, 1)).some(kind => kind !== 0),
+    // Услышал ли, делает ли, а если нет, то почему. state: wait ещё неизвестно, yes делает, no нет, null распоряжается командир.
+    answer(i, tick) {
+      const ask = battle.asked(i, tick), {condition} = battle.pose(i, tick);
+      if (condition !== OUT.active) return {state: null, text: words.condition[condition]};
+      if (ask.kind === 0) return {state: null, text: 'решает командир'};
+      if (ask.word === WORD.notSaid) return {state: 'wait', text: battle.silence(i, tick)};
+      if (ask.word === WORD.tooFar) return {state: 'no', text: 'не услышал, он далеко'};
+      if (ask.word === WORD.out) return {state: 'no', text: 'не услышал, ему было не до того'};
+      if (ask.word === WORD.heard) return {state: 'wait', text: 'услышал, ещё не взялся' + battle.doubt(i, tick)};
+      if (battle.order(i, tick).reason !== REASON.player) return {state: null, text: 'сделал, дальше решает командир'};
+      const refused = fighters[i].refused.get(fighters[i].refused.at(tick), 1);
+      if (battle.obeys(i, tick) || refused === OBEYING) return {state: 'yes', text: battle.doing(i, tick)};
+      return {state: 'no', text: battle.refusal(i, tick, film.texts[refused]) + battle.doubt(i, tick)};
+    },
+    doing(i, tick) {
+      const o = battle.order(i, tick), pose = battle.pose(i, tick);
+      if (o.kind === ORDER.cover) return 'прикрывает огнём';
+      const there = Math.hypot(pose.x - o.x, pose.y - o.y) <= o.radius;
+      return there ? (o.kind === ORDER.rescue ? 'у раненого' : 'на месте') : 'идёт';
+    },
+    // Почему командир ещё не передал слова игрока.
+    silence(i, tick) {
+      const leader = battle.commander(fighters[i].squad, tick);
+      if (battle.pose(leader, tick).condition !== OUT.active) return 'передать некому: командир выбыл, другой ещё не отозвался';
+      return battle.state(leader, tick).fearStage === 2 ? 'командир от страха молчит' : 'командир сейчас передаст';
+    },
+    // Причина его же словами: чем ему не понравился сам приказ, а если он о нём и не думал, то чем занят.
+    refusal(i, tick, said) {
+      const choice = battle.choice(i, battle.choiceIndex(i, tick));
+      if (!choice) return 'ещё ничего не решал';
+      const {kind} = battle.order(i, tick);
+      if (said) return (kind === ORDER.cover ? 'не стреляет: ' : 'не идёт: ') + said.slice(said.indexOf(': ') + 2);
+      return 'занят другим: «' + (choice.chosen.text || 'причина не записана') + '»';
+    },
+    // Страх и недоверие: из-за них приказ слышат, а берутся за него нехотя.
+    doubt(i, tick) {
+      const s = battle.state(i, tick);
+      return (s.fearStage > 0 ? '. Ему страшно, ' + words.fear[s.fearStage] : '') + (s.trust < 50 ? '. Командиру верит мало' : '');
     },
 
     // Сила каждого пережитого, по порядку words.moment.
@@ -550,4 +598,4 @@ function openBattle(film) {
   return battle;
 }
 
-if (typeof module !== 'undefined') module.exports = {openBattle, lastAt, unpack, percentText, signedText, scoreText, MARK, OUT};
+if (typeof module !== 'undefined') module.exports = {openBattle, lastAt, unpack, percentText, signedText, scoreText, MARK, OUT, ORDER};

@@ -40,7 +40,7 @@ struct Numbers {
     float blind_m, grenade_kill, grenade_visible_share, grenade_error_m, grenade_friend_m, grenade_margin_s, grenade_s;
     float bleed_worth, bleed_patience, bandage_s, aid_care;
     float fire_position, path_cost, taken_m, same_place_m;
-    float order_worth, order_trust, task_m, risk_spare, risk_any_cost;
+    float order_worth, task_m, risk_spare, risk_any_cost;
     float retreat_gain_m, retreat_max_m, retreat_far_m, retreat_shame, rival_share;
     float still_s, lane_from, lane_m, resolve, stuck_s, fresh_s, pinned_shot, failed, impulse, freeze;
     std::size_t rejected_max;
@@ -136,7 +136,6 @@ struct Numbers {
         size("taken_m", taken_m);
         size("same_place_m", same_place_m);
         worth("order_worth", order_worth);
-        part("order_trust", order_trust);
         size("task_m", task_m);
         part("risk_spare", risk_spare);
         part("risk_any_cost", risk_any_cost);
@@ -369,12 +368,17 @@ private:
     // Во сколько раз он отличается от среднего там, где важно это качество. Одна мера на все дела.
     float tilt(float quality) const { return factor(quality, n_.trait_spread); }
 
+    float order_worth(const Outlook& who) const { return n_.order_worth * who.duty / Outlook{}.duty; }
+
     // Качества решают, во сколько он ценит опасность, приказ и своих.
     void weigh_himself() {
         care_ = 1.0f / tilt(me_.daring);
         if (in_.order.kind != OrderKind::None) {
-            order_ = n_.order_worth * tilt(me_.duty);
-            trust_ = order_ * n_.order_trust * (unit(state_.trust_in_commander) - 0.5f);
+            // Чего стоит приказ, решает долг. Ту его часть, что держится на вере в командира, боец называет отдельно.
+            FighterState neutral = state_;
+            neutral.trust_in_commander = 0.5f;
+            order_ = order_worth(outlook(traits_, neutral));
+            trust_ = order_worth(me_) - order_;
             if (in_.order.risk == RiskLimit::SparePeople) risk_limit_ = n_.risk_spare;
             if (in_.order.risk == RiskLimit::AtAnyCost) risk_limit_ = -n_.risk_any_cost;
         }

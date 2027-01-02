@@ -29,6 +29,7 @@ struct Numbers {
     float apathetic_from, apathetic_until, apathetic_stress;
     float freshness_per_day, fatigue_effort, fatigue_rest_s, fatigue_endurance;
     float stress_per_day, stress_rest_days, stress_rest_fear, stress_rest_fatigue;
+    float heed_s;
     float bleed_out_s, bleed_power, fatal_severity, incapacitating_severity, incapacitating_blood;
 
     explicit Numbers(const ParameterTable& table) {
@@ -88,6 +89,8 @@ struct Numbers {
         part("stress_rest_fear", stress_rest_fear);
         part("stress_rest_fatigue", stress_rest_fatigue);
 
+        time("heed_s", heed_s);
+
         time("bleed_out_s", bleed_out_s);
         read("bleed_power", bleed_power, 1.0f, 5.0f);
         part("fatal_severity", fatal_severity);
@@ -144,6 +147,7 @@ struct InfluenceTable {
         {"initiative", &Character::initiative}, {"care", &Character::care}, {"observation", &Character::observation}, {"endurance", &Character::endurance}}};
 
     std::array<std::array<float, qualities.size()>, moments.size()> change{};
+    std::array<float, moments.size()> trust{};
     float fades_s = 1.0f;
     float people_differ = 1.0f;
     float stays = 0.0f;
@@ -163,6 +167,8 @@ struct InfluenceTable {
                 const std::string name = std::string(moments[m]) + "_" + qualities[q].first;
                 if (table.contains(name)) change[m][q] = read(name, -1.0f, 1.0f);
             }
+            const std::string name = std::string(moments[m]) + "_trust";
+            if (table.contains(name)) trust[m] = read(name, -1.0f, 1.0f);
         }
     }
 };
@@ -201,6 +207,12 @@ public:
         return result;
     }
 
+    // Кто думает о себе, до того слова доходят не сразу. Совсем потерянному они не доходят, пока он не придёт в себя.
+    float heed_s(const Character& now, const FighterState& state) const override {
+        constexpr float never_s = 3600.0f;
+        return std::min(never_s, n_.heed_s * Outlook{}.duty / std::max(outlook(now, state).duty, 1e-3f));
+    }
+
     FighterState after_battle(const Character& born, const FighterState& begun, const FighterState& ended) const override {
         FighterState state = begun;
         state.stress = ended.stress;
@@ -233,6 +245,7 @@ private:
             if (const auto* moment = std::get_if<LivedThrough>(&event)) {
                 const float power = power_of(moment->kind, in.character, state.experience);
                 add_influence(state, moment->kind, power);
+                change_trust(state, unit(power) * influences_.trust[static_cast<std::size_t>(moment->kind)]);
                 // Упал свой или враг уже в окопе: пугает так же, как собственная рана, и ответить на это нечем.
                 if (is_about_own(moment->kind) || moment->kind == MomentKind::EnemyBrokeIn) frighten(state, unit(scare(in.character, 1.0f, 1.0f) * fearfulness(in, state.occupied) * power), n_.fear_step_wound);
             } else if (const auto* order = std::get_if<OrderGiven>(&event)) {
@@ -252,6 +265,12 @@ private:
         Influence& lived = influence(state, kind);
         lived.strength = std::min(1.0f, lived.strength + power);
         ++lived.times;
+    }
+
+    // Вера в командира копится и теряется от того, чем кончаются его приказы. Сама не проходит.
+    static void change_trust(FighterState& state, float change) {
+        float& trust = state.trust_in_commander;
+        trust = unit(trust + change * (change > 0.0f ? 1.0f - trust : trust));
     }
 
     // Голос звучит раз за разом, и важен последний, а не сколько их было.

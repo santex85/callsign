@@ -4,7 +4,7 @@
   const $ = id => document.getElementById(id);
   const battle = openBattle(JSON.parse($('film').textContent));
   const {film, words, fighters, perSecond} = battle;
-  const COLOR = {side: ['#1d5fc4', '#c4261d'], belief: '#7a1fa2', bullet: '#e07b00', guess: '#6b5a3c', role: {cover: '#c77f00', go: '#12b5a6'}};
+  const COLOR = {side: ['#1d5fc4', '#c4261d'], belief: '#7a1fa2', bullet: '#e07b00', guess: '#6b5a3c', role: {cover: '#c77f00', go: '#12b5a6'}, asked: '#e0348b'};
   const mapSize = {x: film.map.width * film.map.cell_mm / 1000, y: film.map.height * film.map.cell_mm / 1000};
 
   let time = 0;          // в шагах, дробное
@@ -207,6 +207,28 @@
       ring(p.x, p.y, r, color, crowd ? 3 : 4, battle.obeys(i, tick) ? [] : crowd ? [3, 3] : [6, 5]);
     });
   }
+  // Куда велел игрок: флажок, и черта к нему, пока боец не на месте.
+  function drawAsked(tick) {
+    for (const i of mine) {
+      const ask = battle.asked(i, tick), p = battle.pose(i, time);
+      if (ask.kind === 0 || p.condition !== OUT.active) continue;
+      const o = ask.word === WORD.taken ? battle.order(i, tick) : ask;  // взялся: место уже уточнил командир
+      if (o.reason !== undefined && o.reason !== REASON.player) continue;
+      if (ask.word !== WORD.taken && ask.kind === ORDER.withdraw) continue;  // куда отходить, скажет командир
+      if (o.kind !== ORDER.cover && Math.hypot(p.x - o.x, p.y - o.y) <= Math.max(3, o.radius || 0)) continue;
+      line([p, o], COLOR.asked, 2, [4, 5]);
+      const x = sx(o.x), y = sy(o.y);
+      g.beginPath();
+      g.moveTo(x, y);
+      g.lineTo(x, y - 20);
+      g.lineTo(x + 13, y - 15);
+      g.lineTo(x, y - 10);
+      g.fillStyle = g.strokeStyle = COLOR.asked;
+      g.lineWidth = 2;
+      g.stroke();
+      g.fill();
+    }
+  }
   function drawCommanders(tick) {
     film.squads.forEach((_, n) => {
       const i = battle.commander(n, tick), p = battle.pose(i, time);
@@ -303,6 +325,13 @@
     g.save();
     g.translate(x, y);
     if (only !== null && side !== only && i !== chosen) g.globalAlpha = 0.25;
+    if (team.has(i)) {
+      g.beginPath();
+      g.arc(0, 0, size + 17, 0, 7);
+      g.strokeStyle = COLOR.asked;
+      g.lineWidth = 3;
+      g.stroke();
+    }
     if (i === chosen) {
       g.beginPath();
       g.arc(0, 0, size + (battle.role(i, Math.floor(time)) ? 13 : 7), 0, 7);  // снаружи кольца приказа
@@ -743,6 +772,90 @@
     });
   }
 
+  // --- Приказы игрока. Командует он только в живом бою и только когда отделение у него одно ---
+  const led = [...film.squads.keys()].filter(n => sideOf(n) === 0);
+  const mine = led.length === 1 ? film.squads[led[0]].members : [];
+  const commanding = live && mine.length > 0;
+  const team = new Set();  // кому достанется следующий приказ
+  let placing = null;      // приказ, для которого ждём место на карте
+  const sent = new Map();  // ушло программе, но в бою ещё не видно: боец -> шаг, после которого оно появится
+  const ORDERS = [
+    [ORDER.take, 'Занять', 'Покажи на карте, что занять'],
+    [ORDER.hold, 'Держать', 'Покажи на карте, где стоять и держать'],
+    [ORDER.cover, 'Прикрыть огнём', 'Покажи на карте, куда стрелять'],
+    [ORDER.rescue, 'К раненому', 'Покажи на карте раненого'],
+    [ORDER.withdraw, 'Отойти', null],  // куда отходить, отделение знает с начала боя
+    [ORDER.none, 'Пусть решает командир', null],
+  ];
+  const chips = mine.map(i => make('button', {onclick: () => (commanding ? pick(i, true) : choose(i))}, make('b', {}, fighters[i].name), make('small', {})));
+  const everyone = make('button', {id: 'everyone', onclick: () => pick(null, false)}, 'Все');
+  const orderButtons = ORDERS.map(([kind, name, hint]) => make('button', {onclick: () => (hint ? place(placing === kind ? null : kind) : command(kind, {x: 0, y: 0}))}, name));
+  $('team').append(...chips);
+  $('orders').prepend(everyone, ...orderButtons);
+  if (!commanding) $('orders').hidden = true;
+
+  const able = i => battle.pose(i, battle.lastTick).condition === OUT.active;
+  // add: к уже выбранным или вместо них. i null: все, а если все уже выбраны, никто.
+  function pick(i, add) {
+    const all = mine.filter(able);
+    if (i === null) {
+      const full = all.every(k => team.has(k));
+      team.clear();
+      if (!full) all.forEach(k => team.add(k));
+    } else if (add) team.has(i) ? team.delete(i) : able(i) && team.add(i);
+    else {
+      team.clear();
+      if (able(i)) team.add(i);
+    }
+    if (!team.size) placing = null;
+    place(placing);
+  }
+  function place(kind) {
+    placing = kind;
+    map.classList.toggle('placing', kind !== null);
+    const order = ORDERS.find(([k]) => k === kind);
+    $('hint').textContent = order ? order[2] : team.size ? 'Теперь выбери приказ' : 'Выбери бойцов здесь или на карте';
+    drawn = true;
+  }
+  async function command(kind, at) {
+    const who = [...team], body = new URLSearchParams({
+      page: film.live, who: who.join(), kind, x: Math.floor(at.x * 100), y: Math.floor(at.y * 100), risk: $('risk').value,
+    });
+    place(null);
+    try {
+      const answer = await fetch('/order', {method: 'POST', body});
+      const said = await answer.text();
+      if (!answer.ok) return void ($('hint').textContent = 'Приказ не ушёл: ' + said);
+      for (const i of who) sent.set(i, JSON.parse(said).tick);
+      $('hint').textContent = 'Передано командиру: ' + battle.names(who);
+      drawn = true;
+    } catch {
+      $('hint').textContent = 'Приказ не ушёл: программа боя закрыта';
+    }
+  }
+  const LABEL = Object.fromEntries(ORDERS.map(([kind, name]) => [kind, name]));
+  function showTeam(tick) {
+    const shown = commanding || mine.some(battle.everAsked);
+    if ($('command').hidden === shown) {
+      $('command').hidden = !shown;
+      document.querySelector('#legend .asked').hidden = !shown;
+    }
+    if (!shown) return;
+    chips.forEach((chip, k) => {
+      const i = mine[k], ask = battle.asked(i, tick);
+      if (commanding && !able(i)) team.delete(i);
+      if (sent.has(i) && tick > sent.get(i)) sent.delete(i);
+      const {state, text} = sent.has(i) ? {state: 'wait', text: playing ? 'передаю приказ' : 'передам, когда снимешь с паузы'} : battle.answer(i, tick);
+      const line = (ask.kind !== 0 && !sent.has(i) && battle.pose(i, tick).condition === OUT.active ? LABEL[ask.kind] + ': ' : '') + text;
+      if (chip.lastChild.textContent !== line) chip.lastChild.textContent = chip.title = line;
+      chip.className = state || '';
+      chip.setAttribute('aria-pressed', commanding ? team.has(i) : i === chosen);
+    });
+    for (const button of orderButtons) button.disabled = over || team.size === 0;
+    orderButtons.forEach((button, k) => button.setAttribute('aria-pressed', placing !== null && ORDERS[k][0] === placing));
+  }
+  place(null);
+
   // --- Полоса времени: сверху взрывы и ранения, снизу решения ---
   const strip = $('strip');
   function drawStrip() {
@@ -836,6 +949,7 @@
     }
     else if (e.code === 'ArrowLeft') step(-1);
     else if (e.code === 'ArrowRight') step(1);
+    else if (e.code === 'Escape' && placing !== null) place(null);
     else if (e.code === 'Escape' && chosen !== null) choose(chosen);
     else return;
     e.preventDefault();
@@ -869,12 +983,20 @@
   map.onpointerup = e => {
     fingers.delete(e.pointerId);
     if (moved > 5) return;
+    if (placing !== null) {
+      const at = {x: view.x + (e.offsetX - wide / 2) / view.scale, y: view.y - (e.offsetY - tall / 2) / view.scale};
+      const inside = at.x >= 0 && at.y >= 0 && at.x < mapSize.x && at.y < mapSize.y;
+      if (inside) command(placing, at);
+      else $('hint').textContent = 'Это за краем карты, покажи место на ней';
+      return;
+    }
     let best = null, least = 22;
     fighters.forEach((_, i) => {
       const p = battle.pose(i, time);
       const far = Math.hypot(sx(p.x) - e.offsetX, sy(p.y) - e.offsetY);
       if (far < least) [best, least] = [i, far];
     });
+    if (commanding && mine.includes(best)) pick(best, e.shiftKey);
     if (best !== null ? best !== chosen : chosen !== null) choose(best === null ? chosen : best);
   };
   map.addEventListener('wheel', e => {
@@ -898,6 +1020,7 @@
       drawGround();
       drawFlares(tick);
       drawOrders(tick);
+      drawAsked(tick);
       if (chosen !== null) drawMind(chosen, tick);
       for (const want of [false, true]) {  // упавшие снизу, чтобы не закрывали живых
         fighters.forEach((_, i) => { if ((battle.pose(i, time).condition === OUT.active) === want) drawFighter(i); });
@@ -915,6 +1038,7 @@
         showRoster(tick);
         showImportant(tick);
         showTally(tick);
+        showTeam(tick);
       }
     }
   }
@@ -1034,6 +1158,12 @@
     const run = () => ask().catch(e => stop(e instanceof TypeError ? 'Программа боя закрыта. Запусти её снова и начни новый бой.' : 'Страница сломалась: ' + e));
     $('again').hidden = false;
     $('again').onclick = () => location.assign('/');
+    $('repeat').hidden = !commanding;
+    $('repeat').onclick = async () => {
+      const answer = await fetch('/repeat', {method: 'POST', body: new URLSearchParams({page: film.live})});
+      if (answer.ok) location.assign('/battle');
+      else stop('Повторить не вышло: ' + await answer.text());
+    };
     if (battle.firstTick > 0) $('important').prepend(make('li', {class: 'soft'}, 'Страница открыта в ' + battle.clock(battle.firstTick) + ', что было раньше, она не знает.'));
     time = battle.lastTick;
     play(true);

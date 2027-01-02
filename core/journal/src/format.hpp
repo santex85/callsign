@@ -116,6 +116,7 @@ CALLSIGN_FIELDS(OrderGiven, target, order, from, audible_radius_m, reason, why, 
 CALLSIGN_FIELDS(ReportGiven, target, speaker, kind, place, place_error_m, confidence, moved_from, from, audible_radius_m, about, wire)
 CALLSIGN_FIELDS(WireTripped, target, wire)
 CALLSIGN_FIELDS(LivedThrough, target, kind, about)
+CALLSIGN_FIELDS(PlayerAsked, target, kind, place, risk)
 CALLSIGN_FIELDS(Event, cause, body)
 CALLSIGN_FIELDS(MapTile, x, y, heights)
 CALLSIGN_FIELDS(Obstacle, min, max, material)

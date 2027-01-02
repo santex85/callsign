@@ -757,3 +757,37 @@ TEST_CASE("был под огнём: после боя уже не такой н
     CHECK(living().after_battle({}, begun, shot_at).experience > 0.0f);
     CHECK_FALSE(living().after_battle({}, begun, shot_at).under_fire);
 }
+
+TEST_CASE("доверие к командиру меняет то, что вышло из его приказов, и оно остаётся после боя") {
+    const auto trust = [](MomentKind kind) { return after({}, 0.5f, {LivedThrough{{}, kind}}, 1).trust_in_commander; };
+    const float before = FighterState{}.trust_in_commander;
+    CHECK(trust(MomentKind::TookPlace) > before);
+    CHECK(trust(MomentKind::BoundWorked) > before);
+    CHECK(trust(MomentKind::WayFailed) < before);
+    CHECK(trust(MomentKind::FriendFell) < before);
+
+    const FighterState failed = after({}, 0.5f, {LivedThrough{{}, MomentKind::WayFailed}}, 600);
+    CHECK(failed.trust_in_commander == doctest::Approx(trust(MomentKind::WayFailed)));  // само не проходит
+    CHECK(living().after_battle({}, {}, failed).trust_in_commander == failed.trust_in_commander);
+
+    FighterState last = failed;  // сколько бы ни подвели, ниже нуля не бывает
+    for (int i = 0; i < 50; ++i) {
+        const Knowledge knowledge;
+        const std::vector<EventBody> events{LivedThrough{{}, MomentKind::WayFailed}};
+        last = living().update({{i + 1, kTicksPerSecond}, RandomSource(1, i + 1).stream(RandomUse::State, FighterId{0}), {}, last, knowledge, {}, events, Side::Ours});
+        CHECK(last.trust_in_commander >= 0.0f);
+    }
+}
+
+TEST_CASE("кто верит командиру и не боится, берётся за приказ раньше") {
+    const auto heed = [](float trust, float fear) {
+        FighterState state;
+        state.trust_in_commander = trust;
+        state.fear = fear;
+        return living().heed_s({}, state);
+    };
+    CHECK(heed(1.0f, 0.0f) < heed(0.5f, 0.0f));
+    CHECK(heed(0.5f, 0.0f) < heed(0.0f, 0.0f));
+    CHECK(heed(0.5f, 0.0f) < heed(0.5f, 0.8f));
+    CHECK(std::isfinite(heed(0.0f, 1.0f)));
+}

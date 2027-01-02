@@ -111,6 +111,7 @@ std::string_view word(OrderReason v) {
         case OrderReason::SealTrench: return "замысел: враг в окопе, перекрыть его с этой стороны";
         case OrderReason::GatherOwn: return "замысел: не оставаться одному, отойти к своим";
         case OrderReason::ThrowOut: return "замысел: их мало, нас рядом хватает, выбить из окопа";
+        case OrderReason::Player: return "так велел игрок";
     }
     return "?";
 }

@@ -11,6 +11,7 @@
   <h1>Бой сверху</h1>
   <span id="setting"></span>
   <button id="again" hidden>Новый бой</button>
+  <button id="repeat" hidden>Повторить этот бой с моими приказами</button>
   <label>Причины над бойцами
     <select id="labels">
       <option value="all">у всех</option>
@@ -24,6 +25,19 @@
 <p id="note" hidden></p>
 <p id="broken" hidden></p>
 <p id="calc" class="soft" hidden></p>
+<section id="command" aria-label="Твои приказы" hidden>
+  <div id="team"></div>
+  <div id="orders">
+    <label>Риск
+      <select id="risk">
+        <option value="0">беречь людей</option>
+        <option value="1" selected>обычный</option>
+        <option value="2">любой ценой</option>
+      </select>
+    </label>
+    <span id="hint" role="status"></span>
+  </div>
+</section>
 <main>
   <div id="side">
     <div id="tally"></div>
@@ -57,6 +71,7 @@
         <li class="squads"><svg viewBox="0 0 20 20"><path d="M10 1l2.6 6 6.4.6-4.9 4.2 1.5 6.3-5.6-3.4-5.6 3.4 1.5-6.3L1 7.6 7.4 7z" fill="#1f2320"/></svg>командир отделения: тот, чей приказ услышали последним</li>
         <li class="squads"><svg viewBox="0 0 20 20"><circle cx="6" cy="10" r="4" fill="none" stroke="#c77f00" stroke-width="3"/><path d="M11 10h9" stroke="#c77f00" stroke-width="2" stroke-dasharray="3 2"/></svg>велено прикрывать, черта ведёт туда, куда прикрывать</li>
         <li class="squads"><svg viewBox="0 0 20 20"><circle cx="6" cy="10" r="4" fill="none" stroke="#12b5a6" stroke-width="3"/><path d="M11 10h9" stroke="#12b5a6" stroke-width="3"/></svg>велено идти, черта ведёт к месту приказа. Кольцо прерывистое: пока этого не делает, почему, видно по его подписи</li>
+        <li class="asked" hidden><svg viewBox="0 0 20 20"><path d="M5 18V3l10 4-10 4" fill="#e0348b" stroke="#fff"/></svg>куда велел ты. Черта к флажку видна, пока боец не на месте</li>
         <li><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7" fill="none" stroke="#7a1fa2" stroke-width="2" stroke-dasharray="3 2"/></svg>где выбранный боец думает, что враг; подпись рядом: принял врага за своего или наоборот</li>
         <li><svg viewBox="0 0 20 20"><path d="M2 10L18 3v14z" fill="#7a1fa2" opacity=".35"/></svg>откуда он ждёт беды; лиловый крест: где, по его мнению, источник</li>
         <li><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="none" stroke="#2c7d4f" stroke-width="2" stroke-dasharray="5 3"/></svg>место его приказа; серые кружки 1, 2…: места, от которых он отказался</li>

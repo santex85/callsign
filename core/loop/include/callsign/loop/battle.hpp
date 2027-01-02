@@ -73,6 +73,9 @@ public:
 
     void step();
     void run_seconds(double seconds);
+    // Игрок велит бойцу отделения. Командир узнаёт об этом на следующем шаге. Те же слова на тех же шагах дают тот же бой.
+    // Такого приказа нет или бойцом никто не командует: std::invalid_argument.
+    void ask(const PlayerAsked& wish);
     // Закрывает журнал. После этого шагать нельзя.
     void finish();
 
@@ -104,6 +107,11 @@ private:
     struct Inbox {
         std::vector<EventBody> own_events;
         std::vector<Sound> sounds;
+    };
+    // Услышал приказ, но ещё не взялся: пока действует прежний.
+    struct HeardOrder {
+        Order order;
+        Tick due = 0;
     };
     // Что боец помнит об укрытиях вокруг. Место хранения здесь, а не в Mind: это не знание бойца о мире,
     // а способ не искать заново то же самое.
@@ -146,6 +154,8 @@ private:
     bool hears(FighterId listener, Vec3 from, float radius_m) const;
     void hear_order(const OrderGiven& given, FighterId from);
     std::vector<const SquadPlan*> friends_of(std::size_t index) const;
+    void take_orders();
+    std::vector<StandingAsk> asked_of(std::size_t squad) const;
     void take_words(std::size_t index);
     void notice_turns(std::size_t index, const SquadPlan& next);
     void notice_fallen(std::size_t index, Thought& thought) const;
@@ -182,6 +192,10 @@ private:
     std::vector<std::optional<std::size_t>> squad_of_;  // номер отделения каждого бойца
     std::vector<SquadPlan> plans_;  // план каждого бойца, если командует он
     std::vector<Tick> voice_at_;    // когда каждый в последний раз слышал своего командира
+    std::vector<std::optional<HeardOrder>> heard_;
+    std::vector<char> took_order_;  // взялся за приказ на этом шаге
+    std::vector<StandingAsk> standing_;  // что игрок велел каждому. Пусто: ничего и никому
+    std::vector<PlayerAsked> asked_;     // велел с прошлого шага
     std::vector<CoverMemory> cover_memory_;
     std::vector<BlockedShots> blocked_shots_;
     Projectiles projectiles_;

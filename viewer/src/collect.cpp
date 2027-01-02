@@ -17,6 +17,8 @@ std::int64_t number(WeaponId id) { return id == WeaponId{} ? -1 : std::int64_t{i
 
 bool same(const Vec3& a, const Vec3& b) { return a == b; }
 
+bool same(const Order& a, const Order& b) { return a.kind == b.kind && a.place == b.place && a.risk == b.risk && a.watch == b.watch; }
+
 bool same(const Activity& a, const Activity& b) {
     return a.action.kind == b.action.kind && same(a.action.target, b.action.target) && a.action.stance == b.action.stance &&
            a.action.target_stance == b.action.target_stance &&
@@ -63,7 +65,13 @@ std::vector<std::int64_t> numbers(const Threat& t) {
 
 class Collector {
 public:
-    explicit Collector(Film& film) : film_(film), voices_(film.setup.fighters.size()) { film_.fighters.resize(film_.setup.fighters.size()); }
+    explicit Collector(Film& film) : film_(film) {
+        const std::size_t count = film_.setup.fighters.size();
+        film_.fighters.resize(count);
+        voices_.resize(count);
+        heard_.resize(count);
+        asked_.resize(count);
+    }
 
     // Кадр из записи или прямо из цикла боя.
     template <class AnyFrame>
@@ -76,12 +84,23 @@ public:
             for (const RejectedOption& other : record.decision.rejected) {
                 choice.rejected.push_back({false, other.action, other.score, text(other.reason.text), other.reason.arguments});
             }
-            film_.fighters.at(record.fighter.value).choices.push_back(std::move(choice));
+            FighterFilm& fighter = film_.fighters.at(record.fighter.value);
+            fighter.choices.push_back(std::move(choice));
+            fighter.refused.put({tick, refused(record.decision, frame.minds[record.fighter.value].order.kind)});
         }
         for (std::size_t i = 0; i < frame.bodies.size(); ++i) {
+            if (heard_[i] && same(heard_[i]->order, frame.minds[i].order)) {
+                voices_[i] = heard_[i]->voice;
+                if (voices_[i].reason == OrderReason::Player) asked_[i].word = Word::Taken;
+                heard_[i].reset();
+            }
             add_fighter(film_.fighters.at(i), frame.bodies[i], frame.minds[i], voices_[i], tick, decided[i] || tick % known_every == 0);
         }
         for (const Event& event : frame.events) add_event(event, frame, tick);
+        for (std::size_t i = 0; i < asked_.size(); ++i) {
+            const PlayerAsked& ask = asked_[i].ask;
+            film_.fighters[i].asked.put({tick, static_cast<int>(ask.kind), centimeters(ask.place.x), centimeters(ask.place.y), static_cast<int>(ask.risk), static_cast<int>(asked_[i].word)});
+        }
         for (const Projectile& p : frame.projectiles) {
             // Родившийся на этом шаге мог лететь меньше целого шага.
             const float flown_s = std::min(p.age_s, frame.clock.dt());
@@ -98,12 +117,32 @@ private:
         OrderReason reason = OrderReason::None;
         Why why = {};
     };
+    // Приказ услышан, но боец за него ещё не взялся.
+    struct Heard {
+        Order order;
+        Voice voice;
+    };
+    struct Asked {
+        PlayerAsked ask;
+        Word word = Word::NotSaid;
+    };
 
     std::size_t text(const std::string& line) {
         const auto [found, added] = numbers_.try_emplace(line, film_.texts.size());
         if (added) film_.texts.push_back(line);
         return found->second;
     }
+    // Каким делом исполняют такой приказ: прикрывают, помогают раненому или просто идут к месту.
+    static Job job_of(OrderKind order) { return order == OrderKind::Cover ? Job::Suppress : order == OrderKind::Rescue ? Job::Aid : Job::Obey; }
+
+    static constexpr std::int64_t no_thought = -1, obeying = -2;
+    std::int64_t refused(const Decision& d, OrderKind order) {
+        // Видит врага и стреляет по нему: тоже прикрывает.
+        if (d.action.job == job_of(order) || (order == OrderKind::Cover && d.action.job == Job::Fight)) return obeying;
+        const auto found = std::ranges::find(d.rejected, job_of(order), [](const RejectedOption& o) { return o.action.job; });
+        return found == d.rejected.end() ? no_thought : static_cast<std::int64_t>(text(found->reason.text));
+    }
+
     Option option(const Decision& d) { return {d.keep_current, d.action, d.score, text(d.reason.text), d.reason.arguments}; }
 
     static void add_fighter(FighterFilm& film, const Body& body, const Mind& mind, const Voice& voice, Tick tick, bool take_known) {
@@ -175,8 +214,12 @@ private:
                 // Приказ доходит на следующем шаге, по тому же правилу, что в Battle::hear_order.
                 const Body& target = frame.bodies[body.target.value];
                 const bool active = target.condition == Condition::Active;
-                if (active && length(target.pose.position - body.from) <= body.audible_radius_m) {
-                    voices_[body.target.value] = {event.cause ? std::int64_t{event.cause->value} : -1, body.reason, body.why};
+                const bool hears = active && length(target.pose.position - body.from) <= body.audible_radius_m;
+                Word& word = asked_[body.target.value].word;
+                // Командир повторяет приказ. Кто за него уже взялся, тот взялся.
+                if (body.reason == OrderReason::Player && word != Word::Taken) word = hears ? Word::Heard : active ? Word::TooFar : Word::Out;
+                if (hears) {
+                    heard_[body.target.value] = {body.order, {event.cause ? std::int64_t{event.cause->value} : -1, body.reason, body.why}};
                     return;
                 }
                 mark.kind = Happening::Unheard;
@@ -187,6 +230,9 @@ private:
                 mark.place = body.from;
             } else if constexpr (std::is_same_v<T, WireTripped>) {
                 return;  // взрыв придёт отдельным событием
+            } else if constexpr (std::is_same_v<T, PlayerAsked>) {
+                asked_[body.target.value] = {body, Word::NotSaid};
+                return;
             } else if constexpr (std::is_same_v<T, LivedThrough>) {
                 return;  // видно в состоянии бойца
             } else {
@@ -209,6 +255,8 @@ private:
 
     Film& film_;
     std::vector<Voice> voices_;
+    std::vector<std::optional<Heard>> heard_;
+    std::vector<Asked> asked_;
     std::map<std::string, std::size_t> numbers_;
 };
 
@@ -276,7 +324,7 @@ void LiveFilm::forget_sent() {
         if (list.size() > 1) list.erase(list.begin(), list.end() - 1);
     };
     for (FighterFilm& f : film_.fighters) {
-        for (Track* track : {&f.body, &f.ammo, &f.state, &f.order, &f.lived, &f.why}) keep_last(track->rows);
+        for (Track* track : {&f.body, &f.ammo, &f.state, &f.order, &f.lived, &f.why, &f.asked, &f.refused}) keep_last(track->rows);
         keep_last(f.wounds);
         keep_last(f.activity);
         keep_last(f.known);

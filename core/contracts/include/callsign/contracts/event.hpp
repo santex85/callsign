@@ -97,6 +97,7 @@ enum class OrderReason : std::uint8_t {
     SealTrench,    // враг в окопе: перекрыть его с этой стороны
     GatherOwn,     // отрезан или один: к своим
     ThrowOut,      // их мало, наших рядом хватает: выбить
+    Player,        // так велел игрок
 };
 
 // Чем замысел командира не такой, какой был бы у среднего человека на его месте. Новые добавлять в конец.
@@ -115,6 +116,14 @@ struct OrderGiven {
     OrderReason reason = OrderReason::None;
     Why why = {};
     float calm = 0.0f;  // -1..1: каким голосом сказано, от испуганного до спокойного
+};
+
+// Чего игрок хочет от одного бойца. Сам боец этого не слышит: приказ передаёт командир отделения, теми же словами и тем же путём, что и свои.
+struct PlayerAsked {
+    FighterId target;
+    OrderKind kind = OrderKind::None;  // None: пусть им снова распоряжается командир
+    Vec3 place;
+    RiskLimit risk = RiskLimit::Normal;
 };
 
 // О чём докладывают. Новые добавлять в конец: номера лежат в записях боёв.
@@ -151,7 +160,7 @@ struct LivedThrough {
     std::optional<FighterId> about = {};
 };
 
-using EventBody = std::variant<ShotFired, NearMiss, Hit, Explosion, Sound, SelfAid, FlareLit, OrderGiven, ReportGiven, WireTripped, LivedThrough>;
+using EventBody = std::variant<ShotFired, NearMiss, Hit, Explosion, Sound, SelfAid, FlareLit, OrderGiven, ReportGiven, WireTripped, LivedThrough, PlayerAsked>;
 
 // Событие с настоящим виновником. Виновника видит журнал, бойцам цикл отдаёт только body.
 struct Event {

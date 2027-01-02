@@ -173,6 +173,7 @@ Battle::Battle(BattleSetup setup, Parts parts, const Catalog& catalog, LoopSetti
     thoughts_.resize(count);
     plans_.resize(count);
     voice_at_.resize(count, -1);
+    heard_.resize(count);
     moves_.resize(count);
     std::stable_sort(setup_.scripted_launches.begin(), setup_.scripted_launches.end(),
                      [](const ScriptedLaunch& a, const ScriptedLaunch& b) { return a.tick < b.tick; });
@@ -192,6 +193,7 @@ void Battle::step() {
     if (finished_) throw std::logic_error("бой уже закончен");
     ++clock_.tick;
     deliver_events();
+    take_orders();
     workers_.for_each(bodies_.size(), [this](std::size_t i) { thoughts_[i] = notice(i); });
     share_cover_searches();
     workers_.for_each_single(deciding_.size(), [this](std::size_t i) { decide(deciding_[i]); });
@@ -204,6 +206,13 @@ void Battle::step() {
     });
     apply();
     record();
+}
+
+void Battle::ask(const PlayerAsked& wish) {
+    require(wish.target.value < squad_of_.size() && squad_of_[wish.target.value], "этот боец ни в одном отделении, приказ ему передать некому");
+    require(wish.kind <= OrderKind::Withdraw && wish.kind != OrderKind::Scout && wish.risk <= RiskLimit::AtAnyCost, "такого приказа нет");
+    require(is_finite(wish.place) && parts_.terrain->contains(ground(wish.place)), "место приказа за краем карты");
+    asked_.push_back(wish);
 }
 
 void Battle::run_seconds(double seconds) {
@@ -269,8 +278,31 @@ void Battle::hear_order(const OrderGiven& given, FighterId from) {
     }
     const std::size_t index = given.target.value;
     if (!hears(given.target, given.from, given.audible_radius_m)) return;
-    minds_[index].order = given.order;
+    const float heed_s = parts_.state->heed_s(parts_.state->now(minds_[index].character, minds_[index].state), minds_[index].state);
+    const Tick due = clock_.tick + static_cast<Tick>(heed_s * static_cast<float>(clock_.ticks_per_second));
+    std::optional<HeardOrder>& heard = heard_[index];
+    heard = HeardOrder{given.order, heard ? std::min(heard->due, due) : due};  // уже собирался: новые слова его не задержат
     inboxes_[index].own_events.push_back(given);
+}
+
+// Кто за услышанный приказ взялся на этом шаге. И что к этому шагу велел игрок.
+void Battle::take_orders() {
+    took_order_.assign(bodies_.size(), 0);
+    for (std::size_t i = 0; i < heard_.size(); ++i) {
+        if (!heard_[i] || heard_[i]->due > clock_.tick) continue;
+        minds_[i].order = heard_[i]->order;
+        heard_[i].reset();
+        took_order_[i] = 1;
+    }
+    if (!asked_.empty()) standing_.resize(bodies_.size());
+    for (const PlayerAsked& wish : asked_) standing_[wish.target.value] = {wish, clock_.tick};
+}
+
+std::vector<StandingAsk> Battle::asked_of(std::size_t squad) const {
+    std::vector<StandingAsk> asked;
+    if (standing_.empty()) return asked;
+    for (const FighterId id : setup_.squads[squad].members) asked.push_back(standing_[id.value]);
+    return asked;
 }
 
 // Что сказали командир и бойцы, и каким стал план каждого.
@@ -302,6 +334,10 @@ void Battle::notice_turns(std::size_t index, const SquadPlan& next) {
     };
     const auto all = [](std::size_t) { return true; };
     const auto went = [&](std::size_t i) { return i < before.half.size() && before.half[i] != 0; };
+    const auto came = [&](std::size_t i) {  // дошёл, куда велел игрок
+        return i < next.asked.size() && next.asked[i].there >= 0 && (i >= before.asked.size() || before.asked[i].there < 0) && next.asked[i].order.kind != OrderKind::Cover;
+    };
+    if (std::ranges::any_of(next.asked, [&](const AskedOrder& a) { return came(static_cast<std::size_t>(&a - next.asked.data())); })) tell(MomentKind::BoundWorked, came);
     const bool gave_up = std::ranges::count(next.failed, 1) > std::ranges::count(before.failed, 1) && !next.mined;
     if (next.leg > before.leg && next.way == before.way && next.breach.has_value() == before.breach.has_value()) tell(MomentKind::BoundWorked, went);
     if (gave_up || (next.leaving && !before.leaving)) tell(MomentKind::WayFailed, all);
@@ -360,7 +396,7 @@ std::optional<CommandResult> Battle::command(std::size_t index, const Thought& t
     const auto since_shot_s = shot_at < 0 ? std::nullopt : std::optional(static_cast<float>(clock_.tick - shot_at) * clock_.dt());
     return parts_.squad->command({clock_, RandomSource(setup_.seed, clock_.tick).stream(RandomUse::Squad, body.id), body,
                                   thought.character, thought.state, thought.knowledge, setup_.squads[*squad_of_[index]], plans_[index], voice_at_[index], signal_for(index),
-                                  since_shot_s, setup_.squads[*squad_of_[index]].radio ? friends_of(index) : std::vector<const SquadPlan*>{}, &minds_[index].character});
+                                  since_shot_s, setup_.squads[*squad_of_[index]].radio ? friends_of(index) : std::vector<const SquadPlan*>{}, &minds_[index].character, asked_of(*squad_of_[index])});
 }
 
 // Закончил дело: решает, что дальше, не дожидаясь своей очереди. Три ограничения, чтобы не думать каждый шаг:
@@ -419,9 +455,8 @@ Battle::Thought Battle::notice(std::size_t index) const {
     if (thought.state.condition != Condition::Active) return thought;
 
     thought.command = command(index, thought);
-    const bool heard_order = std::ranges::any_of(inbox.own_events, [](const EventBody& e) { return std::holds_alternative<OrderGiven>(e); });
     const bool on_schedule = clock_.tick >= thought.schedule.next_think;
-    thought.decides = on_schedule || sharp || heard_order || just_finished(mind, thought.schedule);
+    thought.decides = on_schedule || sharp || took_order_[index] || just_finished(mind, thought.schedule);
     thought.sharp = sharp;
     thought.need = cover_need(cover_memory_[index], thought, body.pose.position);
     return thought;
@@ -677,6 +712,8 @@ void Battle::share_path_searches() {
 void Battle::apply() {
     const RandomSource random(setup_.seed, clock_.tick);
     events_.clear();
+    for (const PlayerAsked& wish : asked_) events_.push_back({std::nullopt, wish});
+    asked_.clear();
     std::vector<Launch> launches;
 
     for (std::size_t i = 0; i < bodies_.size(); ++i) {
@@ -768,6 +805,10 @@ std::uint64_t Battle::digest() const {
         for (const Threat& threat : m.threats) d.all(threat.type, threat.direction, threat.direction_error_rad);
     }
     // Пока все в отделении молчат, бой тот же, что без отделений.
+    for (std::size_t i = 0; i < heard_.size(); ++i) {
+        if (heard_[i]) d.all(i, heard_[i]->order, heard_[i]->due);
+    }
+    d.all(standing_, asked_);
     for (std::size_t i = 0; i < plans_.size(); ++i) {
         if (!plans_[i].told.empty() || plans_[i].spoken.rounds_at_first) d.all(i, plans_[i]);
     }

@@ -34,6 +34,7 @@ public:
         plan_.told.resize(people_.size());
         plan_.tried.resize(people_.size());
         watch_fire();
+        pass_asked();
         note_wires();
         say_where_own();
         note_worked();
@@ -47,6 +48,86 @@ public:
     }
 
 private:
+    // --- Что велел игрок. Командир только передаёт, остальными распоряжается сам ---
+
+    bool is_asked(std::size_t i) const { return i < plan_.asked.size() && plan_.asked[i].at >= 0 && !plan_.asked[i].done; }
+
+    void pass_asked() {
+        if (in_.asked.empty()) return;
+        plan_.asked.resize(people_.size());
+        for (std::size_t i = 0; i < people_.size(); ++i) {
+            if (plan_.asked[i].at != in_.asked[i].at) take_wish(i);
+        }
+        for (std::size_t i = 0; i < people_.size(); ++i) {
+            if (is_asked(i) && people_[i]) follow_wish(i);
+        }
+    }
+
+    void take_wish(std::size_t i) {
+        const StandingAsk& wish = in_.asked[i];
+        if (is_asked(i)) let_go(i);
+        plan_.asked[i] = {wish.at, {}, -1, wish.ask.kind == OrderKind::None || !people_[i]};
+        if (plan_.asked[i].done) return;
+        plan_.asked[i].order = order_from(i, wish.ask);
+        if (!plan_.half.empty()) plan_.half[i] = 0;
+        if (plan_.patient && plan_.helper == in_.squad.members[i]) plan_.patient.reset();
+    }
+
+    // Снова распоряжается им сам: в обороне возвращает на место.
+    void let_go(std::size_t i) {
+        plan_.asked[i].done = true;
+        plan_.told[i] = {};
+        if (i < plan_.home.size()) plan_.place[i] = plan_.home[i];
+    }
+
+    void follow_wish(std::size_t i) {
+        AskedOrder& wish = plan_.asked[i];
+        Order& order = wish.order;
+        if (order.kind != OrderKind::Cover && wish.there < 0 && flat_distance(*people_[i], order.place) <= std::max(order.radius_m, n_.landing_m)) wish.there = in_.clock.tick;
+        if (order.kind == OrderKind::Rescue && wish.there >= 0 && past_s(wish.there) > n_.aid_s) return let_go(i);
+        // Отошёл: держится там и сам находит, где рядом укрыться.
+        if (order.kind == OrderKind::Withdraw && wish.there >= 0) order = {OrderKind::Hold, order.place, n_.rally_radius_m, order.risk};
+        if (order.kind != OrderKind::Cover && i < plan_.place.size()) plan_.place[i] = order.place;
+        // Куда смотреть, подскажет вместе с повтором, а не каждую секунду.
+        if (order.kind == OrderKind::Hold && (plan_.told[i].at < 0 || past_s(plan_.told[i].at) >= n_.repeat_s)) order.watch = watch_of(i);
+        say(i, order, OrderReason::Player);
+    }
+
+    // Игрок показал место приблизительно: в окопе или за бугром рядом, и двоих в одну точку не ставит.
+    Order order_from(std::size_t i, const PlayerAsked& wish) const {
+        const Vec3 place{wish.place.x, wish.place.y, terrain_.height_at(ground(wish.place))};
+        const auto near = [&](Vec3 to) {
+            std::vector<Vec3> taken;
+            for (std::size_t other = 0; other < plan_.asked.size(); ++other) {
+                if (other != i && is_asked(other) && plan_.asked[other].order.kind != OrderKind::Cover) taken.push_back(plan_.asked[other].order.place);
+            }
+            const bool into_trench = !in_.squad.trench.empty() && trench().nearest(to).off_m < n_.landing_m;
+            return spot_near(*people_[i], to, taken, into_trench);
+        };
+        switch (wish.kind) {
+            case OrderKind::Cover: return {OrderKind::Cover, place, n_.cover_radius_m, wish.risk, place};
+            case OrderKind::Rescue: return {OrderKind::Rescue, fallen_near(place).value_or(place), 0.75f * n_.landing_m, wish.risk};
+            case OrderKind::Withdraw: return {OrderKind::Withdraw, near(in_.squad.rally.value_or(place)), n_.landing_m, wish.risk};
+            default: return {wish.kind, near(place), n_.landing_m, wish.risk};
+        }
+    }
+
+    // Кто из своих лежит ближе всего к этому месту.
+    std::optional<Vec3> fallen_near(Vec3 place) const {
+        std::optional<Vec3> best;
+        for (const Picture::Man& man : pic_.men) {
+            if (man.fallen && flat_distance(*man.fallen, place) < n_.lift_m && (!best || flat_distance(*man.fallen, place) < flat_distance(*best, place))) best = *man.fallen;
+        }
+        return best;
+    }
+
+    bool is_sent_to(Vec3 fallen) const {
+        for (std::size_t i = 0; i < plan_.asked.size(); ++i) {
+            if (is_asked(i) && plan_.asked[i].order.kind == OrderKind::Rescue && flat_distance(plan_.asked[i].order.place, fallen) < n_.landing_m) return true;
+        }
+        return false;
+    }
+
     static constexpr std::uint8_t moves_after = 2;       // столько неудач подряд, и боец меняет место
     static constexpr std::uint8_t busy_with_aid = 255;  // дошёл до раненого
 
@@ -1054,7 +1135,7 @@ private:
         for (std::size_t i = 0; i < people_.size(); ++i) {
             if (!people_[i]) continue;
             if (is_gathered_at(i, place)) { ++here; continue; }
-            if (pic_.men[i].low_ammo || (plan_.patient && plan_.helper == in_.squad.members[i])) continue;
+            if (pic_.men[i].low_ammo || is_asked(i) || (plan_.patient && plan_.helper == in_.squad.members[i])) continue;
             const float cost = cost_of(*people_[i], {place});
             if (!nearest || cost < least) least = cost, nearest = i;
         }
@@ -1084,7 +1165,7 @@ private:
             else ++on_right, right = i;
         }
         const auto lone = on_left == 1 && on_right > 1 ? left : on_right == 1 && on_left > 1 ? right : std::nullopt;
-        if (!lone || along_to(plan_.place[*lone], *plan_.breach) * along_to(*people_[*lone], *plan_.breach) < 0.0f) return;
+        if (!lone || is_asked(*lone) || along_to(plan_.place[*lone], *plan_.breach) * along_to(*people_[*lone], *plan_.breach) < 0.0f) return;
         const auto post = post_near(*plan_.breach, 2.0f * n_.lane_m, lone == left ? 1.0f : -1.0f);
         if (!post) return;
         const auto path = navigation_.find_path({*people_[*lone], *post});
@@ -1097,7 +1178,7 @@ private:
         const auto right = std::ranges::count_if(people_, [&](const auto& person) { return person && along_to(*person, *plan_.breach) >= 0.0f; });
         const float side = 2 * right >= static_cast<std::ptrdiff_t>(count_able()) ? 1.0f : -1.0f;
         for (std::size_t i = 0; i < people_.size(); ++i) {
-            if (people_[i] && i != my_index() && !pic_.men[i].low_ammo && side * along_to(*people_[i], *plan_.breach) >= 0.0f) row.push_back(i);
+            if (people_[i] && i != my_index() && !is_asked(i) && !pic_.men[i].low_ammo && side * along_to(*people_[i], *plan_.breach) >= 0.0f) row.push_back(i);
         }
         std::ranges::stable_sort(row, {}, [&](std::size_t i) { return std::pair(firepower(i), std::abs(along_to(*people_[i], *plan_.breach))); });
         row.resize(std::min<std::size_t>(row.size(), plan_.breach_count + 1u));
@@ -1177,7 +1258,7 @@ private:
         help_fallen();
         const std::optional<Vec3> threat = main_threat(fire_from_m);
         for (std::size_t i = 0; i < people_.size(); ++i) {
-            if (!people_[i] || goes(i) || (plan_.patient && plan_.helper == in_.squad.members[i])) continue;
+            if (!people_[i] || goes(i) || is_asked(i) || (plan_.patient && plan_.helper == in_.squad.members[i])) continue;
             const bool fires = threat && !pic_.men[i].low_ammo && flat_distance(*people_[i], plan_.place[i]) <= post_m() && (plan_.breach || !is_last_watcher(i, *threat));
             if (fires && plan_.tried[i] == moves_after) {
                 if (const auto better = better_place(i, {*threat}, Stance::Crouching)) {
@@ -1307,7 +1388,7 @@ private:
             }
             if (watched || !empty) continue;
             for (std::size_t i = 0; i < people_.size(); ++i) {
-                if (people_[i] && (!nearest || flat_distance(plan_.place[i], plan_.place[*empty]) < flat_distance(plan_.place[*nearest], plan_.place[*empty]))) nearest = i;
+                if (people_[i] && !is_asked(i) && (!nearest || flat_distance(plan_.place[i], plan_.place[*empty]) < flat_distance(plan_.place[*nearest], plan_.place[*empty]))) nearest = i;
             }
             if (!nearest) return;
             plan_.place[*nearest] = plan_.place[*empty];
@@ -1335,7 +1416,7 @@ private:
         }
         for (std::size_t i = 0; i < people_.size(); ++i) {
             const auto& lies = pic_.men[i].fallen;
-            if (!lies || std::ranges::find(plan_.helped, in_.squad.members[i]) != plan_.helped.end() || !is_safe(*lies)) continue;
+            if (!lies || std::ranges::find(plan_.helped, in_.squad.members[i]) != plan_.helped.end() || is_sent_to(*lies) || !is_safe(*lies)) continue;
             const auto helper = helper_for(*lies);
             if (!helper || !is_safe_way(*people_[*helper], *lies)) continue;
             plan_.patient = in_.squad.members[i];
@@ -1381,7 +1462,7 @@ private:
         float least_m = 2.0f * n_.near_m;
         const float least_power = in_.squad.firepower.empty() ? 1.0f : std::ranges::min(in_.squad.firepower);
         for (std::size_t i = 0; i < people_.size(); ++i) {
-            if (!people_[i] || in_.squad.members[i] == in_.self.id) continue;
+            if (!people_[i] || is_asked(i) || in_.squad.members[i] == in_.self.id) continue;
             const float metres = flat_distance(*people_[i], place) * (in_.squad.medic == in_.squad.members[i] ? 0.5f : 1.0f) * firepower(i) / least_power;
             if (metres < least_m) least_m = metres, best = i;
         }
@@ -1534,7 +1615,7 @@ private:
     void send_half() {
         std::vector<Vec3> taken;
         for (std::size_t i = 0; i < people_.size(); ++i) {
-            if (plan_.half[i] != plan_.moving) continue;
+            if (plan_.half[i] != plan_.moving || is_asked(i)) continue;
             plan_.told[i] = {};
             if (!people_[i] || flat_distance(*people_[i], goal_.place) <= goal_.radius_m) continue;  // кто дошёл, прикрывает
             plan_.told[i] = {bound_of(i, *people_[i], taken), -1};
@@ -1602,15 +1683,21 @@ private:
         }
     }
 
-    // Говорит, только если приказ изменился или прошлый пора повторить.
+    // Кем распорядился игрок, тому своего не говорит.
     void tell(std::size_t i, const Order& order, OrderReason reason) {
+        if (!is_asked(i)) say(i, order, reason);
+    }
+
+    // Говорит, только если приказ изменился или прошлый пора повторить.
+    void say(std::size_t i, const Order& order, OrderReason reason) {
         ToldOrder& told = plan_.told[i];
         if (!people_[i]) return;
-        const bool same = told.order.kind == order.kind && told.order.place == order.place && told.order.watch == order.watch;
+        const bool leaves = plan_.leaving && reason != OrderReason::Player;
+        const bool same = told.order.kind == order.kind && told.order.place == order.place && told.order.watch == order.watch && told.order.risk == order.risk;
         if (told.at >= 0 && same && past_s(told.at) < n_.repeat_s) return;
         if (!same && is_settling(told) && !is_urgent(reason)) return;
         told = {order, in_.clock.tick, same && told.since >= 0 ? told.since : in_.clock.tick};
-        orders_.push_back({in_.squad.members[i], order, in_.self.pose.position, in_.squad.radio ? radio_m : n_.voice_m, plan_.leaving ? OrderReason::Leave : reason, says_idea(reason) || plan_.leaving ? plan_.why : Why{},
+        orders_.push_back({in_.squad.members[i], order, in_.self.pose.position, in_.squad.radio ? radio_m : n_.voice_m, leaves ? OrderReason::Leave : reason, says_idea(reason) || leaves ? plan_.why : Why{},
                            2.0f * in_.character.composure * (1.0f - in_.state.fear) - 1.0f});
     }
 

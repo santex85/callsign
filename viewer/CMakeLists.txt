@@ -55,6 +55,8 @@ if(CALLSIGN_NODE)
     $<TARGET_FILE:callsign_record_sample> $<TARGET_FILE:callsign_view> ${PROJECT_SOURCE_DIR}/data)
   add_test(NAME viewer_live COMMAND ${CALLSIGN_NODE} ${PROJECT_SOURCE_DIR}/tests/viewer/live_test.mjs
     $<TARGET_FILE:callsign_live> $<TARGET_FILE:callsign_view> ${PROJECT_SOURCE_DIR}/data)
+  add_test(NAME viewer_order COMMAND ${CALLSIGN_NODE} ${PROJECT_SOURCE_DIR}/tests/viewer/order_test.mjs
+    $<TARGET_FILE:callsign_live> ${PROJECT_SOURCE_DIR}/data)
 else()
-  message(STATUS "Node не найден: проверки страницы viewer_page и viewer_live пропущены")
+  message(STATUS "Node не найден: проверки страницы viewer_page, viewer_live и viewer_order пропущены")
 endif()

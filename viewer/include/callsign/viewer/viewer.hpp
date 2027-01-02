@@ -65,6 +65,8 @@ struct FighterFilm {
     Track state;   // шаг, подавление, страх, ступень, усталость, стресс, потеря крови, доверие, опыт в %, без сна в десятых часа
     Track order;   // шаг, приказ, x, y, радиус в см, предел риска, чей голос (-1: дан до боя), причина
     Track lived;   // шаг, сила каждого пережитого в процентах, по порядку MomentKind, потом след прошлых боёв так же
+    Track asked;   // шаг, что велел игрок: приказ (0: распоряжается командир), x, y, предел риска, что стало с его словами (Word)
+    Track refused; // шаг, почему на последнем решении не стал исполнять приказ: номер в Film::texts. -1: о нём не думал, -2: исполняет
     Track why;     // шаг, чем замысел командира не такой, как у среднего: Motive и MomentKind
     std::vector<Wounds> wounds;
     std::vector<Activity> activity;
@@ -73,6 +75,9 @@ struct FighterFilm {
 };
 
 enum class Happening : std::uint8_t { Shot, NearMiss, Hit, Explosion, Incoming, Voice, Reload, SelfAid, Flare, Unheard };
+
+// Что стало со словами игрока: ещё не сказаны командиром, услышаны, боец далеко, не в строю, взялся за приказ.
+enum class Word : std::uint8_t { NotSaid, Heard, TooFar, Out, Taken };
 
 struct Mark {
     Tick tick = 0;
