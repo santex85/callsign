@@ -71,7 +71,7 @@ CALLSIGN_DIGEST(Vec3, x, y, z)
 CALLSIGN_DIGEST(Pose, position, facing, stance, exposed)
 CALLSIGN_DIGEST(Loadout, weapon, loaded, spare, grenade, grenades, bandages)
 CALLSIGN_DIGEST(Body, id, side, pose, loadout, condition, velocity, fired)
-CALLSIGN_DIGEST(Character, composure, discipline, initiative, care, observation, endurance)
+CALLSIGN_DIGEST(Character, composure, discipline, initiative, care, observation, endurance, personal_fear, buddy)
 CALLSIGN_DIGEST(Wound, region, severity, bleeding)
 CALLSIGN_DIGEST(FighterState, suppression, fear, stage, fatigue, awake, stress, blood, wounds, trust, experience,
                 condition, occupied)

@@ -24,6 +24,7 @@ struct Numbers {
     float fear_rise_s, fear_fall_s, fear_noise;
     float fear_composure, fear_experience, fear_initiative, fear_speed_composure, doubt_observation;
     float fear_stress, fear_fatigue, trust_relief, busy_relief, busy_window_s, company_relief, company_care;
+    float near_m, buddy_relief, buddy_loss, alone_fear, late_fear, blast_fear, blast_near_m;
     float self_focused_from, self_focused_until, self_focused_discipline;
     float apathetic_from, apathetic_until, apathetic_stress;
     float freshness_per_day, fatigue_effort, fatigue_rest_s, fatigue_endurance;
@@ -70,6 +71,14 @@ struct Numbers {
         part("company_relief", company_relief);
         spread("company_care", company_care);
 
+        read("near_m", near_m, 0.1f, 1000.0f);
+        part("buddy_relief", buddy_relief);
+        gain("buddy_loss", buddy_loss);
+        gain("alone_fear", alone_fear);
+        gain("late_fear", late_fear);
+        gain("blast_fear", blast_fear);
+        read("blast_near_m", blast_near_m, 0.1f, 1000.0f);
+
         part("self_focused_from", self_focused_from);
         part("self_focused_until", self_focused_until);
         spread("self_focused_discipline", self_focused_discipline);
@@ -101,6 +110,12 @@ struct Numbers {
         }
     }
 };
+
+// Насколько это рядом: 1 вплотную, 0.5 на расстоянии half_m, вдвое дальше почти 0.
+float nearness(float distance_m, float half_m) {
+    const float square = (distance_m / half_m) * (distance_m / half_m);
+    return 1.0f / (1.0f + square * square);
+}
 
 // Насколько близкий пролёт прижимает: 0.5 на расстоянии half_m, 0.9 на strong_m.
 struct WeaponEffect {
@@ -187,6 +202,32 @@ private:
         result *= 1.0f - n_.trust_relief * s.trust_in_commander;
         result *= 1.0f - unit(n_.company_relief * factor(c.care, n_.company_care)) * company;
         result *= 1.0f - n_.busy_relief * occupied;
+        return result * people_matter(in);
+    }
+
+    // Что к страху прибавляют друг и личный страх за людей. Обо всех судит по памяти.
+    float people_matter(const StateInput& in) const {
+        const Character& c = in.character;
+        const bool fears_for_people = c.personal_fear == PersonalFear::BeingAlone || c.personal_fear == PersonalFear::BeingLate;
+        if (!c.buddy && !fears_for_people) return 1.0f;
+        float beside = 0.0f, buddy_beside = 0.0f, buddy_down = 0.0f, far_wounded = 0.0f;
+        for (const Contact& contact : in.knowledge.contacts) {
+            if (contact.side != in.side) continue;
+            const float sure = unit(contact.confidence);
+            const float near = in.position ? nearness(length(contact.last_position - *in.position), n_.near_m) : 1.0f;
+            const Condition condition = contact.condition.value_or(Condition::Active);
+            const bool is_buddy = c.buddy && contact.subject == c.buddy;
+            if (condition == Condition::Active) {
+                beside = std::max(beside, sure * near);
+                if (is_buddy) buddy_beside = sure * near;
+            } else if (is_buddy) {
+                buddy_down = sure;
+            }
+            if (condition == Condition::Incapacitated) far_wounded = std::max(far_wounded, sure * (1.0f - near));
+        }
+        float result = (1.0f - n_.buddy_relief * buddy_beside) * (1.0f + n_.buddy_loss * buddy_down);
+        if (c.personal_fear == PersonalFear::BeingAlone) result *= 1.0f + n_.alone_fear * (1.0f - beside);
+        if (c.personal_fear == PersonalFear::BeingLate) result *= 1.0f + n_.late_fear * far_wounded;
         return result;
     }
 
@@ -257,7 +298,11 @@ private:
         const float push = closeness * n_.suppression_step * random.between(1.0f - n_.suppression_jitter, 1.0f + n_.suppression_jitter);
         state.suppression += (1.0f - state.suppression) * unit(push);
         const float step = n_.fear_step * random.between(1.0f - n_.fear_step_jitter, 1.0f + n_.fear_step_jitter);
-        frighten(state, unit(scare(in.character, closeness, weapon.unanswered) * fearfulness(in, state.occupied)), step);
+        float nerves = fearfulness(in, state.occupied);
+        if (weapon.explosive && in.character.personal_fear == PersonalFear::CloseBlast) {
+            nerves *= 1.0f + n_.blast_fear * nearness(distance_m, n_.blast_near_m);
+        }
+        frighten(state, unit(scare(in.character, closeness, weapon.unanswered) * nerves), step);
     }
 
     // Событие подталкивает страх к уровню, но выше этого уровня не поднимает.

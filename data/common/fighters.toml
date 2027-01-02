@@ -1,6 +1,9 @@
 # Восемь бойцов прототипа. Люди вымышленные.
 # Место на карте, приказ и знания ставит сценарий.
 # Черты: 1 мало, 3 как у большинства, 5 очень много. Сумма у каждого 18, чтобы не было героя без слабостей.
+# friend: друг, имя из этого же файла. Рядом с ним спокойнее, его рана пугает сильнее чужой.
+# personal_fear: чего боится сильнее других. close_blast близкий разрыв, being_alone остаться одному,
+# being_late не успеть к раненому. У остальных повода для их страха в бою пока нет.
 
 [marks]
 composure = { min = 1, max = 5, design = "черта характера, шкала прототипа" }
@@ -22,6 +25,7 @@ bandages = { min = 0, max = 20, provisional = "сколько носили в 20
 [[fighter]]
 name = "Мастер"
 side = "ours"
+friend = "Сыч"
 composure = 5
 discipline = 4
 initiative = 3
@@ -43,6 +47,7 @@ bandages = 2
 [[fighter]]
 name = "Сыч"
 side = "ours"
+friend = "Мастер"
 composure = 4
 discipline = 3
 initiative = 2
@@ -64,6 +69,8 @@ bandages = 2
 [[fighter]]
 name = "Кремень"
 side = "ours"
+friend = "Спичка"
+personal_fear = "close_blast"
 composure = 3
 discipline = 5
 initiative = 1
@@ -85,6 +92,8 @@ bandages = 2
 [[fighter]]
 name = "Спичка"
 side = "ours"
+friend = "Кремень"
+personal_fear = "being_alone"
 composure = 2
 discipline = 2
 initiative = 4
@@ -106,6 +115,7 @@ bandages = 2
 [[fighter]]
 name = "Лис"
 side = "ours"
+friend = "Док"
 composure = 4
 discipline = 1
 initiative = 5
@@ -127,6 +137,7 @@ bandages = 2
 [[fighter]]
 name = "Док"
 side = "ours"
+friend = "Лис"
 composure = 3
 discipline = 4
 initiative = 2
@@ -148,6 +159,8 @@ bandages = 8
 [[fighter]]
 name = "Якорь"
 side = "ours"
+friend = "Малёк"
+personal_fear = "being_late"
 composure = 2
 discipline = 2
 initiative = 4
@@ -169,6 +182,7 @@ bandages = 2
 [[fighter]]
 name = "Малёк"
 side = "ours"
+friend = "Якорь"
 composure = 1
 discipline = 4
 initiative = 2

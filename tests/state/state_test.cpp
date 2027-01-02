@@ -80,6 +80,7 @@ struct Life {
     std::uint64_t seed = 1;
     Tick tick = 0;
     Side side = Side::Ours;
+    std::optional<Vec3> place = {};
 
     Life() = default;
     explicit Life(const std::string& name) : character(person(name).character), state(person(name).state) {}
@@ -87,7 +88,7 @@ struct Life {
     void step(std::vector<EventBody> events = {}) {
         ++tick;
         const Random random = RandomSource(seed, tick).stream(RandomUse::State, FighterId{0});
-        state = part().update({{tick, kTicksPerSecond}, random, character, state, knowledge, activity, events, side});
+        state = part().update({{tick, kTicksPerSecond}, random, character, state, knowledge, activity, events, side, place});
     }
     void run(double seconds) {
         for (auto left = std::llround(seconds * kTicksPerSecond); left > 0; --left) step();
@@ -673,4 +674,161 @@ TEST_CASE("дело отвлекает и тогда, когда под разр
         return sum;
     };
     CHECK(mean_fear(true) < 0.9 * mean_fear(false));
+}
+
+// --- Друг и личный страх ---
+
+namespace {
+
+constexpr FighterId kBuddy{7}, kOther{8};
+
+Contact comrade(FighterId who, float distance_m, Condition condition = Condition::Active) {
+    Contact contact;
+    contact.subject = who;
+    contact.side = Side::Ours;
+    contact.last_position = {distance_m, 0.0f, 0.0f};
+    contact.confidence = 1.0f;
+    contact.condition = condition;
+    return contact;
+}
+
+// Человек из данных игры, который стоит в начале координат и помнит этих людей. Друг это kBuddy.
+Life among(const std::string& name, std::vector<Contact> people) {
+    Life life(name);
+    life.character.buddy = kBuddy;
+    life.place = Vec3{};
+    life.knowledge.contacts = std::move(people);
+    return life;
+}
+
+// Средний страх за пять минут под постоянной угрозой.
+double fear_under_threat(const Life& start) {
+    return mean_of(10, [&](std::uint64_t seed) {
+        Life life = start;
+        life.seed = seed;
+        life.knowledge.threats.push_back(threat(CanRespond::Sometimes));
+        double sum = 0.0;
+        for (int i = 0; i < 300 * kTicksPerSecond; ++i) {
+            life.step();
+            sum += life.state.fear;
+        }
+        return sum / (300 * kTicksPerSecond);
+    });
+}
+
+}  // namespace
+
+TEST_CASE("рядом с другом спокойнее, чем рядом с чужим человеком, у каждого из восьми") {
+    for (const FighterSpec& fighter : everyone()) {
+        CAPTURE(fighter.name);
+        const double with_friend = fear_under_threat(among(fighter.name, {comrade(kBuddy, 3.0f)}));
+        const double with_other = fear_under_threat(among(fighter.name, {comrade(kOther, 3.0f)}));
+        const double friend_far = fear_under_threat(among(fighter.name, {comrade(kBuddy, 60.0f), comrade(kOther, 3.0f)}));
+        CHECK(with_friend < 0.9 * with_other);
+        CHECK(friend_far == doctest::Approx(with_other).epsilon(0.01));
+    }
+}
+
+TEST_CASE("рана и гибель друга пугают сильнее, чем рана и гибель другого своего") {
+    for (const FighterSpec& fighter : everyone()) {
+        for (const Condition condition : {Condition::Incapacitated, Condition::Dead}) {
+            CAPTURE(fighter.name);
+            const double friend_down = fear_under_threat(among(fighter.name, {comrade(kBuddy, 20.0f, condition)}));
+            const double other_down = fear_under_threat(among(fighter.name, {comrade(kOther, 20.0f, condition)}));
+            CHECK(friend_down > 1.08 * other_down);
+        }
+    }
+}
+
+TEST_CASE("боец судит о друге по памяти: забывает, и рана друга пугает слабее") {
+    Contact faded = comrade(kBuddy, 20.0f, Condition::Incapacitated);
+    faded.confidence = 0.3f;
+    const double sure = fear_under_threat(among("Сыч", {comrade(kBuddy, 20.0f, Condition::Incapacitated)}));
+    const double unsure = fear_under_threat(among("Сыч", {faded}));
+    CHECK(unsure < sure);
+    CHECK(unsure > fear_under_threat(among("Сыч", {})));
+}
+
+TEST_CASE("каждый личный страх усиливает испуг только в своём случае") {
+    const auto with = [](PersonalFear fear, std::vector<Contact> people) {
+        Life life = among("Док", std::move(people));
+        life.character.buddy.reset();
+        life.character.personal_fear = fear;
+        return fear_under_threat(life);
+    };
+    using enum PersonalFear;
+    SUBCASE("остаться одному: лишь пока рядом никого") {
+        CHECK(with(BeingAlone, {}) > 1.1 * with(None, {}));
+        CHECK(with(BeingAlone, {comrade(kOther, 60.0f)}) > 1.1 * with(None, {comrade(kOther, 60.0f)}));
+        CHECK(with(BeingAlone, {comrade(kOther, 2.0f)}) == doctest::Approx(with(None, {comrade(kOther, 2.0f)})).epsilon(0.01));
+    }
+    SUBCASE("не успеть к раненому: лишь пока раненый далеко") {
+        const auto wounded = [](float m) { return std::vector{comrade(kOther, m, Condition::Incapacitated)}; };
+        CHECK(with(BeingLate, wounded(40.0f)) > 1.08 * with(None, wounded(40.0f)));
+        CHECK(with(BeingLate, wounded(2.0f)) == doctest::Approx(with(None, wounded(2.0f))).epsilon(0.01));
+        CHECK(with(BeingLate, {}) == with(None, {}));
+        CHECK(with(BeingLate, {comrade(kOther, 40.0f, Condition::Dead)}) == with(None, {comrade(kOther, 40.0f, Condition::Dead)}));
+    }
+    SUBCASE("близкий разрыв: без разрывов его нет") { CHECK(with(CloseBlast, {}) == with(None, {})); }
+}
+
+TEST_CASE("Кремень пугается близкого разрыва сильнее, чем без своего страха, а пули и дальнего разрыва так же") {
+    const auto jump = [](bool afraid, const char* name, float distance_m) {
+        return mean_of(50, [&](std::uint64_t seed) {
+            Life life("Кремень");
+            life.seed = seed;
+            if (!afraid) life.character.personal_fear = PersonalFear::None;
+            life.step({bullet(distance_m, name)});
+            return life.state.fear;
+        });
+    };
+    CHECK(jump(true, "82-мм миномёт", 3.0f) > 1.3 * jump(false, "82-мм миномёт", 3.0f));
+    CHECK(jump(true, "82-мм миномёт", 3.0f) > jump(true, "ПКМ", 3.0f));
+    CHECK(jump(true, "82-мм миномёт", 60.0f) == doctest::Approx(jump(false, "82-мм миномёт", 60.0f)).epsilon(0.01));
+    CHECK(jump(true, "ПКМ", 1.0f) == jump(false, "ПКМ", 1.0f));
+}
+
+TEST_CASE("в тишине ни дружба, ни личный страх не пугают") {
+    for (const FighterSpec& fighter : everyone()) {
+        CAPTURE(fighter.name);
+        Life life = among(fighter.name, {comrade(kBuddy, 40.0f, Condition::Incapacitated)});
+        life.run(300.0);
+        CHECK(life.state.fear == 0.0f);
+    }
+}
+
+TEST_CASE("долгий обстрел в худшем для каждого случае: люди остаются разными") {
+    constexpr int seeds = 20;
+    struct Case {
+        std::string name;
+        std::vector<Contact> people;
+    };
+    const Case cases[] = {{"друг рядом", {comrade(kBuddy, 3.0f)}},
+                          {"рядом другой свой", {comrade(kOther, 3.0f)}},
+                          {"один", {}},
+                          {"друг ранен в 30 м", {comrade(kBuddy, 30.0f, Condition::Incapacitated)}}};
+    std::vector<double> before(everyone().size(), 0.0);
+    for (const Case& each : cases) {
+        std::string line;
+        std::size_t who = 0;
+        for (const FighterSpec& fighter : everyone()) {
+            double fear = 0.0;
+            int idle = 0, busy = 0;
+            for (std::uint64_t seed = 1; seed <= seeds; ++seed) {
+                Life life = among(fighter.name, each.people);
+                life.seed = seed;
+                const Shelling lying = shelling(life, 0.0);
+                fear += lying.mean / seeds;
+                idle += lying.broke;
+                busy += shelling(life, 0.5).broke;
+            }
+            CAPTURE(each.name);
+            CAPTURE(fighter.name);
+            CHECK(fear > before[who]);  // случаи идут от лёгкого к тяжёлому
+            CHECK(busy < seeds);        // и в худшем случае дело ещё держит
+            before[who++] = fear;
+            line += " " + fighter.name + " " + std::to_string(fear).substr(0, 4) + " " + std::to_string(idle) + "/" + std::to_string(busy);
+        }
+        MESSAGE(each.name << ", страх, срывы из " << seeds << " без дела/с делом:" << line);
+    }
 }

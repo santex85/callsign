@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 #include "callsign/contracts/ids.hpp"
@@ -41,7 +42,16 @@ struct Body {
     bool fired = false;  // стрелял на последнем шаге
 };
 
-// Шесть врождённых черт, 0..1. Значение 0.5 это «средне».
+// Чего человек боится сильнее других. Усиливает испуг только тогда, когда повод есть в бою.
+// Новые добавлять в конец: номера лежат в записях боёв.
+enum class PersonalFear : std::uint8_t {
+    None,
+    CloseBlast,  // близкий разрыв: боится, что засыплет
+    BeingAlone,  // остаться одному
+    BeingLate,   // не успеть к раненому
+};
+
+// Какой это человек. Шесть врождённых черт, 0..1, где 0.5 это «средне», личный страх и друг.
 struct Character {
     float composure = 0.5f;    // хладнокровие
     float discipline = 0.5f;   // дисциплина
@@ -49,6 +59,8 @@ struct Character {
     float care = 0.5f;         // забота о своих
     float observation = 0.5f;  // наблюдательность
     float endurance = 0.5f;    // выносливость
+    PersonalFear personal_fear = PersonalFear::None;
+    std::optional<FighterId> buddy = {};  // друг в этом бою. Пусто: друга нет или он не здесь
 };
 
 enum class BodyRegion : std::uint8_t { Head, Torso, Arm, Leg };
