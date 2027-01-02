@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <iterator>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -157,7 +158,8 @@ private:
             for (std::size_t i = 0; i < people_.size(); ++i) tell(i, {OrderKind::Withdraw, plan_.place[i], n_.landing_m, goal_.risk}, OrderReason::Leave);
             return;
         }
-        if (is_calm()) advance();
+        const bool arrived = std::ranges::all_of(people_, [&](const auto& place) { return !place || flat_distance(*place, goal_.place) < 2.0f * n_.rally_radius_m; });
+        if (arrived || is_calm()) advance();
         else fight(enemy);
     }
 
@@ -328,7 +330,7 @@ private:
     Vec3 target_of(std::size_t i, const std::vector<Vec3>& targets) const {
         const ToldOrder& told = plan_.told[i];
         const bool keep = told.at >= 0 && told.order.kind == OrderKind::Cover && (targets.empty() || is_enemy_place(told.order.place)) &&
-                          people_[i] && !is_on_line(i, *people_[i], told.order.place, where_all_are()) && !crosses_own(*people_[i], told.order.place);
+                          people_[i] && !is_on_line(i, *people_[i], told.order.place, where_all_are()) && !spoils_attack(*people_[i], told.order.place);
         return keep ? told.order.place : free_target(i, targets);
     }
 
@@ -337,22 +339,35 @@ private:
         constexpr int reach = 5;
         constexpr float step_m = 2.0f;
         std::vector<Vec3> places = where_all_are();
+        std::vector<std::vector<Vec3>> lanes(people_.size());  // кому по каким окопам с его места бить свободно
         // Второй раз: соседи разошлись по новым местам и могли встать друг другу на линию.
         for (std::size_t turn = 0; turn < 2 * people_.size(); ++turn) {
             const std::size_t i = turn % people_.size();
             if (!people_[i]) continue;
-            float best = worth_of_fire(i, places[i], places) - 0.1f * flat_distance(places[i], *people_[i]);
+            float best = worth_of_fire(i, places[i], places) - harm(i, places[i], places, lanes) - 0.1f * flat_distance(places[i], *people_[i]);
             for (int y = -reach; y <= reach; ++y) {
                 for (int x = -reach; x <= reach; ++x) {
                     Vec3 p = *people_[i] + Vec3{static_cast<float>(x) * step_m, static_cast<float>(y) * step_m, 0.0f};
                     if (!terrain_.contains(ground(p))) continue;
                     p.z = terrain_.height_at(ground(p));
-                    const float worth = worth_of_fire(i, p, places) - 0.1f * flat_distance(p, *people_[i]);
+                    const float worth = worth_of_fire(i, p, places) - harm(i, p, places, lanes) - 0.1f * flat_distance(p, *people_[i]);
                     if (worth > best) best = worth, places[i] = p;
                 }
             }
+            lanes[i].clear();
+            std::ranges::copy_if(in_.squad.enemy_places, std::back_inserter(lanes[i]), [&](Vec3 enemy) { return !crosses_own(places[i], enemy) && reaches(places[i], enemy); });
         }
         return places;
+    }
+
+    // Сколько линий огня соседей он закроет собой, если встанет сюда.
+    float harm(std::size_t i, Vec3 from, const std::vector<Vec3>& places, const std::vector<std::vector<Vec3>>& lanes) const {
+        float closed = 0.0f;
+        for (std::size_t other = 0; other < lanes.size(); ++other) {
+            if (other == i) continue;
+            for (const Vec3 enemy : lanes[other]) closed += is_between(places[other], enemy, from) ? 1.0f : 0.0f;
+        }
+        return closed;
     }
 
     // Сколько окопов оттуда под огнём. Ближе к цели атаки важнее. Двое рядом или друг за другом мешают.
@@ -372,12 +387,12 @@ private:
     Vec3 free_target(std::size_t i, const std::vector<Vec3>& foes) const {
         for (std::size_t k = 0; k < foes.size() && people_[i]; ++k) {
             const Vec3 place = foes[(i + k) % foes.size()];
-            if (!is_on_line(i, *people_[i], place, where_all_are()) && !crosses_own(*people_[i], place) && reaches(*people_[i], place)) return place;
+            if (!is_on_line(i, *people_[i], place, where_all_are()) && !spoils_attack(*people_[i], place) && reaches(*people_[i], place)) return place;
         }
         // Никого не видно: хотя бы не через полосу своих.
         for (std::size_t k = 0; k < foes.size() && people_[i]; ++k) {
             const Vec3 place = foes[(i + k) % foes.size()];
-            if (!crosses_own(*people_[i], place)) return place;
+            if (!spoils_attack(*people_[i], place)) return place;
         }
         return foes.empty() ? goal_.place : foes[i % foes.size()];
     }
@@ -394,6 +409,9 @@ private:
         return terrain_.visibility({from + up, place + up, RayKind::Bullet}).visible;
     }
 
+    // До условленного времени полоса пуста: бить можно через неё.
+    bool spoils_attack(Vec3 from, Vec3 place) const { return past_s(0) > n_.soften_s && crosses_own(from, place); }
+
     // Линия огня проходит через полосу, по которой пойдут свои.
     bool crosses_own(Vec3 from, Vec3 place) const {
         if (!in_.squad.attack_from) return false;
@@ -409,14 +427,17 @@ private:
     }
 
     bool is_on_line(std::size_t i, Vec3 from, Vec3 place, const std::vector<Vec3>& people) const {
-        const Vec3 way = place - from;
-        const float far = std::hypot(way.x, way.y);
         for (std::size_t other = 0; other < people.size(); ++other) {
-            if (other == i || !people_[other] || far <= 0.0f) continue;
-            const Vec3 to = people[other] - from;
-            if (to.x * way.x + to.y * way.y > 0.0f && std::abs(to.x * way.y - to.y * way.x) / far < 2.0f * n_.landing_m) return true;
+            if (other != i && people_[other] && is_between(from, place, people[other])) return true;
         }
         return false;
+    }
+
+    // Стоит ли человек на линии огня или вплотную к ней.
+    bool is_between(Vec3 from, Vec3 place, Vec3 person) const {
+        const Vec3 way = place - from, to = person - from;
+        const float far = std::hypot(way.x, way.y);
+        return far > 0.0f && to.x * way.x + to.y * way.y > 0.0f && std::abs(to.x * way.y - to.y * way.x) / far < 2.0f * n_.landing_m;
     }
 
     bool is_enemy_place(Vec3 place) const { return foe_near(place) || std::ranges::find(in_.squad.enemy_places, place) != in_.squad.enemy_places.end(); }
