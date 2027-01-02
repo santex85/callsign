@@ -289,6 +289,24 @@ TEST_CASE("запись: дымка и то, что боец понял о со�
     CHECK(contacts[2].condition == Condition::Dead);
 }
 
+TEST_CASE("запись: отделения и приказ голосом читаются как были") {
+    BattleSetup setup = OneFighter::setup();
+    setup.squads.push_back({{FighterId{0}}, {OrderKind::Take, {7, 8, 9}, 5.0f, RiskLimit::AtAnyCost}});
+    OneFighter world;
+    world.events.push_back({FighterId{0}, OrderGiven{FighterId{0}, {OrderKind::Withdraw, {1, 2, 3}, 4.0f}, {5, 6, 7}, 50.0f}});
+    const TempFile file("order");
+    const auto journal = make_journal(file.path);
+    journal->begin(setup, lively::make_catalog());
+    journal->record(world.frame(0));
+    journal->finish();
+
+    const auto record = open_record(file.path);
+    REQUIRE(record->setup().squads.size() == 1);
+    CHECK(record->setup().squads[0].members == std::vector{FighterId{0}});
+    CHECK(record->setup().squads[0].task.place == Vec3{7, 8, 9});
+    CHECK(digest(record->read(0)) == digest(world.frame(0)));
+}
+
 TEST_CASE("запись: решение, причина, доводы и отвергнутые варианты читаются как были") {
     OneFighter one;
     const TempFile file("decision");

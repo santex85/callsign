@@ -34,6 +34,12 @@ struct ScriptedLaunch {
     Launch launch;
 };
 
+// Отделение. У него есть задача, а кому что делать, решает его командир.
+struct SquadSpec {
+    std::vector<FighterId> members;  // по старшинству, первый командует
+    Order task;
+};
+
 // Всё, с чего начинается бой. Число бойцов это длина списка fighters.
 struct BattleSetup {
     std::uint64_t seed = 0;
@@ -42,6 +48,7 @@ struct BattleSetup {
     std::vector<FighterSpec> fighters;
     std::vector<ScriptedLaunch> scripted_launches;
     std::vector<ScriptedFlare> scripted_flares;
+    std::vector<SquadSpec> squads;  // боец состоит не больше чем в одном. Кто ни в одном, действует сам
 };
 
 }  // namespace callsign
