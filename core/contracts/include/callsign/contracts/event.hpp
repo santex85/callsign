@@ -59,7 +59,15 @@ struct FlareLit {
     Vec3 position;
 };
 
-using EventBody = std::variant<ShotFired, NearMiss, Hit, Explosion, Sound, SelfAid, FlareLit>;
+// Приказ голосом одному бойцу. Услышит ли он, решает цикл: дальше audible_radius_m от говорящего слов не разобрать.
+struct OrderGiven {
+    FighterId target;
+    Order order;
+    Vec3 from;  // где стоял говорящий
+    float audible_radius_m = 0.0f;
+};
+
+using EventBody = std::variant<ShotFired, NearMiss, Hit, Explosion, Sound, SelfAid, FlareLit, OrderGiven>;
 
 // Событие с настоящим виновником. Виновника видит журнал, бойцам цикл отдаёт только body.
 struct Event {
@@ -72,6 +80,7 @@ inline std::optional<FighterId> event_target(const EventBody& body) {
     if (const auto* miss = std::get_if<NearMiss>(&body)) return miss->target;
     if (const auto* hit = std::get_if<Hit>(&body)) return hit->target;
     if (const auto* aid = std::get_if<SelfAid>(&body)) return aid->target;
+    if (const auto* given = std::get_if<OrderGiven>(&body)) return given->target;
     return std::nullopt;
 }
 

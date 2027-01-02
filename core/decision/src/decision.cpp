@@ -12,14 +12,10 @@
 #include <utility>
 #include <vector>
 
+#include "callsign/contracts/formulas.hpp"
+
 namespace callsign {
 namespace {
-
-
-float unit(float value) { return std::clamp(value, 0.0f, 1.0f); }
-
-// Во сколько раз черта меняет величину: 1 при средней черте, spread при 1, 1/spread при 0.
-float factor(float trait, float spread) { return std::pow(spread, 2.0f * unit(trait) - 1.0f); }
 
 // Черта от -1 до 1, ноль это «средне».
 float lean(float trait) { return 2.0f * unit(trait) - 1.0f; }
@@ -509,7 +505,7 @@ private:
 
     void weigh_order(Option& option, float share, const char* note) const {
         option.add(Argument::Order, order_ * share, note);
-// Кто не верит, того этот довод толкает против приказа, что бы он ни решал.
+        // Кто не верит, того этот довод толкает против приказа, что бы он ни решал.
         option.add(Argument::Trust, trust_ * share, trust_ > 0.0f ? "командиру верит" : "командиру не верит");
     }
 

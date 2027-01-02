@@ -233,6 +233,27 @@ public:
     virtual Decision decide(const DecisionInput& input) const = 0;
 };
 
+// --- Отделение ---
+
+// Только то, что знает сам боец, и состав отделения. Мира здесь нет намеренно, как и у решения.
+struct CommandInput {
+    Clock clock;
+    Random random;
+    const Body& self;
+    const Character& character;
+    const FighterState& state;
+    const Knowledge& knowledge;
+    const SquadSpec& squad;
+};
+
+// Цикл раз в секунду спрашивает каждого бойца отделения, который в строю. Командир ли он сейчас, решает эта часть
+// по тому, что он знает о старших. Не командир: пустой ответ.
+class SquadPart {
+public:
+    virtual ~SquadPart() = default;
+    virtual std::vector<OrderGiven> command(const CommandInput& input) const = 0;
+};
+
 // --- Действия ---
 
 // Человек вплотную к бойцу: его чувствуют плечом, поэтому это положение настоящее, а не то, что боец помнит.
@@ -374,6 +395,7 @@ struct Parts {
     std::unique_ptr<KnowledgePart> knowledge;
     std::unique_ptr<StatePart> state;
     std::unique_ptr<DecisionPart> decision;
+    std::unique_ptr<SquadPart> squad;  // не нужна, если в бою нет отделений
     std::unique_ptr<Actions> actions;
     std::unique_ptr<Ballistics> ballistics;
     std::unique_ptr<Journal> journal;

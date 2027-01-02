@@ -1,5 +1,3 @@
-#include <unistd.h>
-
 #include <atomic>
 #include <filesystem>
 #include <fstream>
@@ -7,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "../support/temp_folder.hpp"
 #include "doctest/doctest.h"
 #include "fights.hpp"
 #include "table.hpp"
@@ -16,10 +15,10 @@ using namespace callsign::fights;
 
 namespace {
 
+// Файл в собственной временной папке, которая убирается за собой.
 struct TempFile {
-    std::filesystem::path path = std::filesystem::temp_directory_path() / ("callsign-fights-" + std::to_string(getpid()) + ".csv");
-    TempFile() { std::filesystem::remove(path); }
-    ~TempFile() { std::filesystem::remove(path); }
+    support::TempFolder folder;
+    std::filesystem::path path = folder.path / "fights.csv";
 };
 
 // Двое наших с номерами 0 и 1, двое чужих с номерами 2 и 3.

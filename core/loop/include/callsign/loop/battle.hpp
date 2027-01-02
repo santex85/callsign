@@ -20,6 +20,7 @@ struct LoopSettings {
     int think_under_fire_ticks = 4;  // 5 раз в секунду
     int think_contact_ticks = 7;     // около 3 раз в секунду
     int think_quiet_ticks = 20;      // раз в секунду
+    int command_ticks = 20;          // раз в секунду командир решает за отделение (10–40)
     float under_fire_s = 5.0f;       // сколько после пули рядом боец считается под огнём
 
     float cover_search_m = 30.0f;
@@ -126,6 +127,7 @@ private:
         bool search = false;
         bool search_near = false;  // хватило ли места в шаге и на второй, ближний поиск
         std::vector<CoverSpot> found;
+        std::vector<OrderGiven> orders;  // что сказал, если командует
     };
 
     // Кто на этом шаге действует.
@@ -138,6 +140,8 @@ private:
     };
 
     void deliver_events();
+    void hear_order(const OrderGiven& given);
+    std::vector<OrderGiven> command(std::size_t index, const Thought& thought) const;
     Thought notice(std::size_t index) const;
     CoverNeed cover_need(const CoverMemory& memory, const Thought& thought, Vec3 position) const;
     void share_cover_searches();
@@ -165,6 +169,7 @@ private:
     std::vector<Body> bodies_;
     std::vector<Mind> minds_;
     std::vector<Schedule> schedules_;
+    std::vector<std::optional<std::size_t>> squad_of_;  // номер отделения каждого бойца
     std::vector<CoverMemory> cover_memory_;
     std::vector<BlockedShots> blocked_shots_;
     Projectiles projectiles_;
