@@ -608,13 +608,14 @@
     ]);
     piece('order', order + given, () => [make('h3', {}, 'Приказ'), make('p', {}, order), f.squad < 0 ? null : make('p', {class: 'soft'}, given)]);
     if (f.squad >= 0) squadPiece(f.squad, tick);
-    const s = battle.state(i, tick), lived = battle.lived(i, tick);
-    piece('state', keyOf([s, lived]), () => [
+    const s = battle.state(i, tick), lived = battle.lived(i, tick), past = battle.past(i, tick);
+    piece('state', keyOf([s, lived, past]), () => [
       make('h3', {}, 'Состояние: ' + words.fear[s.fearStage]),
       levels([['подавлен огнём', s.suppression], ['страх', s.fear], ['усталость', s.fatigue], ['стресс', s.stress],
         ['потеря крови', s.bloodLoss], ['верит командиру', s.trust], ['опыт', s.experience]]),
       lived.every(v => Math.abs(v) < 5) ? null : make('p', {}, 'Под впечатлением: ' + words.moment.map((word, k) => [word, lived[k]]).filter(([, v]) => Math.abs(v) >= 5)
         .map(([word, v]) => word + (v < 0 ? ' (испуганный) ' : ' ') + Math.abs(v) + '%').join(', ')),
+      past.every(v => v < 1) ? null : make('p', {}, 'Из прошлых боёв: ' + words.moment.map((word, k) => [word, past[k]]).filter(([, v]) => v >= 1).map(([word, v]) => word + ' ' + v + '%').join(', ')),
       s.hoursAwake === 0 ? null : make('p', {class: 'soft'}, 'Без сна, часов: ' + (Number.isFinite(s.hoursAwake) ? s.hoursAwake : 'не число')),
     ]);
     const known = battle.known(i, tick);

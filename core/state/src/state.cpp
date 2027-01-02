@@ -146,6 +146,7 @@ struct InfluenceTable {
     std::array<std::array<float, qualities.size()>, moments.size()> change{};
     float fades_s = 1.0f;
     float people_differ = 1.0f;
+    float stays = 0.0f;
 
     explicit InfluenceTable(const ParameterTable& table) {
         if (table.all().empty()) return;
@@ -156,6 +157,7 @@ struct InfluenceTable {
         };
         fades_s = read("fades_s", 1.0f, 1e6f);
         people_differ = read("people_differ", 1.0f, 10.0f);
+        stays = read("stays", 0.0f, 1.0f);
         for (std::size_t m = 0; m < moments.size(); ++m) {
             for (std::size_t q = 0; q < qualities.size(); ++q) {
                 const std::string name = std::string(moments[m]) + "_" + qualities[q].first;
@@ -193,23 +195,45 @@ public:
         Character result = born;
         for (const Influence& lived : state.influences) {
             const auto& change = influences_.change[static_cast<std::size_t>(lived.kind)];
-            for (std::size_t q = 0; q < change.size(); ++q) result.*InfluenceTable::qualities[q].second += lived.strength * change[q];
+            for (std::size_t q = 0; q < change.size(); ++q) result.*InfluenceTable::qualities[q].second += weight_of(lived) * change[q];
         }
         for (const auto& [name, quality] : InfluenceTable::qualities) result.*quality = unit(result.*quality);
         return result;
     }
 
+    FighterState after_battle(const Character& born, const FighterState& begun, const FighterState& ended) const override {
+        FighterState state = begun;
+        state.stress = ended.stress;
+        state.trust_in_commander = ended.trust_in_commander;
+        state.influences.clear();
+        float lessons = 0.0f;
+        for (const Influence& lived : ended.influences) {
+            if (lived.times == 0 && lived.lasting <= 0.0f) continue;
+            const float kept = std::pow(1.0f - influences_.stays, power_of(lived.kind, born, ended.experience) * static_cast<float>(lived.times));
+            state.influences.push_back({lived.kind, 0.0f, 0, 1.0f - (1.0f - lived.lasting) * kept});
+            lessons += lived.times > 0 ? 1.0f : 0.0f;  // учит новое, а не повторение того же
+        }
+        state.experience = 1.0f - (1.0f - ended.experience) * std::pow(1.0f - influences_.stays, lessons);
+        return state;
+    }
+
 private:
+    static bool is_about_own(MomentKind kind) { return kind == MomentKind::FriendFell || kind == MomentKind::CommanderFell; }
+
+    // Насколько сильно это задевает такого человека.
+    float power_of(MomentKind kind, const Character& character, float experience) const {
+        return factor(experience, 1.0f / influences_.people_differ) * (is_about_own(kind) ? factor(character.care, influences_.people_differ) : 1.0f);
+    }
+
     // Одно и то же событие на людей действует по-разному: обстрелянного меньше, заботливого гибель товарища сильнее.
     void live_through(const StateInput& in, FighterState& state) const {
         const float skin = factor(state.experience, 1.0f / influences_.people_differ);
         for (const EventBody& event : in.own_events) {
             if (const auto* moment = std::get_if<LivedThrough>(&event)) {
-                const bool about_own = moment->kind == MomentKind::FriendFell || moment->kind == MomentKind::CommanderFell;
-                const float power = skin * (about_own ? factor(in.character.care, influences_.people_differ) : 1.0f);
+                const float power = power_of(moment->kind, in.character, state.experience);
                 add_influence(state, moment->kind, power);
                 // Упал свой или враг уже в окопе: пугает так же, как собственная рана, и ответить на это нечем.
-                if (about_own || moment->kind == MomentKind::EnemyBrokeIn) frighten(state, unit(scare(in.character, 1.0f, 1.0f) * fearfulness(in, state.occupied) * power), n_.fear_step_wound);
+                if (is_about_own(moment->kind) || moment->kind == MomentKind::EnemyBrokeIn) frighten(state, unit(scare(in.character, 1.0f, 1.0f) * fearfulness(in, state.occupied) * power), n_.fear_step_wound);
             } else if (const auto* order = std::get_if<OrderGiven>(&event)) {
                 set_voice(state, skin * order->calm * state.trust_in_commander);
             }

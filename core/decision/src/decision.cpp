@@ -545,16 +545,28 @@ private:
         for (const Contact& c : in_.knowledge.contacts) {
             if (may_be_hurt(c)) chance = std::max(chance, struck_share(c, target));
         }
-        // Своих в поле он может и не видеть: о них сказал командир. Тех, кто под боком, видит сам.
-        constexpr float beside_m = 3.0f;
-        for (const Vec3 place : in_.own_at) {
-            if (flat_distance(place, self_.pose.position) < beside_m) continue;
-            Contact own;
-            own.last_position = place;
-            own.position_error_m = n_.line_friend_m;
-            chance = std::max(chance, struck_share(own, target));
+        // Своих в поле он может и не видеть: о них сказал командир.
+        for (const OwnWay& way : in_.own_at) {
+            if (!is_only_told(way)) continue;
+            chance = std::max(chance, told_share(way, target));
         }
         return chance;
+    }
+
+    // Знает о нём только со слов. Кого видит сам, про того верит глазам.
+    bool is_only_told(const OwnWay& way) const {
+        return way.who != self_.id && std::ranges::none_of(in_.knowledge.contacts, [&](const Contact& c) { return c.subject == way.who && is_seen(c); });
+    }
+
+    // Сказано «там свои»: вся полоса их, вместе с ошибкой того, кто сказал. Точного места никто не знает, поэтому через неё не бьёт.
+    float told_share(const OwnWay& way, Vec3 target) const {
+        const Vec3 crossing = way.nearest_to_line(self_.pose.position, target);
+        const Vec3 step = target - self_.pose.position, to = crossing - self_.pose.position;
+        const float far = flat_distance(target, self_.pose.position);
+        if (far <= 0.0f) return 0.0f;
+        const float along = (to.x * step.x + to.y * step.y) / far, aside = std::abs(to.x * step.y - to.y * step.x) / far;
+        if (along <= 0.0f || along >= far + n_.line_beyond_m || aside >= std::min(along, n_.line_friend_m + way.error_m)) return 0.0f;
+        return along > far ? unit(far / n_.sure_hit_m) : sees_at(target) ? 0.0f : 1.0f;
     }
 
     // Насколько похоже, что пуля по цели достанется этому человеку.
@@ -634,6 +646,8 @@ private:
     bool not_there(const Contact& c) const { return !is_seen(c) && (c.gone_since || flat_distance(c.last_position, self_.pose.position) < n_.empty_m); }
 
     bool friend_near(Vec3 burst) const {
+        const auto comes_near = [&](const OwnWay& way) { return is_only_told(way) && flat_distance(way.nearest(burst), burst) < n_.grenade_friend_m; };
+        if (std::ranges::any_of(in_.own_at, comes_near)) return true;
         return std::any_of(in_.knowledge.contacts.begin(), in_.knowledge.contacts.end(), [&](const Contact& c) {
             return may_be_hurt(c) && flat_distance(c.last_position, burst) < n_.grenade_friend_m + doubt_m(c);
         });

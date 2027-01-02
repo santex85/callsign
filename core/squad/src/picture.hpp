@@ -76,6 +76,7 @@ public:
         std::optional<Vec3> fallen;  // лежит тяжело раненный
         float quiet_s = 0.0f;        // сколько не слышно его стрельбы
         bool low_ammo = false;
+        float error_m = 0.0f;        // насколько точно известно place
     };
     // Место, откуда враг может бить: показанный окоп или замеченный враг.
     struct Danger {

@@ -166,6 +166,8 @@ public:
     virtual FighterState update(const StateInput& input) const = 0;
     // Какой он сейчас: врождённые черты вместе с тем, что пережил. Всем остальным частям цикл отдаёт эти, а не врождённые.
     virtual Character now(const Character& born, const FighterState& /*state*/) const { return born; }
+    // Каким он выйдет на следующий бой: успел отдохнуть и залечить раны, а пережитое и опыт остались. begun: каким начинал этот.
+    virtual FighterState after_battle(const Character& /*born*/, const FighterState& begun, const FighterState& /*ended*/) const { return begun; }
 };
 
 // --- Путь и укрытия ---
@@ -228,7 +230,7 @@ struct DecisionInput {
     Random steady{0, 0};
     std::optional<float> since_shot_s = {};  // сколько прошло с последней своей пули. Пусто: в этом бою не стрелял
     std::span<const Vec3> blocked_shots = {};  // куда отсюда уже целился и пулю что-то заслонило
-    std::span<const Vec3> own_at = {};         // где, по словам командира, свои: идут, лежат или сейчас пойдут
+    std::span<const OwnWay> own_at = {};       // где, по словам командира, свои: идут, лежат или сейчас пойдут
 };
 
 class DecisionPart {
@@ -315,9 +317,9 @@ struct SquadPlan {
     std::vector<std::uint8_t> failed;  // какие подходы уже не удались
     std::vector<Vec3> worked;          // какие места врага уже были под огнём
     std::vector<Tick> worked_at;       // и когда в последний раз
-    std::vector<Vec3> own_at;          // где свои и куда сейчас пойдут: говорит другим отделениям
+    std::vector<OwnWay> own_at;        // где свои и куда сейчас пойдут: говорит своим и другим отделениям
     std::vector<Vec3> wanted;          // какие места врага мешают идти: просит прижать
-    std::vector<Vec3> keep_clear;      // где свои по докладам и замыслу: через эти места не стрелять
+    std::vector<OwnWay> keep_clear;    // то же про всех, кого он знает: через эти места не стрелять
     std::vector<Tripwire> wires;       // о каких чужих растяжках знает
     DefenceIdea idea = DefenceIdea::HoldPlaces;  // замысел обороны и с какого шага
     Tick idea_since = 0;

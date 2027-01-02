@@ -54,13 +54,14 @@ struct Situation {
     Tick tick = 1000;
     std::optional<float> since_shot_s;
     std::vector<Vec3> blocked_shots;
+    std::vector<OwnWay> own_at;
 
     Situation() {
         self.pose = {{50.0f, 20.0f, 0.0f}, 1.57f, Stance::Standing, false};
         self.loadout = {weapon("АК-74"), 30, 120, weapon("РГД-5"), 0, 2};
     }
     DecisionInput input() const {
-        return {{tick, 20}, {seed, 7}, self, character, state, knowledge, order, activity, covers, {seed / 1000, 3}, since_shot_s, blocked_shots};
+        return {{tick, 20}, {seed, 7}, self, character, state, knowledge, order, activity, covers, {seed / 1000, 3}, since_shot_s, blocked_shots, own_at};
     }
     Decision decide() const { return brain().decide(input()); }
 
@@ -1641,4 +1642,21 @@ TEST_CASE("прикрывая, не стреляет наугад в сторо�
             if (fires(d)) CHECK(d.action.target == s.order.place);
         }
     }
+}
+
+TEST_CASE("командир сказал, где пойдут свои: прикрывая, через их дорогу не стреляет, и ошибку в словах учитывает") {
+    Situation s;
+    s.in_trench();
+    const Vec3 me = s.self.pose.position, there = me + Vec3{0.0f, 80.0f, 0.0f};
+    s.order = {OrderKind::Cover, there, 5.0f, RiskLimit::Normal, there};
+    const auto through = [&](std::vector<OwnWay> told) {
+        s.own_at = std::move(told);
+        return share(s, [&](const Decision& d) { return d.action.kind == ActionKind::Shoot && std::abs(d.action.target.x - me.x) < 1.0f; });
+    };
+    const auto at = [&](float x, float y) { return me + Vec3{x, y, 0.0f}; };
+    REQUIRE(through({}) > 0.5);
+    CHECK(through({{{7}, at(-20.0f, 40.0f), at(20.0f, 40.0f)}}) == 0.0);           // сейчас в стороне, но пойдёт поперёк
+    CHECK(through({{{7}, at(4.0f, 40.0f), at(4.0f, 40.0f), 5.0f}}) == 0.0);        // назвали место в 4 м от линии, а ошибиться могли на 5
+    CHECK(through({{{7}, at(20.0f, 40.0f), at(20.0f, 40.0f)}}) > 0.5);             // далеко в стороне
+    CHECK(through({{s.self.id, at(0.0f, 5.0f), at(0.0f, 5.0f)}}) > 0.5);           // это он сам
 }

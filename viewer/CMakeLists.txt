@@ -28,7 +28,7 @@ target_link_libraries(callsign_view PRIVATE callsign_viewer callsign_options)
 # Живой бой: считает и тут же показывает в браузере. Расстановку большого боя берёт у замера, tests/scale.
 set(start_bytes ${CMAKE_CURRENT_BINARY_DIR}/start_page.cpp)
 callsign_embed(${start_bytes} start_page.hpp callsign::live live start.html)
-add_library(callsign_live_battle STATIC live/room.cpp live/setups.cpp live/server.cpp ${start_bytes})
+add_library(callsign_live_battle STATIC live/room.cpp live/setups.cpp live/after_battle.cpp live/server.cpp ${start_bytes})
 target_include_directories(callsign_live_battle PUBLIC live)
 target_link_libraries(callsign_live_battle
   PUBLIC callsign_viewer callsign_app PRIVATE callsign_scale callsign_terrain Threads::Threads callsign_options)

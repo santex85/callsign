@@ -113,12 +113,13 @@ private:
         const Loadout& kit = body.loadout;
         film.ammo.put({tick, kit.rounds_loaded, kit.rounds_spare, kit.grenades, kit.bandages});
         const FighterState& s = mind.state;
-        std::array<std::int64_t, static_cast<std::size_t>(MomentKind::Voice) + 1> lived{};  // сила каждого пережитого, по порядку MomentKind
-        for (const Influence& influence : s.influences) lived[static_cast<std::size_t>(influence.kind)] = percent(influence.strength);
+        std::array<std::int64_t, static_cast<std::size_t>(MomentKind::Voice) + 1> lived{}, past{};  // сила каждого пережитого в этом бою и след прошлых, по порядку MomentKind
+        for (const Influence& influence : s.influences) lived[static_cast<std::size_t>(influence.kind)] = percent(influence.strength), past[static_cast<std::size_t>(influence.kind)] = percent(influence.lasting);
         film.state.put({tick, percent(s.suppression), percent(s.fear), static_cast<int>(s.fear_stage), percent(s.fatigue),
                         percent(s.stress), percent(s.blood_loss), percent(s.trust_in_commander), percent(s.experience),
                         rounded(s.hours_awake, 10.0)});
-        film.lived.put({tick, lived[0], lived[1], lived[2], lived[3], lived[4], lived[5], lived[6], lived[7]});
+        film.lived.put({tick, lived[0], lived[1], lived[2], lived[3], lived[4], lived[5], lived[6], lived[7],
+                        past[0], past[1], past[2], past[3], past[4], past[5], past[6], past[7]});
         film.why.put({tick, static_cast<int>(voice.why.motive), static_cast<int>(voice.why.lived)});
         const Order& order = mind.order;
         film.order.put({tick, static_cast<int>(order.kind), centimeters(order.place.x), centimeters(order.place.y),

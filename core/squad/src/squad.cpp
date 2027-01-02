@@ -35,7 +35,7 @@ public:
         plan_.tried.resize(people_.size());
         watch_fire();
         note_wires();
-        keep_clear();
+        say_where_own();
         note_worked();
         const Contact* enemy = nearest_enemy();
         if (enemy) plan_.enemy_known = in_.clock.tick;
@@ -195,7 +195,7 @@ private:
         const Outlook born = outlook(in_.born ? *in_.born : in_.character, fresh), lived = outlook(in_.character, fresh);
         if (choose(born) != mine) {
             if (choose(lived) != mine || in_.state.influences.empty()) return {Motive::Afraid};
-            return {Motive::Lived, std::ranges::max_element(in_.state.influences, {}, [](const Influence& i) { return std::abs(i.strength); })->kind};
+            return {Motive::Lived, std::ranges::max_element(in_.state.influences, {}, [](const Influence& i) { return std::abs(weight_of(i)); })->kind};
         }
         if (choose({born.daring, average.grasp}) != choose(average)) return {born.daring > average.daring ? Motive::Bold : Motive::Cautious};
         return {born.grasp > average.grasp ? Motive::Veteran : Motive::Novice};
@@ -516,37 +516,29 @@ private:
 
     // --- Где свои ---
 
-    // По докладам других отделений и по своему замыслу: сюда и через это не стрелять.
-    void keep_clear() {
-        plan_.keep_clear.clear();
-        for (const SquadPlan* friendly : in_.friends) plan_.keep_clear.insert(plan_.keep_clear.end(), friendly->own_at.begin(), friendly->own_at.end());
-        for (std::size_t i = 0; i < people_.size(); ++i) {
-            if (pic_.men[i].fallen) plan_.keep_clear.push_back(*pic_.men[i].fallen);
-            if (goes(i) && people_[i]) add_way(i, plan_.keep_clear);
-        }
-    }
-
-    void add_way(std::size_t i, std::vector<Vec3>& into) const {
-        into.push_back(*people_[i]);
-        const Order& order = plan_.told[i].order;
-        if (order.kind != OrderKind::Take && order.kind != OrderKind::Withdraw && order.kind != OrderKind::Rescue) return;
-        const Vec3 step = order.place - *people_[i];
-        const int parts = static_cast<int>(flat_distance(order.place, *people_[i]) / n_.lane_m);
-        for (int k = 1; k <= std::min(parts, 4); ++k) into.push_back(*people_[i] + step * (static_cast<float>(k) / static_cast<float>(std::min(parts, 4))));
-    }
-
+    // Говорит всем: кто где лежит и стоит, кто куда сейчас пойдёт. Через эти дороги не стрелять.
     void say_where_own() {
         plan_.own_at.clear();
         for (std::size_t i = 0; i < people_.size(); ++i) {
-            if (pic_.men[i].fallen) plan_.own_at.push_back(*pic_.men[i].fallen);
-            if (people_[i]) add_way(i, plan_.own_at);
+            const FighterId who = in_.squad.members[i];
+            if (pic_.men[i].fallen) plan_.own_at.push_back({who, *pic_.men[i].fallen, *pic_.men[i].fallen});
+            if (!people_[i]) continue;
+            const Order& order = plan_.told[i].order;
+            const bool walks = order.kind == OrderKind::Take || order.kind == OrderKind::Withdraw || order.kind == OrderKind::Rescue;
+            plan_.own_at.push_back({who, *people_[i], walks ? order.place : *people_[i], pic_.men[i].error_m});
         }
+        plan_.keep_clear = plan_.own_at;
+        for (const SquadPlan* friendly : in_.friends) plan_.keep_clear.insert(plan_.keep_clear.end(), friendly->own_at.begin(), friendly->own_at.end());
     }
 
-    bool hits_own(Vec3 from, Vec3 place) const {
-        return std::ranges::any_of(plan_.keep_clear, [&](Vec3 own) {
-            const float far = flat_distance(own, from);
-            return far > n_.landing_m && (flat_distance(own, place) < n_.landing_m * 2.0f || (far < flat_distance(place, from) + n_.lift_m && is_between(from, place, own)));
+    // Выстрел бойца i отсюда туда заденет своего: тот на линии, пойдёт через неё или он у самой цели.
+    bool hits_own(std::size_t i, Vec3 from, Vec3 place) const {
+        return std::ranges::any_of(plan_.keep_clear, [&](const OwnWay& own) {
+            if (own.who == in_.squad.members[i]) return false;
+            const Vec3 crossing = own.nearest_to_line(from, place);
+            const float far = flat_distance(crossing, from);
+            return flat_distance(own.nearest(place), place) < n_.landing_m * 2.0f + own.error_m ||
+                   (far > n_.landing_m && far < flat_distance(place, from) + n_.lift_m && is_between(from, place, crossing, own.error_m));
         });
     }
 
@@ -731,7 +723,7 @@ private:
                 bool free = true;
                 for (std::size_t other = 0; other < all.size() && free; ++other) free = !crowded(other);
                 if (!free || !is_hidden(p, hidden)) continue;
-                const bool fires = std::ranges::any_of(targets, [&](Vec3 t) { return !is_on_line(i, p, t, all) && !spoils_attack(p, t) && reaches(p, t); });
+                const bool fires = std::ranges::any_of(targets, [&](Vec3 t) { return !is_on_line(i, p, t, all) && !spoils_attack(i, p, t) && reaches(p, t); });
                 if (fires) best = p, least_m = metres;
             }
         }
@@ -744,7 +736,7 @@ private:
         const auto is_near_own = [&](Vec3 place) {
             if (in_.signal != Signal::Rush && plan_.signal != Signal::Rush) return false;
             if (plan_.keep_clear.empty()) return flat_distance(place, goal_.place) < n_.lift_m;
-            return std::ranges::any_of(plan_.keep_clear, [&](Vec3 own) { return flat_distance(own, place) < n_.lift_m; });
+            return std::ranges::any_of(plan_.keep_clear, [&](const OwnWay& own) { return flat_distance(own.nearest(place), place) < n_.lift_m; });
         };
         std::erase_if(targets, is_near_own);
         for (std::size_t i = 0; i < people_.size(); ++i) {
@@ -769,7 +761,7 @@ private:
                 continue;
             }
             const Vec3 place = is_near_own(told.order.place) ? free_target(i, targets) : target_of(i, targets);
-            if (is_near_own(place) || (people_[i] && hits_own(*people_[i], place))) tell(i, {OrderKind::Hold, places[i], n_.landing_m, goal_.risk, place}, OrderReason::WatchThere);
+            if (is_near_own(place) || (people_[i] && hits_own(i, *people_[i], place))) tell(i, {OrderKind::Hold, places[i], n_.landing_m, goal_.risk, place}, OrderReason::WatchThere);
             else tell(i, cover(place), is_wanted(place) ? OrderReason::HoldForFlank : OrderReason::PinEnemy);
         }
     }
@@ -778,7 +770,7 @@ private:
     Vec3 target_of(std::size_t i, const std::vector<Vec3>& targets) const {
         const ToldOrder& told = plan_.told[i];
         const bool keep = told.at >= 0 && told.order.kind == OrderKind::Cover && (targets.empty() || is_enemy_place(told.order.place)) &&
-                          people_[i] && !spoils_attack(*people_[i], told.order.place) && !must_shift(told);
+                          people_[i] && !spoils_attack(i, *people_[i], told.order.place) && !must_shift(told);
         return keep ? told.order.place : free_target(i, targets);
     }
 
@@ -844,7 +836,7 @@ private:
             const bool failed = plan_.tried[i] > 0 && flat_distance(plan_.told[i].order.place, place) <= n_.aim_keep_m;
             const bool free = !is_on_line(i, *people_[i], place, where_all_are()) && reaches(*people_[i], place);
             const bool asked = is_wanted(place);
-            return 2 * busy + (asked ? 0 : 6) + (was_worked(place) ? 3 : 0) + (failed ? 50 : 0) + (free ? 0 : 100) + (spoils_attack(*people_[i], place) ? 1000 : 0);
+            return 2 * busy + (asked ? 0 : 6) + (was_worked(place) ? 3 : 0) + (failed ? 50 : 0) + (free ? 0 : 100) + (spoils_attack(i, *people_[i], place) ? 1000 : 0);
         };
         return *std::ranges::min_element(foes, {}, cost);
     }
@@ -868,7 +860,7 @@ private:
     }
 
     // До условленного времени полоса пуста: бить можно через неё.
-    bool spoils_attack(Vec3 from, Vec3 place) const { return in_.friends.empty() ? past_s(0) > n_.soften_s && crosses_own(from, place) : hits_own(from, place); }
+    bool spoils_attack(std::size_t i, Vec3 from, Vec3 place) const { return in_.friends.empty() ? past_s(0) > n_.soften_s && crosses_own(from, place) : hits_own(i, from, place); }
 
     // Линия огня проходит через полосу, по которой пойдут свои.
     bool crosses_own(Vec3 from, Vec3 place) const {
@@ -892,11 +884,11 @@ private:
     }
 
     // Стоит ли человек на линии огня или вплотную к ней.
-    bool is_between(Vec3 from, Vec3 place, Vec3 person) const {
+    bool is_between(Vec3 from, Vec3 place, Vec3 person, float error_m = 0.0f) const {
         const Vec3 way = place - from, to = person - from;
         const float far = std::hypot(way.x, way.y), ahead = far > 0.0f ? (to.x * way.x + to.y * way.y) / far : 0.0f;
         // Вровень с ним, в том же окопе, не мешает. Чем дальше вперёд, тем шире надо брать.
-        return ahead > 0.0f && std::abs(to.x * way.y - to.y * way.x) / far < std::min(ahead, n_.landing_m);
+        return ahead > 0.0f && std::abs(to.x * way.y - to.y * way.x) / far < std::min(ahead, n_.landing_m + error_m);
     }
 
     bool is_enemy_place(Vec3 place) const { return foe_near(place) || std::ranges::find(in_.squad.enemy_places, place) != in_.squad.enemy_places.end(); }

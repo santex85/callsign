@@ -3,11 +3,13 @@
 # Имя: событие_качество. Насколько сдвигается черта (вся шкала 0..1) сразу после события. Нет строки: не меняет.
 # События: friend_fell, commander_fell, enemy_fell, bound_worked, way_failed, took_place, enemy_broke_in, voice.
 # Качества: composure, discipline, initiative, care, observation, endurance.
+# После боя впечатление проходит, но доля stays от каждого раза остаётся следом: те же качества, те же строки.
 # voice это голос командира: спокойный сдвигает как написано, испуганный в обратную сторону, и тем сильнее, чем больше ему верят.
 
 [numbers]
 fades_s = { value = 300, min = 60, max = 1800, provisional = "за столько остаётся треть (1/e) от любого влияния" }
 people_differ = { value = 1.5, min = 1, max = 3, provisional = "во столько раз новичка задевает сильнее среднего, обстрелянного слабее; заботливого гибель своих сильнее" }
+stays = { value = 0.1, min = 0, max = 1, provisional = "такая доля пережитого остаётся человеку после боя навсегда, и на столько же он учится с каждого нового" }
 
 friend_fell_composure = { value = -0.2, min = -0.5, max = 0, provisional = "упал товарищ: труднее держать себя в руках" }
 commander_fell_composure = { value = -0.2, min = -0.5, max = 0, provisional = "упал командир: растерянность" }

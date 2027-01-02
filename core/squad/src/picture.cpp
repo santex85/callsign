@@ -36,7 +36,7 @@ Picture::Man Picture::man(FighterId id) const {
     if (!known) return {std::nullopt, std::nullopt, never, false};
     if (known->condition == Condition::Incapacitated) return {std::nullopt, known->last_position, never, false};
     if (known->condition == Condition::Dead) return {std::nullopt, std::nullopt, never, false};
-    return {known->last_position, std::nullopt, known->shot_at ? past_s(*known->shot_at) : never, known->said_low_ammo.has_value()};
+    return {known->last_position, std::nullopt, known->shot_at ? past_s(*known->shot_at) : never, known->said_low_ammo.has_value(), known->position_error_m};
 }
 
 // Враг в показанном окопе это тот же окоп, двое рядом это одно место.

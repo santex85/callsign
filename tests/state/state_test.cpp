@@ -724,3 +724,29 @@ TEST_CASE("упал товарищ: страшно всем, новичку си
     CHECK(fear(1.0f) > 0.0f);
     CHECK(fear(0.0f) > 1.5f * fear(1.0f));
 }
+
+TEST_CASE("после боя впечатление проходит, а след остаётся и копится: пережитое не повторяется с нуля") {
+    const Character born;
+    const LivedThrough took{{}, MomentKind::TookPlace}, fell{{}, MomentKind::FriendFell};
+    FighterState begun;
+    begun.fatigue = 0.1f;
+    FighterState ended = after(born, 0.5f, {took}, 60);
+    ended.wounds = {{}};
+    ended.stress = 0.3f;
+    const FighterState second = living().after_battle(born, begun, ended);
+    const float shift = living().now(born, second).initiative - born.initiative;
+    CHECK(shift > 0.0f);
+    CHECK(shift < 0.5f * (living().now(born, ended).initiative - born.initiative));
+    CHECK(second.experience > ended.experience);
+    CHECK(second.stress == ended.stress);
+    CHECK(second.fatigue == begun.fatigue);
+    CHECK(second.wounds.empty());
+    CHECK(second.fear == 0.0f);
+
+    FighterState again = second;
+    again.influences.front().times = 1;
+    CHECK(living().now(born, living().after_battle(born, begun, again)).initiative - born.initiative > shift);
+    CHECK(living().now(born, living().after_battle(born, begun, after(born, 0.5f, {fell}, 60))).composure < born.composure);
+    // Ничего не пережил: вышел таким же.
+    CHECK(living().after_battle(born, begun, begun).experience == begun.experience);
+}

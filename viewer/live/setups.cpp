@@ -88,7 +88,16 @@ void draw_person(FighterSpec& fighter, Random random) {
     fighter.state.experience = trait();
 }
 
-BattleSetup prototype(const Wish& wish, const Catalog& catalog, const std::filesystem::path& data_dir) {
+// Тот же человек из прошлого боя: с его чертами и со всем, что пережил. false: его там не было.
+bool bring_back(FighterSpec& fighter, const std::vector<FighterSpec>& veterans) {
+    const auto same = std::ranges::find(veterans, fighter.name, &FighterSpec::name);
+    if (same == veterans.end()) return false;
+    fighter.character = same->character;
+    fighter.state = same->state;
+    return true;
+}
+
+BattleSetup prototype(const Wish& wish, const Catalog& catalog, const std::filesystem::path& data_dir, const std::vector<FighterSpec>& veterans) {
     const auto loader = make_data_loader();
     const std::vector<FighterSpec> people = loader->load_fighters(data_dir / "common/fighters.toml", catalog);
     BattleSetup setup;
@@ -109,6 +118,7 @@ BattleSetup prototype(const Wish& wish, const Catalog& catalog, const std::files
     for (std::size_t i = 0; i < wish.ours; ++i) {
         FighterSpec fighter = fighter_at(our_spots[i], north);
         fighter.side = Side::Ours;
+        if (!veterans.empty() && !bring_back(fighter, veterans)) continue;
         fighter.order = {OrderKind::Hold, fighter.pose.position, 8.0f, RiskLimit::SparePeople};
         fighter.knowledge.familiar.push_back({fighter.pose.position, 12.0f});
         fighter.knowledge.tripwires = setup.map.tripwires;  // сами ставили
@@ -119,6 +129,7 @@ BattleSetup prototype(const Wish& wish, const Catalog& catalog, const std::files
         fighter.name = "Противник " + std::to_string(i + 1);
         fighter.side = Side::Theirs;
         draw_person(fighter, RandomSource(wish.seed, 0).stream(RandomUse::People, i));
+        bring_back(fighter, veterans);
         fighter.order = i < attackers ? Order{OrderKind::Take, on_ground(attack_goal), 6.0f, RiskLimit::Normal}
                                       : Order{OrderKind::Hold, fighter.pose.position, 6.0f, RiskLimit::Normal};
         setup.fighters.push_back(std::move(fighter));
@@ -134,12 +145,13 @@ void check(const char* who, std::uint32_t count, std::uint32_t most) {
 
 }  // namespace
 
-BattleSetup make_setup(const Wish& wish, const Catalog& catalog, const std::filesystem::path& data_dir) {
+BattleSetup make_setup(const Wish& wish, const Catalog& catalog, const std::filesystem::path& data_dir, const std::vector<FighterSpec>& veterans) {
     if (wish.place == Place::Prototype) {
         check("Наших на этой карте", wish.ours, most_ours);
         check("Противников на этой карте", wish.theirs, most_theirs);
-        return prototype(wish, catalog, data_dir);
+        return prototype(wish, catalog, data_dir, veterans);
     }
+    if (!veterans.empty()) throw std::invalid_argument("следующий бой теми же людьми есть только на карте прототипа");
     check("Бойцов на сторону", wish.ours, most_per_side);
     scale::BigBattle big;
     big.per_side = wish.ours;

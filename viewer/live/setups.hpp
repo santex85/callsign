@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <string>
+#include <vector>
 
 #include "callsign/contracts/parts.hpp"
 
@@ -27,7 +28,9 @@ struct Wish {
 };
 
 // Неподходящее число бойцов: std::invalid_argument.
-BattleSetup make_setup(const Wish& wish, const Catalog& catalog, const std::filesystem::path& data_dir);
+// veterans: кто уцелел в прошлом бою. Своих, кого среди них нет, больше нет, на место выбывшего противника приходит новый. Пусто: первый бой.
+BattleSetup make_setup(const Wish& wish, const Catalog& catalog, const std::filesystem::path& data_dir, const std::vector<FighterSpec>& veterans = {});
+
 
 std::string title_of(const Wish& wish);
 std::string file_name_of(const Wish& wish);  // у разных боёв разные имена

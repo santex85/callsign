@@ -57,7 +57,7 @@ function openBattle(film) {
     arguments: Array.from({length: o[7].length / 2}, (_, i) => ({name: words.argument[o[7][2 * i]], weight: real(o[7][2 * i + 1]) / 100})),
   });
   const fighters = film.fighters.map(f => ({
-    ...f, body: unpack([], 8), ammo: unpack([], 5), state: unpack([], 10), order: unpack([], 8), lived: unpack([], 9), why: unpack([], 3), squad: -1, wounds: [], activity: [], known: [], choices: [],
+    ...f, body: unpack([], 8), ammo: unpack([], 5), state: unpack([], 10), order: unpack([], 8), lived: unpack([], 17), why: unpack([], 3), squad: -1, wounds: [], activity: [], known: [], choices: [],
   }));
   film.squads.forEach((s, n) => s.members.forEach(i => { fighters[i].squad = n; }));
   const TRACKS = ['body', 'ammo', 'state', 'order', 'lived', 'why'], LISTS = ['wounds', 'activity', 'choices'];
@@ -171,6 +171,11 @@ function openBattle(film) {
     lived(i, tick) {
       const t = fighters[i].lived, r = t.at(tick);
       return words.moment.map((_, k) => t.get(r, 1 + k));
+    },
+    // Что осталось от прошлых боёв, так же.
+    past(i, tick) {
+      const t = fighters[i].lived, r = t.at(tick);
+      return words.moment.map((_, k) => t.get(r, 1 + words.moment.length + k));
     },
     // Чем замысел командира не такой, как у среднего человека. Пусто: таким же был бы.
     motive(i, tick) {

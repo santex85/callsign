@@ -85,7 +85,7 @@ CALLSIGN_FIELDS(Loadout, weapon, rounds_loaded, rounds_spare, grenade, grenades,
 CALLSIGN_FIELDS(Body, id, side, pose, loadout, condition, velocity, fired)
 CALLSIGN_FIELDS(Character, composure, discipline, initiative, care, observation, endurance)
 CALLSIGN_FIELDS(Wound, region, severity, bleeding)
-CALLSIGN_FIELDS(Influence, kind, strength, times)
+CALLSIGN_FIELDS(Influence, kind, strength, times, lasting)
 CALLSIGN_FIELDS(FighterState, suppression, fear, fear_stage, fatigue, hours_awake, stress, blood_loss, wounds,
                 trust_in_commander, experience, condition, occupied, influences)
 CALLSIGN_FIELDS(Order, kind, place, radius_m, risk, watch, quietly)
