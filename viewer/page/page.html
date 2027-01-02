@@ -55,6 +55,11 @@
   </div>
   <section id="field">
     <canvas id="map" aria-label="Карта боя, вид сверху"></canvas>
+    <div id="calls" hidden>
+      <label><input id="stop" type="checkbox" checked> Пауза, когда случилось важное</label>
+      <ol aria-label="Вести, нажми, чтобы увидеть место"></ol>
+    </div>
+    <div id="menu" role="group" aria-label="Приказ для этого места" hidden></div>
     <div id="zoom">
       <button id="closer" title="Ближе">+</button>
       <button id="farther" title="Дальше">−</button>

@@ -514,3 +514,102 @@ TEST_CASE("отойти ведёт к месту сбора, двоих в од�
     }
     CHECK(holds);
 }
+
+TEST_CASE("занять вдвоём под взглядом врага: один идёт, другой держит огнём, потом идёт и он") {
+    Led led;
+    led.drill.enemy_at({50, 60, 0});
+    for (const std::size_t who : {2, 3}) led.ask(who, OrderKind::Take, {45, 30, 0}, RiskLimit::SparePeople);
+    led.second();
+    REQUIRE(led.to(2));
+    REQUIRE(led.to(3));
+    const std::size_t goes = led.to(2)->order.kind == OrderKind::Take ? 2 : 3, covers = 5 - goes;
+    CHECK(led.to(goes)->order.kind == OrderKind::Take);
+    CHECK(led.to(covers)->order.kind == OrderKind::Cover);
+    CHECK(length(led.to(covers)->order.place - Vec3{50, 60, 0}) < 1.0f);
+    CHECK(led.to(covers)->order.risk == RiskLimit::SparePeople);
+    CHECK(led.to(covers)->reason == OrderReason::Player);
+    for (int s = 0; s < 20; ++s) {
+        led.second();
+        CHECK_FALSE((led.to(covers) && led.to(covers)->order.kind == OrderKind::Take));  // первый ещё не дошёл
+    }
+    led.drill.places[goes] = led.drill.orders[goes].place;
+    bool followed = false;
+    for (int s = 0; s < 5 && !followed; ++s) {
+        led.second();
+        followed = led.to(covers) && led.to(covers)->order.kind == OrderKind::Take;
+    }
+    CHECK(followed);
+}
+
+TEST_CASE("занять вдвоём, когда врага не видно: идут оба, каждый на своё место") {
+    Led led;
+    for (const std::size_t who : {2, 3}) led.ask(who, OrderKind::Take, {45, 30, 0});
+    led.second();
+    REQUIRE(led.to(2));
+    REQUIRE(led.to(3));
+    CHECK(led.to(2)->order.kind == OrderKind::Take);
+    CHECK(led.to(3)->order.kind == OrderKind::Take);
+    CHECK_FALSE(led.to(2)->order.place == led.to(3)->order.place);
+}
+
+TEST_CASE("к раненому втроём: идёт один, остальные прикрывают, а упал он, идёт следующий") {
+    Led led;
+    led.drill.squad.task.kind = OrderKind::Hold;
+    led.drill.known[7] = Condition::Incapacitated;
+    led.drill.enemy_at({64, 50, 0});
+    for (const std::size_t who : {2, 3, 4}) led.ask(who, OrderKind::Rescue, led.drill.places[7]);
+    led.second();
+    const auto sent = [&] {
+        std::vector<std::size_t> who;
+        for (const std::size_t i : {2, 3, 4}) {
+            if (led.drill.orders[i].kind == OrderKind::Rescue) who.push_back(i);
+        }
+        return who;
+    };
+    REQUIRE(sent().size() == 1);
+    const std::size_t first = sent().front();
+    for (const std::size_t i : {2, 3, 4}) CHECK((i == first || led.drill.orders[i].kind == OrderKind::Cover));
+    led.drill.known[first] = Condition::Dead;
+    led.second();
+    CHECK(sent().size() == 2);  // прежний и один новый
+
+    // Врага не видно: второй там не нужен, им снова распоряжается командир.
+    Led quiet;
+    quiet.drill.squad.task.kind = OrderKind::Hold;
+    quiet.drill.known[7] = Condition::Incapacitated;
+    for (const std::size_t who : {2, 3}) quiet.ask(who, OrderKind::Rescue, quiet.drill.places[7]);
+    quiet.second();
+    CHECK((quiet.to(2) && quiet.to(2)->reason == OrderReason::Player) != (quiet.to(3) && quiet.to(3)->reason == OrderReason::Player));
+}
+
+TEST_CASE("прикрыть вдвоём: каждому свой враг, а откуда не достать, туда не стреляет, а меняет место") {
+    Led led;
+    led.drill.enemy_at({45, 60, 0});
+    led.drill.enemies.push_back(led.drill.enemies.front());
+    led.drill.enemies.back().subject = FighterId{101};
+    led.drill.enemies.back().last_position = {56, 60, 0};
+    for (const std::size_t who : {2, 5}) led.ask(who, OrderKind::Cover, {50, 60, 0});
+    led.second();
+    REQUIRE(led.to(2));
+    REQUIRE(led.to(5));
+    CHECK(led.to(2)->order.kind == OrderKind::Cover);
+    CHECK(led.to(5)->order.kind == OrderKind::Cover);
+    CHECK_FALSE(led.to(2)->order.place == led.to(5)->order.place);
+
+    Led blind;
+    blind.drill.field.put({60, 16, 0}, {68, 16.5f, 3});       // стена прямо перед бойцом
+    blind.drill.field.put({69, 11, 0}, {76, 11.3f, 0.5f});  // а за низкой рядом можно лечь
+    blind.drill.field.build();
+    blind.drill.part = make_squad(*blind.drill.field.terrain, *blind.drill.field.navigation, field::body(), numbers());
+    blind.ask(7, OrderKind::Cover, {64, 60, 0});
+    blind.second();
+    REQUIRE(blind.to(7));
+    REQUIRE(blind.to(7)->order.kind == OrderKind::Take);
+    blind.drill.places[7] = blind.to(7)->order.place;
+    bool covers = false;
+    for (int s = 0; s < 5 && !covers; ++s) {
+        blind.second();
+        covers = blind.to(7) && blind.to(7)->order.kind == OrderKind::Cover;
+    }
+    CHECK(covers);
+}

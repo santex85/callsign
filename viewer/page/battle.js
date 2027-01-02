@@ -4,11 +4,13 @@
 const MARK = {shot: 0, nearMiss: 1, hit: 2, explosion: 3, incoming: 4, voice: 5, reload: 6, selfAid: 7, flare: 8, unheard: 9};
 const OUT = {active: 0, down: 1, dead: 2};
 const ORDER = {none: 0, take: 1, hold: 2, cover: 3, rescue: 5, withdraw: 6};
-const REASON = {none: 0, enemyQuiet: 3, player: 27};
+const REASON = {none: 0, enemyQuiet: 3, seal: 24, throwOut: 26, player: 27};
 const OBEYING = -2;  // вместо причины отказа: исполняет
 const WORD = {notSaid: 0, heard: 1, tooFar: 2, out: 3, taken: 4};  // что стало со словами игрока
 const MOVE = 1;  // ActionKind::MoveTo
 const RUSH = 'рывок';
+const ACTS = ['ждёт', 'идёт', null, 'выглядывает', 'стреляет', 'перезаряжает', 'бросает гранату', 'перевязывает себя', 'перевязывает раненого'];  // по ActionKind, null: по позе
+const BUSY = [5, 7, 8];  // доведёт до конца и вернётся к приказу: перезарядка и перевязка
 const ACTION_WITH_TARGET = [1, 3, 4, 6];  // перейти, выглянуть, стрелять, бросить гранату
 
 // Номер последней строки не позже tick, или -1.
@@ -107,6 +109,8 @@ function openBattle(film) {
   const important = [];
   const seen = {until: late ? film.first_tick : -1, met: [late, late], shot: [late, late], burst: new Map(), leader: film.squads.map(s => (late ? null : s.members[0])), said: []};
   const crowd = fighters.length > 30;
+  const calls = [], called = {until: late ? film.first_tick : -1, last: new Map()};
+  let land = null;
 
   const battle = {
     film, words, fighters, marks, flights, perSecond, lastTick: film.last_tick,
@@ -115,6 +119,7 @@ function openBattle(film) {
     // Живой бой: продолжение от программы.
     append(part) {
       battle.highlights();  // прежний кусок разобрать, пока он не смешался с новым
+      battle.calls();
       for (const line of part.texts) film.texts.push(line);
       take(part);
       battle.lastTick = part.last_tick;
@@ -180,6 +185,8 @@ function openBattle(film) {
       const ask = battle.asked(i, tick), {condition} = battle.pose(i, tick);
       if (condition !== OUT.active) return {state: null, text: words.condition[condition]};
       if (ask.kind === 0) return {state: null, text: 'решает командир'};
+      const other = ask.kind === ORDER.rescue && battle.sentInstead(i, tick);
+      if (other) return {state: null, text: 'к раненому идёт ' + other + ', дальше решает командир'};
       if (ask.word === WORD.notSaid) return {state: 'wait', text: battle.silence(i, tick)};
       if (ask.word === WORD.tooFar) return {state: 'no', text: 'не услышал, он далеко'};
       if (ask.word === WORD.out) return {state: 'no', text: 'не услышал, ему было не до того'};
@@ -187,14 +194,113 @@ function openBattle(film) {
       if (battle.order(i, tick).reason !== REASON.player) return {state: null, text: 'сделал, дальше решает командир'};
       const refused = fighters[i].refused.get(fighters[i].refused.at(tick), 1);
       if (battle.obeys(i, tick) || refused === OBEYING) return {state: 'yes', text: battle.doing(i, tick)};
+      const a = battle.activity(i, tick);
+      if (a && a.phase === 0 && BUSY.includes(a.kind)) return {state: 'wait', text: 'сейчас ' + ACTS[a.kind]};
       return {state: 'no', text: battle.refusal(i, tick, film.texts[refused]) + battle.doubt(i, tick)};
     },
+    // К раненому командир посылает одного. Кого послал вместо этого бойца, или пусто.
+    sentInstead(i, tick) {
+      if (battle.order(i, tick).reason === REASON.player) return '';
+      const ask = battle.asked(i, tick);
+      const helper = film.squads[fighters[i].squad].members.find(k => {
+        const its = battle.asked(k, tick), o = battle.order(k, tick);
+        return k !== i && its.kind === ask.kind && its.x === ask.x && its.y === ask.y && o.kind === ORDER.rescue && o.reason === REASON.player;
+      });
+      return helper === undefined ? '' : fighters[helper].name;
+    },
     doing(i, tick) {
-      const o = battle.order(i, tick), pose = battle.pose(i, tick);
-      if (o.kind === ORDER.cover) return 'прикрывает огнём';
+      const o = battle.order(i, tick), pose = battle.pose(i, tick), {kind} = battle.asked(i, tick);
+      if (o.kind === ORDER.cover) return kind === ORDER.cover ? 'прикрывает огнём' : 'прикрывает тех, кто идёт';
+      if (kind === ORDER.cover) return 'отсюда не достать, меняет место';
       const there = Math.hypot(pose.x - o.x, pose.y - o.y) <= o.radius;
       return there ? (o.kind === ORDER.rescue ? 'у раненого' : 'на месте') : 'идёт';
     },
+    // Чем занят на самом деле, двумя словами.
+    acts(i, tick) {
+      const pose = battle.pose(i, tick), a = battle.activity(i, tick);
+      if (pose.condition !== OUT.active) return words.condition[pose.condition];
+      const shot = between(marks, tick - 3 * perSecond, tick).some(m => m.kind === MARK.shot && m.cause === i);
+      const act = shot ? 'стреляет' : a && a.phase === 0 && ACTS[a.kind];
+      if (act && act !== ACTS[0]) return act;
+      return words.stance[pose.stance] + (battle.state(i, tick).suppression >= 50 ? ', прижат огнём' : ', смотрит');
+    },
+
+    // --- Что предложить игроку, когда он показал место. Первым самое подходящее ---
+    // Упавший свой: к нему. Враг или место ближе к врагу, чем к своим: огонь туда. Окоп: держать. Остальное: занять.
+    suggest(at, tick, reach) {
+      const far = i => {
+        const p = battle.pose(i, tick);
+        return Math.hypot(p.x - at.x, p.y - at.y);
+      };
+      const nearest = fits => Math.min(Infinity, ...fighters.map((_, i) => i).filter(fits).map(far));
+      const is = (side, condition) => i => fighters[i].side === side && battle.pose(i, tick).condition === condition;
+      const own = nearest(is(0, OUT.active)), foe = nearest(is(1, OUT.active)), fallen = nearest(is(0, OUT.down)) <= Math.max(3, reach);
+      const first = fallen ? ORDER.rescue : foe <= Math.max(3, reach) || foe < own ? ORDER.cover : battle.isDug(at, Math.min(2, reach)) ? ORDER.hold : ORDER.take;
+      return [first, ...[ORDER.hold, ORDER.take, ORDER.cover, ...(fallen ? [ORDER.rescue] : [])].filter(kind => kind !== first)];
+    },
+    // Окоп или воронка: глубже полуметра, не дальше near метров. Сам окоп уже пальца и мыши.
+    isDug(at, near) {
+      land ||= battle.heights();
+      const {width, height, cell_mm} = film.map, deep = (x, y) => x >= 0 && y >= 0 && x < width && y < height && land[y * width + x] < -50;
+      const cell = v => Math.floor(v * 1000 / cell_mm);
+      for (let dx = -near; dx <= near; dx += 0.5) {
+        for (let dy = -near; dy <= near; dy += 0.5) if (deep(cell(at.x + dx), cell(at.y + dy))) return true;
+      }
+      return false;
+    },
+
+    // --- На что игроку пора посмотреть: враг замечен, свой ранен, враг в окопе. Не исполняет приказ: refusing ---
+    calls() {
+      if (called.until >= battle.lastTick) return calls;
+      const after = called.until, fresh = [];
+      called.until = battle.lastTick;
+      const own = fighters.map((_, i) => i).filter(i => fighters[i].side === 0);
+      for (const i of own) {
+        const f = fighters[i];
+        for (let r = Math.max(1, f.body.at(after) + 1); r < f.body.count; ++r) {
+          if (f.body.get(r, 7) > f.body.get(r - 1, 7)) fresh.push({tick: f.body.get(r, 0), who: i, kind: 'down', text: f.name + ': ' + words.condition[f.body.get(r, 7)]});
+        }
+        for (const [tick, contacts] of f.known) {
+          const foe = tick > after && contacts.find(c => c[1] === 1 && real(c[5]) >= 50);
+          if (foe) fresh.push({tick, who: i, kind: 'foe', text: f.name + ' заметил врага', x: real(foe[2]) / 100, y: real(foe[3]) / 100});
+        }
+      }
+      for (const m of between(marks, after, Infinity)) {
+        const hurt = m.kind === MARK.hit && fighters[m.target].side === 0 && battle.pose(m.target, Math.max(0, m.tick - 1)).condition === OUT.active;
+        if (hurt && battle.pose(m.target, m.tick).condition === OUT.active) fresh.push({tick: m.tick, who: m.target, kind: 'hurt' + m.target, text: fighters[m.target].name + ' ранен: ' + words.region[m.detail]});
+      }
+      film.squads.forEach((s, n) => fighters[s.members[0]].side === 0 && battle.spokenReasons(n, after).forEach(o => fresh.push({tick: o.tick, who: o.from, kind: 'breach', text: 'Враг в нашем окопе', x: o.x, y: o.y})));
+      fresh.sort((a, b) => a.tick - b.tick);
+      for (const c of fresh) {
+        // Одно и то же без перерыва это одна весть. О враге заново, когда о нём полминуты ничего не было.
+        const last = called.last.get(c.kind);
+        called.last.set(c.kind, c.tick);
+        if (c.kind !== 'down' && last !== undefined && c.tick - last < (c.kind === 'foe' ? 30 : 15) * perSecond) continue;
+        calls.push({...battle.place(c.who, c.tick), ...c});
+      }
+      return calls;
+    },
+    place(i, tick) {
+      const {x, y} = battle.pose(i, tick);
+      return {x, y};
+    },
+    // Когда командир велел перекрыть окоп или выбить из него: значит, враг внутри.
+    spokenReasons(squad, after) {
+      return film.squads[squad].members.flatMap(i => {
+        const t = fighters[i].order, list = [];
+        for (let r = Math.max(0, t.at(after) + 1); r < t.count; ++r) {
+          const o = battle.order(i, t.get(r, 0));
+          if (o.reason === REASON.seal || o.reason === REASON.throwOut) list.push({tick: o.since, from: o.from, x: o.x, y: o.y});
+        }
+        return list;
+      });
+    },
+    // Кто уже восемь секунд не делает того, что велел игрок.
+    refusing(who, tick) {
+      const before = Math.max(battle.firstTick, tick - 8 * perSecond);
+      return who.filter(i => battle.asked(i, tick).since === battle.asked(i, before).since && battle.answer(i, tick).state === 'no' && battle.answer(i, before).state === 'no');
+    },
+
     // Почему командир ещё не передал слова игрока.
     silence(i, tick) {
       const leader = battle.commander(fighters[i].squad, tick);

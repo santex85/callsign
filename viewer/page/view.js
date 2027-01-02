@@ -194,7 +194,7 @@
   function drawOrders(tick) {
     fighters.forEach((f, i) => {
       const role = battle.role(i, tick);
-      if (!role || (only !== null && f.side !== only)) return;
+      if (!role || (only !== null && f.side !== only) || (commanding && f.side !== 0 && i !== chosen)) return;
       const p = battle.pose(i, time), color = COLOR.role[role], r = sizeOf() + (crowd ? 4 : 7);
       if (!crowd || (chosen !== null && fighters[chosen].squad === f.squad)) {
         const o = battle.order(i, tick);
@@ -210,10 +210,10 @@
   // Куда велел игрок: флажок, и черта к нему, пока боец не на месте.
   function drawAsked(tick) {
     for (const i of mine) {
-      const ask = battle.asked(i, tick), p = battle.pose(i, time);
+      const ask = sent.get(i) || battle.asked(i, tick), p = battle.pose(i, time);
       if (ask.kind === 0 || p.condition !== OUT.active) continue;
       const o = ask.word === WORD.taken ? battle.order(i, tick) : ask;  // взялся: место уже уточнил командир
-      if (o.reason !== undefined && o.reason !== REASON.player) continue;
+      if (o.reason !== undefined && o.reason !== REASON.player) continue;  // сделал, или послали не его
       if (ask.word !== WORD.taken && ask.kind === ORDER.withdraw) continue;  // куда отходить, скажет командир
       if (o.kind !== ORDER.cover && Math.hypot(p.x - o.x, p.y - o.y) <= Math.max(3, o.radius || 0)) continue;
       line([p, o], COLOR.asked, 2, [4, 5]);
@@ -413,6 +413,7 @@
     const mode = $('labels').value;
     // Углы заняты кнопками и условными знаками.
     const taken = [{x: wide - 190, y: 0, w: 190, h: 46}, {x: 0, y: tall - 46, w: 140, h: 46}];
+    if (commanding) taken.push({x: 0, y: 0, w: $('calls').offsetWidth + 16, h: $('calls').offsetHeight + 16});
     const boxes = [];
     const spots = fighters.map((_, i) => {
       const p = battle.pose(i, time);
@@ -438,15 +439,17 @@
     const lately = s => (mode === 'hot' ? battle.recent(s.i, tick, span) : undefined);
     const shown = s => mode === 'all' || (mode === 'hot' && (few || lately(s))) || (mode === 'ours' && fighters[s.i].side === 0) || s.i === chosen;
     const order = spots.filter(s => mode !== 'hot' || shown(s)).filter(s => only === null || fighters[s.i].side === only || s.i === chosen)
+      .filter(s => !commanding || mode !== 'ours' || fighters[s.i].side === 0 || s.i === chosen)
       .sort((a, b) => (b.i === chosen) - (a.i === chosen) || !!lately(b) - !!lately(a) || a.i - b.i);
     for (const s of order) {
       if (s.x < 0 || s.y < 0 || s.x > wide || s.y > tall) continue;
       const f = fighters[s.i];
       const index = battle.choiceIndex(s.i, tick);
       const fresh = lately(s);
-      const text = s.condition !== OUT.active ? words.condition[s.condition] : (fresh ? fresh.start + '. ' : '') + (
+      const led = commanding && mine.includes(s.i) && s.condition === OUT.active ? deed(s.i, tick) : null;
+      const text = led ? led.does : s.condition !== OUT.active ? words.condition[s.condition] : (fresh ? fresh.start + '. ' : '') + (
         index < 0 ? 'ещё ничего не решал' : battle.choice(s.i, index).chosen.text || 'причина не записана');
-      const title = f.name + (battle.role(s.i, tick) ? ': ' + battle.orderWord(battle.order(s.i, tick)) : '');
+      const title = led ? f.name + ': ' + led.told : f.name + (battle.role(s.i, tick) ? ': ' + battle.orderWord(battle.order(s.i, tick)) : '');
       const variants = mode !== 'none' && shown(s) ? [wrap(text, 24), []] : [[]];
       for (const lines of variants) {
         g.font = '12px system-ui, sans-serif';
@@ -472,7 +475,7 @@
         }
         if (!box) continue;
         taken.push(box);
-        boxes.push({...box, s, f, title, lines});
+        boxes.push({...box, s, f, title, lines, led});
         break;
       }
     }
@@ -486,17 +489,18 @@
       g.stroke();
     }
     g.textBaseline = 'top';
-    for (const {x, y, w, h, s, f, title, lines} of boxes) {
-      g.fillStyle = s.i === chosen ? '#fff6c9' : '#fffffff0';
+    for (const {x, y, w, h, s, f, title, lines, led} of boxes) {
+      g.fillStyle = led && led.state === 'no' ? '#ffdcd6' : s.i === chosen ? '#fff6c9' : '#fffffff0';
       g.beginPath();
       g.roundRect(x, y, w, h, 4);
       g.fill();
       g.fillStyle = COLOR.side[f.side];
       g.fillRect(x, y, 3, h);
-      g.fillStyle = '#1f2320';
+      g.fillStyle = led && led.mine ? '#b01e68' : '#1f2320';
       g.font = 'bold 12px system-ui, sans-serif';
       g.fillText(title, x + 7, y + 3);
       g.font = '12px system-ui, sans-serif';
+      g.fillStyle = '#1f2320';
       lines.forEach((l, k) => g.fillText(l, x + 7, y + 17 + 14 * k));
     }
   }
@@ -777,63 +781,86 @@
   const mine = led.length === 1 ? film.squads[led[0]].members : [];
   const commanding = live && mine.length > 0;
   const team = new Set();  // кому достанется следующий приказ
-  let placing = null;      // приказ, для которого ждём место на карте
-  const sent = new Map();  // ушло программе, но в бою ещё не видно: боец -> шаг, после которого оно появится
-  const ORDERS = [
-    [ORDER.take, 'Занять', 'Покажи на карте, что занять'],
-    [ORDER.hold, 'Держать', 'Покажи на карте, где стоять и держать'],
-    [ORDER.cover, 'Прикрыть огнём', 'Покажи на карте, куда стрелять'],
-    [ORDER.rescue, 'К раненому', 'Покажи на карте раненого'],
-    [ORDER.withdraw, 'Отойти', null],  // куда отходить, отделение знает с начала боя
-    [ORDER.none, 'Пусть решает командир', null],
-  ];
-  const chips = mine.map(i => make('button', {onclick: () => (commanding ? pick(i, true) : choose(i))}, make('b', {}, fighters[i].name), make('small', {})));
-  const everyone = make('button', {id: 'everyone', onclick: () => pick(null, false)}, 'Все');
-  const orderButtons = ORDERS.map(([kind, name, hint]) => make('button', {onclick: () => (hint ? place(placing === kind ? null : kind) : command(kind, {x: 0, y: 0}))}, name));
+  const sent = new Map();  // ушло программе, но в бою ещё не видно: боец -> приказ и шаг, после которого он появится
+  let marking = null;      // рамка, которой обводят бойцов: {x0, y0, x1, y1} в точках экрана
+  let hover = null;        // над каким местом карты мышь
+  const ORDERS = [[ORDER.take, 'Занять'], [ORDER.hold, 'Держать'], [ORDER.cover, 'Прикрыть огнём'], [ORDER.rescue, 'К раненому'], [ORDER.withdraw, 'Отойти'], [ORDER.none, 'Пусть решает командир']];
+  const chips = mine.map((i, k) => make('button', {title: 'Клавиша ' + (k + 1), onclick: () => (commanding ? pick([i], true) : choose(i))}, make('b', {}, fighters[i].name), make('small', {})));
+  const groups = [['Все', () => mine], ['Левые', () => wings()[0]], ['Правые', () => wings()[1]]].map(([name, who]) => make('button', {onclick: () => pick(who(), false)}, name));
+  const placeless = [ORDER.withdraw, ORDER.none].map(kind => make('button', {onclick: () => command(kind, {x: 0, y: 0})}, ORDERS.find(([k]) => k === kind)[1]));
   $('team').append(...chips);
-  $('orders').prepend(everyone, ...orderButtons);
-  if (!commanding) $('orders').hidden = true;
+  $('orders').prepend(...groups, ...placeless);
+  for (const id of ['orders', 'calls']) $(id).hidden = !commanding;
+  if (commanding) $('labels').value = 'ours';
 
   const able = i => battle.pose(i, battle.lastTick).condition === OUT.active;
-  // add: к уже выбранным или вместо них. i null: все, а если все уже выбраны, никто.
-  function pick(i, add) {
-    const all = mine.filter(able);
-    if (i === null) {
-      const full = all.every(k => team.has(k));
-      team.clear();
-      if (!full) all.forEach(k => team.add(k));
-    } else if (add) team.has(i) ? team.delete(i) : able(i) && team.add(i);
-    else {
-      team.clear();
-      if (able(i)) team.add(i);
-    }
-    if (!team.size) placing = null;
-    place(placing);
+  // add: к уже выбранным, а выбранного убрать. Иначе вместо них.
+  function pick(who, add) {
+    const list = who.filter(able);
+    if (!add) team.clear();
+    for (const i of list) add && team.has(i) ? team.delete(i) : team.add(i);
+    closeMenu();
+    say(team.size ? 'Выбраны: ' + battle.names([...team]) + '. Укажи место' : HELP);
   }
-  function place(kind) {
-    placing = kind;
-    map.classList.toggle('placing', kind !== null);
-    const order = ORDERS.find(([k]) => k === kind);
-    $('hint').textContent = order ? order[2] : team.size ? 'Теперь выбери приказ' : 'Выбери бойцов здесь или на карте';
+  const HELP = matchMedia('(pointer: coarse)').matches ? 'Выбери бойцов, потом нажми место на карте' : 'Обведи бойцов мышью. Потом правой кнопкой по месту: приказ уйдёт сразу. Левой: выбрать какой';
+  function say(text) {
+    $('hint').textContent = text;
     drawn = true;
+  }
+  // Левые и правые: строй делится там, где между соседями больше всего пусто.
+  function wings() {
+    const row = mine.filter(able).sort((a, b) => battle.pose(a, time).x - battle.pose(b, time).x);
+    let cut = 1, widest = -1;
+    for (let k = 1; k < row.length; ++k) {
+      const gap = battle.pose(row[k], time).x - battle.pose(row[k - 1], time).x;
+      if (gap > widest) [cut, widest] = [k, gap];
+    }
+    return [row.slice(0, cut), row.slice(cut)];
+  }
+  const placeAt = e => ({x: view.x + (e.offsetX - wide / 2) / view.scale, y: view.y - (e.offsetY - tall / 2) / view.scale});
+  const inside = at => at.x >= 0 && at.y >= 0 && at.x < mapSize.x && at.y < mapSize.y;
+  const suggested = at => battle.suggest(at, Math.floor(time), 18 / view.scale);
+  const closeMenu = () => { $('menu').hidden = true; };
+  // Приказы для этого места, подходящий первым и крупным.
+  function openMenu(e, beside) {
+    const at = placeAt(e);
+    if (!inside(at)) return say('Это за краем карты, покажи место на ней');
+    const send = kind => () => command(kind, at);
+    $('menu').replaceChildren(make('b', {}, battle.names([...team])),
+      ...suggested(at).map((kind, k) => make('button', {class: k ? '' : 'main', onclick: send(kind)}, LABEL[kind])),
+      beside === null ? '' : make('button', {onclick: () => pick([beside], true)}, 'Взять и бойца: ' + fighters[beside].name),
+      make('button', {class: 'soft', onclick: () => pick([], false)}, 'Снять выбор'));
+    $('menu').hidden = false;
+    $('menu').style.left = Math.max(4, Math.min(e.offsetX + 12, wide - $('menu').offsetWidth - 4)) + 'px';
+    $('menu').style.top = Math.max(4, Math.min(e.offsetY - 20, tall - $('menu').offsetHeight - 4)) + 'px';
+    $('menu').querySelector('.main').focus({preventScroll: true});
   }
   async function command(kind, at) {
     const who = [...team], body = new URLSearchParams({
       page: film.live, who: who.join(), kind, x: Math.floor(at.x * 100), y: Math.floor(at.y * 100), risk: $('risk').value,
     });
-    place(null);
+    closeMenu();
+    if (!who.length || over) return say(over ? 'Бой окончен' : 'Сначала выбери бойцов');
+    team.clear();
     try {
       const answer = await fetch('/order', {method: 'POST', body});
       const said = await answer.text();
-      if (!answer.ok) return void ($('hint').textContent = 'Приказ не ушёл: ' + said);
-      for (const i of who) sent.set(i, JSON.parse(said).tick);
-      $('hint').textContent = 'Передано командиру: ' + battle.names(who);
-      drawn = true;
+      if (!answer.ok) return say('Приказ не ушёл: ' + said);
+      for (const i of who) sent.set(i, {tick: JSON.parse(said).tick, kind, ...at, word: WORD.notSaid});
+      say('Передано командиру: ' + LABEL[kind].toLowerCase() + '. Кому: ' + battle.names(who));
     } catch {
-      $('hint').textContent = 'Приказ не ушёл: программа боя закрыта';
+      say('Приказ не ушёл: программа боя закрыта');
     }
   }
-  const LABEL = Object.fromEntries(ORDERS.map(([kind, name]) => [kind, name]));
+  const LABEL = Object.fromEntries(ORDERS);
+  // Что бойцу поручено и что он делает. mine: поручил игрок.
+  function deed(i, tick) {
+    const ask = battle.asked(i, tick), order = battle.order(i, tick);
+    if (sent.has(i)) return {told: LABEL[sent.get(i).kind], does: playing ? 'передаю приказ' : 'услышит после паузы', state: 'wait', mine: true};
+    const {state, text} = battle.answer(i, tick), acts = battle.acts(i, tick);
+    if (state === null) return {told: battle.orderWord(order), does: acts, state, mine: false};
+    return {told: LABEL[ask.kind], does: state === 'yes' ? text + ': ' + acts : text, state, mine: true};
+  }
   function showTeam(tick) {
     const shown = commanding || mine.some(battle.everAsked);
     if ($('command').hidden === shown) {
@@ -844,17 +871,66 @@
     chips.forEach((chip, k) => {
       const i = mine[k], ask = battle.asked(i, tick);
       if (commanding && !able(i)) team.delete(i);
-      if (sent.has(i) && tick > sent.get(i)) sent.delete(i);
+      if (sent.has(i) && tick > sent.get(i).tick) sent.delete(i);
       const {state, text} = sent.has(i) ? {state: 'wait', text: playing ? 'передаю приказ' : 'передам, когда снимешь с паузы'} : battle.answer(i, tick);
       const line = (ask.kind !== 0 && !sent.has(i) && battle.pose(i, tick).condition === OUT.active ? LABEL[ask.kind] + ': ' : '') + text;
       if (chip.lastChild.textContent !== line) chip.lastChild.textContent = chip.title = line;
       chip.className = state || '';
       chip.setAttribute('aria-pressed', commanding ? team.has(i) : i === chosen);
     });
-    for (const button of orderButtons) button.disabled = over || team.size === 0;
-    orderButtons.forEach((button, k) => button.setAttribute('aria-pressed', placing !== null && ORDERS[k][0] === placing));
+    for (const button of placeless) button.disabled = over || team.size === 0;
   }
-  place(null);
+  say(HELP);
+
+  // --- Вести: на что командиру пора посмотреть. Нажал, и карта показывает место ---
+  const calls = [];         // что уже показано: вести боя и отказы
+  let heard = 0;            // сколько вестей боя разобрано
+  let stoppedAt = -Infinity;
+  const refusals = new Set();
+  const calmTicks = 20 * perSecond;  // чаще этого бой сам не останавливается
+  function showCalls(tick) {
+    if (!commanding) return;
+    const all = battle.calls(), fresh = [];
+    while (heard < all.length && all[heard].tick <= tick) fresh.push(all[heard++]);
+    for (const i of battle.refusing(mine, tick)) {
+      const key = i + ':' + battle.asked(i, tick).since;
+      if (refusals.has(key)) continue;
+      refusals.add(key);
+      fresh.push({tick, who: i, ...battle.place(i, tick), text: fighters[i].name + ' не выполняет приказ: ' + battle.answer(i, tick).text});
+    }
+    if (!fresh.length) return;
+    calls.push(...fresh);
+    $('calls').querySelector('ol').replaceChildren(...calls.slice(-3).reverse().map(c => make('li', {}, make('button', {onclick: () => goTo(c)}, make('span', {class: 'soft'}, battle.clock(c.tick)), ' ', c.text))));
+    if (!playing || !$('stop').checked || tick - stoppedAt < calmTicks) return;
+    stoppedAt = tick;
+    play(false);
+    say('Пауза: ' + fresh[fresh.length - 1].text + '. Раздай приказы и нажми «Пуск» или пробел');
+  }
+  function goTo(call) {
+    pulse = {x: call.x, y: call.y, until: performance.now() + 3000};
+    view.x = call.x;
+    view.y = call.y;
+    view.scale = Math.max(view.scale, wholeScale() * 2);
+    drawn = true;
+  }
+  let pulse = null;  // место вести, обведено, пока игрок его ищет
+  function drawPointing(now) {
+    if (pulse) {
+      ring(pulse.x, pulse.y, 18 + 14 * ((now / 600) % 1), '#d4001a', 4);
+      if (now > pulse.until) pulse = null;
+      drawn = true;
+    }
+    if (marking) {
+      g.fillStyle = COLOR.asked + '22';
+      g.strokeStyle = COLOR.asked;
+      g.lineWidth = 2;
+      const {x0, y0, x1, y1} = marking;
+      g.fillRect(x0, y0, x1 - x0, y1 - y0);
+      g.strokeRect(x0, y0, x1 - x0, y1 - y0);
+    } else if (hover && team.size && $('menu').hidden && inside(placeAt(hover))) {
+      tag('правой: ' + LABEL[suggested(placeAt(hover))[0]].toLowerCase(), Math.min(hover.offsetX + 16, wide - 150), hover.offsetY + 18, COLOR.asked);
+    }
+  }
 
   // --- Полоса времени: сверху взрывы и ранения, снизу решения ---
   const strip = $('strip');
@@ -903,6 +979,7 @@
     if (on && over && time >= battle.lastTick) time = battle.firstTick;
     playing = on;
     $('play').textContent = on ? '❚❚ Пауза' : '▶ Пуск';
+    if (on && !team.size) say(HELP);
   }
   function step(way) {
     play(false);
@@ -949,28 +1026,45 @@
     }
     else if (e.code === 'ArrowLeft') step(-1);
     else if (e.code === 'ArrowRight') step(1);
-    else if (e.code === 'Escape' && placing !== null) place(null);
+    else if (e.code === 'Escape' && !$('menu').hidden) closeMenu();
+    else if (e.code === 'Escape' && team.size) pick([], false);
+    else if (commanding && e.code === 'Digit0') pick(mine, false);
+    else if (commanding && /^Digit[1-9]$/.test(e.code) && mine[e.code[5] - 1] !== undefined) pick([mine[e.code[5] - 1]], e.shiftKey);
     else if (e.code === 'Escape' && chosen !== null) choose(chosen);
     else return;
     e.preventDefault();
   });
 
   const fingers = new Map();
-  let moved = 0;
+  let moved = 0, rights = false;
   map.onpointerdown = e => {
     map.setPointerCapture(e.pointerId);
     if (!fingers.size) moved = 0;
     fingers.set(e.pointerId, {x: e.offsetX, y: e.offsetY});
+    // Мышью левая кнопка обводит бойцов, правая двигает карту. Пальцем карту двигают, бойцов выбирают по одному.
+    rights = e.button === 2 || (e.button === 0 && e.ctrlKey);
+    if (commanding && e.pointerType === 'mouse' && !rights) marking = {x0: e.offsetX, y0: e.offsetY, x1: e.offsetX, y1: e.offsetY};
+  };
+  map.oncontextmenu = e => commanding && e.preventDefault();
+  map.onpointerleave = () => {
+    hover = null;
+    drawn = true;
   };
   map.onpointermove = e => {
     const old = fingers.get(e.pointerId);
+    hover = commanding && e.pointerType === 'mouse' ? {offsetX: e.offsetX, offsetY: e.offsetY} : null;
+    drawn ||= team.size > 0;
     if (!old) return;
+    if (moved > 5) closeMenu();
     const other = [...fingers].find(([id]) => id !== e.pointerId);
     if (other) {
       const o = other[1];
       const before = Math.hypot(old.x - o.x, old.y - o.y), after = Math.hypot(e.offsetX - o.x, e.offsetY - o.y);
       if (before > 0 && after > 0) zoom(after / before, (e.offsetX + o.x) / 2, (e.offsetY + o.y) / 2);
       moved = 99;
+    } else if (marking) {
+      Object.assign(marking, {x1: e.offsetX, y1: e.offsetY});
+      moved = Math.max(moved, Math.hypot(marking.x1 - marking.x0, marking.y1 - marking.y0));
     } else {
       view.x -= (e.offsetX - old.x) / view.scale;
       view.y += (e.offsetY - old.y) / view.scale;
@@ -979,24 +1073,35 @@
     fingers.set(e.pointerId, {x: e.offsetX, y: e.offsetY});
     drawn = true;
   };
-  map.onpointercancel = e => fingers.delete(e.pointerId);
+  map.onpointercancel = e => {
+    fingers.delete(e.pointerId);
+    marking = null;
+  };
+  function pickInside({x0, y0, x1, y1}, add) {
+    const within = (v, a, b) => v >= Math.min(a, b) && v <= Math.max(a, b);
+    const who = mine.filter(i => {
+      const p = battle.pose(i, time);
+      return within(sx(p.x), x0, x1) && within(sy(p.y), y0, y1);
+    });
+    if (add) pick(who.filter(i => !team.has(i)), true);
+    else pick(who, false);
+  }
   map.onpointerup = e => {
     fingers.delete(e.pointerId);
-    if (moved > 5) return;
-    if (placing !== null) {
-      const at = {x: view.x + (e.offsetX - wide / 2) / view.scale, y: view.y - (e.offsetY - tall / 2) / view.scale};
-      const inside = at.x >= 0 && at.y >= 0 && at.x < mapSize.x && at.y < mapSize.y;
-      if (inside) command(placing, at);
-      else $('hint').textContent = 'Это за краем карты, покажи место на ней';
-      return;
-    }
+    const box = marking;
+    marking = null;
+    if (moved > 5) return void (box && pickInside(box, e.shiftKey));
+    if (rights && commanding) return void (inside(placeAt(e)) ? command(suggested(placeAt(e))[0], placeAt(e)) : say('Это за краем карты, покажи место на ней'));
     let best = null, least = 22;
     fighters.forEach((_, i) => {
       const p = battle.pose(i, time);
       const far = Math.hypot(sx(p.x) - e.offsetX, sy(p.y) - e.offsetY);
       if (far < least) [best, least] = [i, far];
     });
-    if (commanding && mine.includes(best)) pick(best, e.shiftKey);
+    const own = commanding && mine.includes(best) && able(best), finger = e.pointerType !== 'mouse';
+    // Пальцем в бойца попадают, целясь в окоп рядом с ним. Поэтому меню, а взять его самого можно оттуда.
+    if (team.size && (finger || !own)) return $('menu').hidden ? openMenu(e, own && !team.has(best) ? best : null) : closeMenu();
+    if (own) pick([best], e.shiftKey);
     if (best !== null ? best !== chosen : chosen !== null) choose(best === null ? chosen : best);
   };
   map.addEventListener('wheel', e => {
@@ -1029,6 +1134,7 @@
       drawFire(tick);
       drawLabels(tick);
       drawScale();
+      drawPointing(now);
       $('seek').value = tick;
       $('clock').textContent = battle.clock(tick) + (over ? ' из ' + battle.clock(battle.lastTick) : ', бой идёт');
       // Текст чаще десяти раз в секунду не прочитать.
@@ -1039,6 +1145,7 @@
         showImportant(tick);
         showTally(tick);
         showTeam(tick);
+        showCalls(tick);
       }
     }
   }

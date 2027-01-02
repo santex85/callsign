@@ -72,6 +72,27 @@ try {
   assert.notEqual(first.order(2, 1200).reason, first.words.why_order.length - 1);  // снова распоряжается командир
   for (let t = 0; t <= 1200; t += 10) first.fighters.slice(0, 8).forEach((_, i) => assert.doesNotMatch(first.answer(i, t).text, /undefined|NaN/));
 
+  // Одна задача двоим: они не расходятся в разные приказы игрока, а что предложить на месте, страница знает.
+  const pair = [2, 3].map(i => first.asked(i, 301));
+  assert.deepEqual(pair[0], pair[1]);
+  const offer = (x, y) => first.suggest({x, y}, 300, 1)[0];
+  const foe = first.fighters.findIndex(f => f.side === 1), own = first.fighters.findIndex(f => f.side === 0);
+  const at = i => first.pose(i, 300);
+  assert.equal(offer(at(foe).x, at(foe).y), ORDER.cover);
+  assert.ok(first.isDug({x: 41, y: 31}, 0));
+  assert.equal(offer(41, 31), ORDER.hold);      // окоп
+  assert.equal(offer(30, 15), ORDER.take);      // поле за спиной
+  assert.ok(!first.suggest({x: at(own).x, y: at(own).y}, 300, 1).includes(ORDER.rescue));  // раненых нет
+  assert.ok(!first.isDug({x: -5, y: 1e6}, 1));
+
+  // Вести идут по времени, только о своих, и у каждой есть место на карте.
+  const calls = first.calls();
+  assert.ok(calls.length > 0 && calls.every((c, k) => (k === 0 || c.tick >= calls[k - 1].tick) && first.fighters[c.who].side === 0 && Number.isFinite(c.x) && Number.isFinite(c.y)));
+  assert.deepEqual(first.refusing([2], 1200), []);  // ему уже ничего не велено
+  for (let t = 300; t <= 1200; t += 20) {
+    for (const i of first.refusing([2, 3, 5], t)) assert.equal(first.answer(i, t).state, 'no');
+  }
+
   // Повтор: тот же бой, приказы приходят сами на тех же шагах.
   assert.equal((await ask('POST', '/repeat', 'page=другая')).status, 409);
   assert.equal((await ask('POST', '/repeat', 'page=' + first.film.live)).location, '/battle');
@@ -90,6 +111,9 @@ try {
   assert.equal(other.asked(3, 700).kind, ORDER.take);
   assert.equal(other.asked(6, 700).kind, ORDER.hold);
   assert.equal(other.asked(5, 700).kind, ORDER.none);
+
+  await until(other, 4800);
+  assert.ok(other.calls().some(c => c.kind === 'foe' && /заметил врага/.test(c.text)));
 } finally {
   live.removeAllListeners('exit');
   live.kill();
