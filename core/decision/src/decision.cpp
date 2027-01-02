@@ -142,7 +142,7 @@ struct Numbers {
         worth("bleed_worth", bleed_worth);
         part("bleed_patience", bleed_patience);
         size("bandage_s", bandage_s);
-        part("aid_care", aid_care);
+        size("aid_care", aid_care);
         part("fire_position", fire_position);
         part("path_cost", path_cost);
         size("taken_m", taken_m);
@@ -977,7 +977,7 @@ private:
         Option& option = make(Job::Aid, {ActionKind::BandageOther, patient->last_position, self_.pose.stance});
         weigh_danger(option, n_.bandage_s, rate(option.action.stance, false, here_), resting_rate(), "здесь опасно");
         weigh_order(option, 1.0f, "приказано помочь");
-        option.add(Argument::Character, n_.aid_care * unit(traits_.care), "не бросит своего");
+        option.add(Argument::Character, n_.aid_care * (0.5f + unit(traits_.care)), "не бросит своего");
     }
 
     // --- Движение ---
@@ -1149,7 +1149,7 @@ private:
                 return told_else || incoming_ || (in_danger() && in_.activity.elapsed_s > n_.dash_s && now.job == Job::Obey);
             }
             case ActionKind::Reload:
-            case ActionKind::BandageOther:
+            case ActionKind::BandageOther: return incoming_ || (foe_appeared_close() && self_.loadout.rounds_loaded > 0);
             case ActionKind::BandageSelf: return incoming_ || (in_danger() && !is_covered()) || (foe_appeared_close() && self_.loadout.rounds_loaded > 0);
         }
         return true;

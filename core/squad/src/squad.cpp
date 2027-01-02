@@ -84,15 +84,21 @@ private:
     // Скрытого места нет: те же рывки, только назад, одни держат огнём, другие уходят.
     void leave(const Contact* enemy) {
         goal_ = {OrderKind::Withdraw, *in_.squad.rally, n_.rally_radius_m, goal_.risk};
-        const bool hides = in_.squad.task.kind == OrderKind::Take && !plan_.place.empty();
-        if (hides && plan_.half.empty() && !is_gathered() && past_s(plan_.since) < n_.approach_s) {
+        const bool hides = in_.squad.task.kind == OrderKind::Take && !plan_.place.empty() && plan_.half.empty();
+        if (hides && !is_gathered() && past_s(plan_.since) < n_.approach_s) {
             for (std::size_t i = 0; i < people_.size(); ++i) tell(i, {OrderKind::Withdraw, plan_.place[i], n_.landing_m, goal_.risk}, OrderReason::Leave);
             return;
         }
+        plan_.place.clear();  // дошли до скрытого места: дальше назад не возвращаются
         const bool arrived = std::ranges::all_of(people_, [&](const auto& place) { return !place || flat_distance(*place, goal_.place) < 2.0f * n_.rally_radius_m; });
         if (arrived) settle();
-        else if (is_calm()) advance();
+        else if (is_calm() || is_out_of_sight()) advance();
         else fight(enemy);
+    }
+
+    // Никого из своих враг не видит: рывки ни к чему, уходят все вместе.
+    bool is_out_of_sight() const {
+        return std::ranges::all_of(people_, [&](const auto& place) { return !place || is_hidden(*place, Stance::Crouching); });
     }
 
     // Упали один за другим, пока бежали: дальше не поднимет.
@@ -375,7 +381,7 @@ private:
             const bool free = !is_on_line(i, from, enemy, places) && !crosses_own(from, enemy) && reaches(from, enemy);
             if (free) worth += 1.0f / (1.0f + flat_distance(enemy, goal_.place) / n_.bound_m);
         }
-        return worth > 0.0f && is_hidden(from, Stance::Prone) ? worth + 1.0f : worth;  // лёг, и его не видно
+        return worth > 0.0f && is_hidden(from, Stance::Prone) ? worth + static_cast<float>(in_.squad.enemy_places.size()) : worth;  // лёг, и его не видно: важнее лишнего окопа
     }
 
     // Место врага, по которому ему отсюда бить ничто не мешает: ни земля, ни деревья, ни спина соседа.
@@ -637,7 +643,7 @@ private:
             if (came && plan_.tried[helper] != busy_with_aid) plan_.help_since = in_.clock.tick, plan_.tried[helper] = busy_with_aid;
             if (came && past_s(plan_.help_since) < n_.aid_s) return send_help(helper, *lies);
             if (people_[helper]) plan_.tried[helper] = 0;
-            if (people_[helper] || !lies) plan_.helped.push_back(*plan_.patient);
+            plan_.helped.push_back(*plan_.patient);  // помощник упал там же: второго туда не пошлёт
             plan_.patient.reset();
         }
         for (std::size_t i = 0; i < people_.size(); ++i) {
@@ -654,12 +660,14 @@ private:
 
     void send_help(std::size_t helper, Vec3 place) { tell(helper, {OrderKind::Rescue, place, 0.75f * n_.landing_m, goal_.risk}, OrderReason::Aid); }
 
-    // Лежащего там не видно ни с одного места, где враг недавно шевелился. Заботливый командир ждёт тишины меньше.
+    // Лежащего там не видно ни с одного места, где враг может быть. Окоп, который так и не взяли, опасен, даже если молчит. Заботливый командир ждёт тишины меньше.
     bool is_safe(Vec3 place) const {
         const float wait_s = n_.settle_s * factor(in_.character.care, 1.0f / n_.pin_initiative);
         const Vec3 top = place + Vec3{0.0f, 0.0f, body_.at(Stance::Crouching, false).top_m};
         return std::ranges::none_of(pic_.dangers, [&](const Picture::Danger& d) {
-            return d.known && d.alive_s < wait_s && terrain_.visibility({d.place + Vec3{0.0f, 0.0f, body_.at(Stance::Standing, true).eye_m}, top}).visible;
+            const bool ours = is_taken() || goal_.kind == OrderKind::Hold;
+            const bool quiet = ours && d.alive_s >= wait_s;
+            return !quiet && terrain_.visibility({d.place + Vec3{0.0f, 0.0f, body_.at(Stance::Standing, true).eye_m}, top}).visible;
         });
     }
 

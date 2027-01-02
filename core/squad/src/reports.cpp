@@ -17,10 +17,10 @@ const Contact* contact_of(const Knowledge& knowledge, FighterId id) {
     return found == knowledge.contacts.end() ? nullptr : &*found;
 }
 
-// Кто командует, по мнению бойца. В атаке командир замолчал надолго: считает, что того больше нет, и ждёт голоса следующего.
+// Кто командует, по мнению бойца. Командир замолчал надолго: считает, что того больше нет, и ждёт голоса следующего.
 std::optional<FighterId> commander_of(const ReportNumbers& numbers, const CommandInput& input) {
     const float quiet_s = input.voice_at < 0 ? 0.0f : static_cast<float>(input.clock.tick - input.voice_at) * input.clock.dt();
-    const bool listens = input.squad.task.kind == OrderKind::Take;
+    const bool listens = input.squad.task.kind == OrderKind::Take || input.squad.rally;
     int silent = listens && quiet_s > numbers.silence_s ? 1 + static_cast<int>((quiet_s - numbers.silence_s) / numbers.heir_s) : 0;
     for (const FighterId id : input.squad.members) {
         if (id == input.self.id) return id;

@@ -393,8 +393,8 @@ private:
             // Звук оттуда, где свой: это он. Иначе враг, которого боец давно потерял, «отзывался» бы шагами соседа.
             const auto heard = [&](bool own) { return best([&](const Contact& c) -> std::optional<float> {
                 if (!in_action(c) || (own && c.side != in_.side)) return std::nullopt;
-                // Знакомого, которого давно потерял, по чужим шагам не узнать: это может быть кто угодно.
-                if (!own && c.subject && c.position_error_m > std::max(error, n_.lost_m)) return std::nullopt;
+                // Знакомого, которого давно потерял, по шагам не узнать: это может быть кто угодно. Стреляет там, где он был, скорее всего он.
+                if (!own && sound.kind != SoundKind::Shot && c.subject && c.position_error_m > std::max(error, n_.lost_m)) return std::nullopt;
                 const float nearer = std::min(length(c.last_position - here_) / *sound.distance_m, 1.0f);
                 return place_misfit(c, place, error * nearer);
             }); };
