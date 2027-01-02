@@ -206,7 +206,7 @@ public:
         state.stress = ended.stress;
         state.trust_in_commander = ended.trust_in_commander;
         state.influences.clear();
-        float lessons = 0.0f;
+        float lessons = ended.under_fire ? 1.0f : 0.0f;  // под огнём был: уже не такой новичок
         for (const Influence& lived : ended.influences) {
             if (lived.times == 0 && lived.lasting <= 0.0f) continue;
             const float kept = std::pow(1.0f - influences_.stays, power_of(lived.kind, born, ended.experience) * static_cast<float>(lived.times));
@@ -229,6 +229,7 @@ private:
     void live_through(const StateInput& in, FighterState& state) const {
         const float skin = factor(state.experience, 1.0f / influences_.people_differ);
         for (const EventBody& event : in.own_events) {
+            if (std::holds_alternative<NearMiss>(event) || std::holds_alternative<Hit>(event)) state.under_fire = true;
             if (const auto* moment = std::get_if<LivedThrough>(&event)) {
                 const float power = power_of(moment->kind, in.character, state.experience);
                 add_influence(state, moment->kind, power);

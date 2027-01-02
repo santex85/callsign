@@ -750,3 +750,10 @@ TEST_CASE("после боя впечатление проходит, а сле�
     // Ничего не пережил: вышел таким же.
     CHECK(living().after_battle(born, begun, begun).experience == begun.experience);
 }
+
+TEST_CASE("был под огнём: после боя уже не такой новичок") {
+    const FighterState begun = after({}, 0.0f, {}, 1), shot_at = after({}, 0.0f, {bullet(1.0f)}, 1);
+    CHECK(living().after_battle({}, begun, begun).experience == 0.0f);
+    CHECK(living().after_battle({}, begun, shot_at).experience > 0.0f);
+    CHECK_FALSE(living().after_battle({}, begun, shot_at).under_fire);
+}

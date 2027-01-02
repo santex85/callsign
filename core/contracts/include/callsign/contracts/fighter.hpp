@@ -100,6 +100,7 @@ struct FighterState {
     Condition condition = Condition::Active;
     float occupied = 0.0f;  // 0..1, какую долю последнего времени был занят делом
     std::vector<Influence> influences = {};
+    bool under_fire = false;  // в этом бою по нему уже стреляли
 };
 
 // Насколько пережитое действует сейчас: впечатление этого боя вместе со следом прошлых.
