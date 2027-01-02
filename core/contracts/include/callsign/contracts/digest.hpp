@@ -75,7 +75,7 @@ CALLSIGN_DIGEST(Character, composure, discipline, initiative, care, observation,
 CALLSIGN_DIGEST(Wound, region, severity, bleeding)
 CALLSIGN_DIGEST(FighterState, suppression, fear, stage, fatigue, awake, stress, blood, wounds, trust, experience,
                 condition, occupied)
-CALLSIGN_DIGEST(Order, kind, place, radius, risk)
+CALLSIGN_DIGEST(Order, kind, place, radius, risk, watch)
 CALLSIGN_DIGEST(Threat, type, direction, error, source, confidence, time, danger, saved_by, respond)
 CALLSIGN_DIGEST(Contact, id, subject, side, position, error, confidence, noticed, condition, stance, fired_at_me, still_since,
                 wounded, low_ammo, gone_since)
@@ -104,7 +104,7 @@ CALLSIGN_DIGEST(ToldOrder, order, at)
 CALLSIGN_DIGEST(Spoken::Matter, noticed, said)
 CALLSIGN_DIGEST(Spoken::Enemy, contact, matter, place)
 CALLSIGN_DIGEST(Spoken, enemies, wound, wounds, ammo, rounds)
-CALLSIGN_DIGEST(SquadPlan, phase, since, enemy_known, moving, start, aim, aimed, half, lane, told, spoken)
+CALLSIGN_DIGEST(SquadPlan, phase, since, enemy_known, moving, start, aim, aimed, half, lane, told, post, attack_since, leaving, spoken)
 CALLSIGN_DIGEST(Event, cause, body)
 
 #undef CALLSIGN_DIGEST

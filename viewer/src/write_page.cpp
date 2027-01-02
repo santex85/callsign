@@ -322,7 +322,7 @@ void write_film(Json& json, const Film& film) {
     write_words(json, "condition", Condition::Dead);
     write_words(json, "fear", FearStage::Apathetic);
     write_words(json, "order", OrderKind::Withdraw);
-    write_words(json, "why_order", OrderReason::CoverBound);
+    write_words(json, "why_order", OrderReason::Leave);
     write_words(json, "risk", RiskLimit::AtAnyCost);
     write_words(json, "region", BodyRegion::Leg);
     write_words(json, "material", Material::Foliage);

@@ -88,6 +88,9 @@ std::string_view word(OrderReason v) {
         case OrderReason::PinEnemy: return "сначала прижать врага огнём";
         case OrderReason::EnemyQuiet: return "враг притих, можно сделать рывок";
         case OrderReason::CoverBound: return "прикрыть рывок остальных";
+        case OrderReason::Approach: return "подойти скрытно, пока враг не видит";
+        case OrderReason::WatchThere: return "враг оттуда, держать место и смотреть туда";
+        case OrderReason::Leave: return "дальше нельзя, отходим";
     }
     return "?";
 }

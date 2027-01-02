@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -38,6 +39,8 @@ struct ScriptedLaunch {
 struct SquadSpec {
     std::vector<FighterId> members;  // по старшинству, первый командует
     Order task;
+    // Куда отойти, если не выйдет. Задано: командир ведёт бой по плану от подхода до отхода. Пусто: только ведёт к цели рывками.
+    std::optional<Vec3> rally = {};
 };
 
 // Всё, с чего начинается бой. Число бойцов это длина списка fighters.

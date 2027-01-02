@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 #include "callsign/contracts/ids.hpp"
@@ -88,6 +89,7 @@ struct Order {
     Vec3 place;
     float radius_m = 0.0f;
     RiskLimit risk = RiskLimit::Normal;
+    std::optional<Vec3> watch = {};  // откуда ждать врага, его сектор. Пусто: не сказано
 };
 
 }  // namespace callsign

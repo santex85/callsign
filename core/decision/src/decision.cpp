@@ -676,6 +676,7 @@ const Tick since = in_.clock.tick - running_ticks();
         }
         if (worst_ && (can_answer(*worst_) || in_.order.kind != OrderKind::Cover)) return towards(*worst_);
         if (in_.order.kind == OrderKind::Cover) return in_.order.place;
+        if (in_.order.watch) return *in_.order.watch;
         const Contact* best = nullptr;
         for (const Contact& c : in_.knowledge.contacts) {
             if (!is_friend(c) && !out_of_action(c) && (!best || c.confidence > best->confidence)) best = &c;

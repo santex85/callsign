@@ -235,7 +235,7 @@ public:
 
 // --- Отделение ---
 
-enum class SquadPhase : std::uint8_t { Advance, Cover, Bound };
+enum class SquadPhase : std::uint8_t { Advance, Cover, Bound, Approach };
 
 // Что командир кому сказал в последний раз.
 struct ToldOrder {
@@ -273,6 +273,9 @@ struct SquadPlan {
     std::vector<std::uint8_t> half;  // половина каждого по порядку SquadSpec::members, пусто: не делил
     std::vector<float> lane_m;       // его полоса: насколько правее прямой от start к цели
     std::vector<ToldOrder> told;
+    std::vector<Vec3> place;       // место каждого: в обороне его пост, в атаке где собраться перед рывком
+    Tick attack_since = -1;        // когда кончился скрытый подход
+    bool leaving = false;          // решил отходить и уже не передумает
     Spoken spoken;  // у командира пусто
 };
 
