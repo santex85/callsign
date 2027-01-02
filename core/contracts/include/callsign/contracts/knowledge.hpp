@@ -79,7 +79,7 @@ struct Contact {
     std::optional<Side> side;
     Vec3 last_position;
     float position_error_m = 0.0f;
-    float confidence = 0.0f;  // 0..1, падает со временем
+    float confidence = 0.0f;  // 0..1: есть ли он вообще где-то рядом. Падает со временем
     Tick last_noticed = 0;
     std::optional<Condition> condition;  // пусто: не понял, в строю он, ранен или убит
     std::optional<Stance> stance;        // каким видел в последний раз. Пусто: только слышал
@@ -90,6 +90,7 @@ struct Contact {
     std::optional<Tick> said_low_ammo = {};  // и что у него мало патронов
     std::optional<Tick> told_at = {};  // когда свой в последний раз доложил, что видит его сейчас
     std::optional<Tick> shot_at = {};  // когда в последний раз видел или слышал, как он стреляет
+    float there = 1.0f;  // 0..1: на прежнем ли он месте. Падает, когда смотрит туда и никого не видит
 };
 
 // Место, которое боец знает, даже если сейчас его не видит: свой окоп, пройденный путь.

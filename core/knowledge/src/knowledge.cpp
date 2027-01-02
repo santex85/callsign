@@ -306,6 +306,7 @@ private:
             person.noticed = true;
             person.contact.confidence = std::max(person.contact.confidence, sure);
             person.contact.gone_since.reset();
+            person.contact.there = 1.0f;
             if (seen || !person.contact.subject) person.contact.last_noticed = in_.clock.tick;
         }
 
@@ -362,12 +363,13 @@ private:
         }
 
         // Смотрит на место и никого не видит: чем дольше, тем меньше верит, что он там (правило Байеса).
+        // Что человек где-то рядом, это не отменяет: пропал из виду, а не исчез.
         void doubt(const LookedEmpty& empty) {
             for (Remembered& person : people_) {
                 if (person.contact.id != empty.contact || person.noticed || person.is_new) continue;
-                float& sure = person.contact.confidence;
-                sure = std::max(sure * (1.0f - empty.missed) / (1.0f - sure * empty.missed), std::min(sure, n_.gone_confidence));
-                if (sure <= n_.gone_confidence) person.contact.gone_since = in_.clock.tick;
+                float& there = person.contact.there;
+                there = there * (1.0f - empty.missed) / (1.0f - there * person.contact.confidence * empty.missed);
+                if (there <= n_.gone_confidence) person.contact.gone_since = in_.clock.tick;
             }
         }
 

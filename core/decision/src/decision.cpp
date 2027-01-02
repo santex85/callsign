@@ -801,7 +801,7 @@ private:
         const float far = flat_distance(c.last_position, self_.pose.position);
         const float near = 1.0f - unit(far / n_.sure_hit_m), share = far / gun_->range_m;
         const float aim = (n_.kill_far + (n_.kill_near - n_.kill_far) * near) / (1.0f + share * share) * (1.0f - n_.shaken_aim * state_.suppression);
-        return std::pow(alive(c) * aim * (is_seen(c) ? 1.0f : n_.guess_share * std::exp(-age_s(c) / n_.guess_s)), tilt(me_.grasp));
+        return std::pow(alive(c) * aim * (is_seen(c) ? 1.0f : c.there * n_.guess_share * std::exp(-age_s(c) / n_.guess_s)), tilt(me_.grasp));
     }
 
     // 0..1: насколько близко враг, который может дойти до него и убить, где бы он ни лежал.
@@ -941,7 +941,7 @@ private:
         for (const Contact& c : in_.knowledge.contacts) {
             if (!is_foe(c) || out_of_action(c) || not_there(c) || flat_distance(c.last_position, self_.pose.position) > grenade_->range_m) continue;
             if (!is_seen(c) && closeness(c) <= 0.0f) continue;  // наугад далеко не бросает: там могут быть свои
-            if (!target || grenade_chance(c) > grenade_chance(*target)) target = &c;
+            if (!target || throw_worth(c) > throw_worth(*target)) target = &c;
         }
         // Врага не видно, но окоп рядом и его велено держать под огнём: граната туда перед рывком.
         const bool blind = !target && in_.order.kind == OrderKind::Cover && in_.order.watch && flat_distance(*in_.order.watch, self_.pose.position) <= std::min(n_.blind_m, grenade_->range_m);
@@ -959,6 +959,9 @@ private:
         const bool shelter = here_ && (has(here_->gives, Protection::Trench) || (has(here_->gives, Protection::Parapet) && here_->stance != Stance::Prone));
         if (!shelter && flat_distance(place, self_.pose.position) < grenade_->fragments_m) option.add(Argument::Cover, -care_, "укрыться от осколков негде");
         weigh_friends(option, friend_near(place) ? 1.0f : 0.0f, unknown_near(target, place), 0.0f);
+    }
+    float throw_worth(const Contact& c) const {
+        return grenade_chance(c) * n_.foe_worth - friend_worth_ * ((friend_near(c.last_position) ? 1.0f : 0.0f) + caution_ * unknown_near(&c, c.last_position));
     }
     float grenade_chance(const Contact& c) const {
         return n_.grenade_kill * unit(c.confidence) * (1.0f - unit(c.position_error_m / n_.grenade_error_m)) * (is_seen(c) ? n_.grenade_visible_share : 1.0f);
@@ -1120,7 +1123,10 @@ private:
             case ActionKind::MoveTo: return flat_distance(a.target, b.target) < n_.same_place_m && (a.stance == Stance::Prone) == (b.stance == Stance::Prone);
             case ActionKind::ChangeStance: return a.stance == b.stance;
             case ActionKind::Peek: return flat_distance(a.target, b.target) < n_.look_turn_m;
-            case ActionKind::Shoot: return aside_m(a.target) < n_.same_target_m;
+            case ActionKind::Shoot: {  // место того же врага уточнилось: целится в него же
+                const Contact* foe = contact_at(a.target);
+                return aside_m(a.target) < n_.same_target_m + (foe ? foe->position_error_m : 0.0f);
+            }
             case ActionKind::ThrowGrenade: return flat_distance(a.target, b.target) < n_.same_target_m;
             default: return true;
         }

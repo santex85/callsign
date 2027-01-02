@@ -92,7 +92,7 @@ CALLSIGN_FIELDS(Order, kind, place, radius_m, risk, watch, quietly)
 CALLSIGN_FIELDS(Threat, type, direction, direction_error_rad, source, confidence, time_to_react_s, danger, saved_by,
                 can_respond)
 CALLSIGN_FIELDS(Contact, id, subject, side, last_position, position_error_m, confidence, last_noticed, condition,
-                stance, fired_at_me, still_since, gone_since, said_wounded, said_low_ammo, told_at, shot_at)
+                stance, fired_at_me, still_since, gone_since, said_wounded, said_low_ammo, told_at, shot_at, there)
 CALLSIGN_FIELDS(FamiliarArea, center, radius_m)
 CALLSIGN_FIELDS(Tripwire, from, to, side)
 CALLSIGN_FIELDS(Knowledge, contacts, threats, familiar, next_contact_id, tripwires)

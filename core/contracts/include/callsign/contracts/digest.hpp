@@ -79,7 +79,7 @@ CALLSIGN_DIGEST(FighterState, suppression, fear, stage, fatigue, awake, stress, 
 CALLSIGN_DIGEST(Order, kind, place, radius, risk, watch, quietly)
 CALLSIGN_DIGEST(Threat, type, direction, error, source, confidence, time, danger, saved_by, respond)
 CALLSIGN_DIGEST(Contact, id, subject, side, position, error, confidence, noticed, condition, stance, fired_at_me, still_since,
-                wounded, low_ammo, gone_since, told_at, shot_at)
+                wounded, low_ammo, gone_since, told_at, shot_at, there)
 CALLSIGN_DIGEST(FamiliarArea, center, radius)
 CALLSIGN_DIGEST(Tripwire, from, to, side)
 CALLSIGN_DIGEST(Knowledge, contacts, threats, familiar, next_id, tripwires)
