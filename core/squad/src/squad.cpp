@@ -21,7 +21,7 @@ struct Numbers {
     float assess_s, assess_experience, pin_s, pin_initiative, quiet_s, bound_s;
     float bound_m, bound_least_m, landing_m, cover_search_m, lane_m;
     float bold_s, lift_m, cover_leave_s;
-    float approach_s, soften_s, fire_s, stall_s, leave_losses, leave_taken, regain_s, leave_composure, leave_fear, rally_radius_m;
+    float approach_s, soften_s, fire_s, stall_s, leave_losses, shock_s, shock_losses, leave_taken, regain_s, leave_composure, leave_fear, rally_radius_m;
 
     explicit Numbers(const ParameterTable& table) {
         const auto read = [&](const char* name, float& into, float min, float max) {
@@ -57,6 +57,8 @@ struct Numbers {
         read("fire_s", fire_s, 0.0f, 3600.0f);
         time("stall_s", stall_s);
         read("leave_losses", leave_losses, 0.05f, 1.0f);
+        time("shock_s", shock_s);
+        read("shock_losses", shock_losses, 1.0f, 100.0f);
         spread("leave_taken", leave_taken);
         time("regain_s", regain_s);
         spread("leave_composure", leave_composure);
@@ -157,7 +159,7 @@ private:
     }
 
     // Выбыло слишком много или атака выдохлась. Хладнокровный держится дольше, испуганный уходит раньше.
-    bool must_leave() const {
+    bool must_leave() {
         // Группа огня уходит последней: сначала прикрывает тех, кто отходит.
         if (goal_.kind == OrderKind::Cover && plan_.attack_since >= 0 && past_s(plan_.attack_since) > n_.cover_leave_s) return true;
         if (goal_.risk == RiskLimit::AtAnyCost || (goal_.kind != OrderKind::Take && is_calm())) return false;
@@ -165,6 +167,13 @@ private:
             const Contact* known = contact_of(in_.knowledge, id);
             return known && known->condition && *known->condition != Condition::Active;
         });
+        if (static_cast<std::uint8_t>(lost) > plan_.lost) {
+            if (plan_.lost_at < 0 || past_s(plan_.lost_at) > n_.shock_s) plan_.lost_before = plan_.lost, plan_.lost_at = in_.clock.tick;
+            plan_.lost = static_cast<std::uint8_t>(lost);
+        }
+        // Упали один за другим, пока бежали: дальше не поднимет.
+        const bool shocked = plan_.lost_at >= 0 && past_s(plan_.lost_at) <= n_.shock_s && static_cast<float>(plan_.lost - plan_.lost_before) >= n_.shock_losses;
+        if (goal_.kind == OrderKind::Take && shocked && !is_taken()) return true;
         // Уже в окопе: уходить назад по полю хуже, чем держаться.
         const float held = goal_.kind == OrderKind::Take && is_taken() ? n_.leave_taken : 1.0f;
         const float limit = held * n_.leave_losses * factor(in_.character.composure, n_.leave_composure) * (1.0f - n_.leave_fear * in_.state.fear);
@@ -328,7 +337,7 @@ private:
         float worth = 0.0f;
         const Vec3 up{0.0f, 0.0f, body_.at(Stance::Standing, true).eye_m};
         for (const Vec3 enemy : in_.squad.enemy_places) {
-            const bool free = !is_on_line(i, from, enemy, places) && terrain_.visibility({from + up, enemy + up}).visible;
+            const bool free = !is_on_line(i, from, enemy, places) && !crosses_own(from, enemy) && terrain_.visibility({from + up, enemy + up}).visible;
             if (free) worth += 1.0f / (1.0f + flat_distance(enemy, goal_.place) / n_.bound_m);
         }
         return worth > 0.0f && is_hidden(from, Stance::Prone) ? worth + 1.0f : worth;  // лёг, и его не видно
@@ -339,7 +348,12 @@ private:
         for (std::size_t k = 0; k < foes.size() && people_[i]; ++k) {
             const Vec3 place = foes[(i + k) % foes.size()];
             const Vec3 up{0.0f, 0.0f, body_.at(Stance::Standing, true).eye_m};
-            if (!is_on_line(i, *people_[i], place, where_all_are()) && terrain_.visibility({*people_[i] + up, place + up}).visible) return place;
+            if (!is_on_line(i, *people_[i], place, where_all_are()) && !crosses_own(*people_[i], place) && terrain_.visibility({*people_[i] + up, place + up}).visible) return place;
+        }
+        // Никого не видно: хотя бы не через полосу своих.
+        for (std::size_t k = 0; k < foes.size() && people_[i]; ++k) {
+            const Vec3 place = foes[(i + k) % foes.size()];
+            if (!crosses_own(*people_[i], place)) return place;
         }
         return foes.empty() ? goal_.place : foes[i % foes.size()];
     }
@@ -348,6 +362,20 @@ private:
         std::vector<Vec3> places;
         for (const auto& person : people_) places.push_back(person.value_or(goal_.place));
         return places;
+    }
+
+    // Линия огня проходит через полосу, по которой пойдут свои.
+    bool crosses_own(Vec3 from, Vec3 place) const {
+        if (!in_.squad.attack_from) return false;
+        constexpr int steps = 20;
+        for (int k = 0; k <= steps; ++k) {
+            const Vec3 own = *in_.squad.attack_from + (goal_.place - *in_.squad.attack_from) * (static_cast<float>(k) / steps);
+            if (flat_distance(own, goal_.place) < n_.lift_m) break;
+            const Vec3 way = place - from, to = own - from;
+            const float far = std::hypot(way.x, way.y), ahead = (to.x * way.x + to.y * way.y) / far;
+            if (ahead > 0.0f && ahead < far + n_.lift_m && std::abs(to.x * way.y - to.y * way.x) / far < n_.lane_m) return true;
+        }
+        return false;
     }
 
     bool is_on_line(std::size_t i, Vec3 from, Vec3 place, const std::vector<Vec3>& people) const {
@@ -377,7 +405,7 @@ private:
         // Враг ворвался: кому его видно, бьёт туда. Не выбили за regain_s: отходят.
         const Contact* inside = nullptr;
         for (const Contact& c : in_.knowledge.contacts) {
-            const bool here = is_known_foe(c) && !c.gone_since && !c.still_since && past_s(c.last_noticed) < n_.calm_s && flat_distance(c.last_position, goal_.place) <= n_.lift_m;
+            const bool here = c.side && is_known_foe(c) && !c.gone_since && !c.still_since && past_s(c.last_noticed) < n_.calm_s && flat_distance(c.last_position, goal_.place) <= n_.lift_m;
             if (here && (!inside || c.last_noticed > inside->last_noticed)) inside = &c;
         }
         if (!inside) plan_.attack_since = -1;

@@ -51,8 +51,8 @@ void form_squads(BattleSetup& setup, OnGround on_ground) {
         assault.resize(attackers);
     }
     setup.squads.push_back({ours, {OrderKind::Hold, on_ground({50, 33}), 8.0f, RiskLimit::SparePeople}, on_ground(our_rally)});
-    setup.squads.push_back({assault, {OrderKind::Take, on_ground(attack_goal), 6.0f, RiskLimit::Normal}, on_ground(their_rally), shown});
-    if (!fire.empty()) setup.squads.push_back({fire, {OrderKind::Cover, on_ground(attack_goal), 6.0f, RiskLimit::Normal}, on_ground(fire_rally), shown});
+    setup.squads.push_back({assault, {OrderKind::Take, on_ground(attack_goal), 6.0f, RiskLimit::Normal}, on_ground(their_rally), std::nullopt, shown});
+    if (!fire.empty()) setup.squads.push_back({fire, {OrderKind::Cover, on_ground(attack_goal), 6.0f, RiskLimit::Normal}, on_ground(fire_rally), on_ground(their_rally), shown});
 }
 
 BattleSetup prototype(const Wish& wish, const Catalog& catalog, const std::filesystem::path& data_dir) {

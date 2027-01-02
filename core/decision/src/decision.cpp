@@ -33,13 +33,13 @@ struct Numbers {
     float foe_worth, kill_far, kill_near, sure_hit_m, guess_share, guess_s, seen_s, shaken_aim, own_initiative;
     float friend_worth, friend_care, line_friend_m, line_beyond_m, friend_error_m, friend_known_from, friends_stay;
     float unknown_own, unknown_near, unknown_near_m, unknown_fired, fired_at_me_s, caution_discipline, caution_experience, empty_m;
-    float watch_worth, watch_observation, watch_duty, patience_s, patience_composure, look_s, spot_share, look_ahead_m, look_turn_m;
+    float watch_worth, watch_seen, watch_observation, watch_duty, patience_s, patience_composure, look_s, spot_share, look_ahead_m, look_turn_m;
     float search_s, search_step, search_look_s;
     float shoot_s, same_target_m, rush_m;
     float cover_burst, cover_calm_s, cover_near_m, pause_s, cover_quiet_share;
     float reload_empty, reload_low, reload_low_share, thrift_magazines;
     float grenade_kill, grenade_visible_share, grenade_error_m, grenade_friend_m, grenade_margin_s, grenade_s;
-    float bleed_worth, bandage_s;
+    float bleed_worth, bleed_patience, bandage_s;
     float fire_position, path_cost, taken_m, same_place_m;
     float order_worth, order_discipline, order_fear, order_trust, task_m, risk_spare, risk_any_cost;
     float retreat_gain_m, retreat_max_m, retreat_far_m, retreat_shame, rival_share;
@@ -107,6 +107,7 @@ struct Numbers {
         spread("caution_experience", caution_experience);
         size("empty_m", empty_m);
         part("watch_worth", watch_worth);
+        part("watch_seen", watch_seen);
         part("watch_observation", watch_observation);
         spread("watch_duty", watch_duty);
         size("patience_s", patience_s);
@@ -138,6 +139,7 @@ struct Numbers {
         size("grenade_margin_s", grenade_margin_s);
         size("grenade_s", grenade_s);
         worth("bleed_worth", bleed_worth);
+        part("bleed_patience", bleed_patience);
         size("bandage_s", bandage_s);
         part("fire_position", fire_position);
         part("path_cost", path_cost);
@@ -347,7 +349,7 @@ public:
         weigh_close_enemy();
         break_down();
         const Option* busy = running_ && !interrupted() ? current() : nullptr;
-        if (busy) return answer(*busy, true);
+        if (busy) return answer(stand_by(*busy), true);
         keep_resolve();
         learn_from_failure();
         act_on_impulse();
@@ -768,8 +770,9 @@ private:
         const float patience = n_.patience_s * factor(traits_.composure, 1.0f / n_.patience_composure) / (must_watch() ? n_.watch_duty : 1.0f);
         // Начал смотреть: ещё не знает. Насмотрелся: нового там пока нет.
         const float unknown = searching || doing(ActionKind::Peek) || !in_danger() ? 1.0f : 1.0f - std::exp(-waited_s() / patience);
-        option.add(Argument::Knowledge, n_.watch_worth * unknown, searching ? "там его уже нет, ищу" : "надо понять, что там");
-        option.add(Argument::Character, n_.watch_worth * n_.watch_observation * lean(traits_.observation) * unknown,
+        const float worth = n_.watch_worth * unknown * (sees_foe() ? n_.watch_seen : 1.0f);
+        option.add(Argument::Knowledge, worth, searching ? "там его уже нет, ищу" : "надо понять, что там");
+        option.add(Argument::Character, n_.watch_observation * lean(traits_.observation) * worth,
                    traits_.observation > 0.5f ? "привык всё замечать" : "наблюдать не привык");
     }
 
@@ -923,16 +926,19 @@ private:
         const Contact* target = nullptr;
         for (const Contact& c : in_.knowledge.contacts) {
             if (!is_foe(c) || out_of_action(c) || not_there(c) || flat_distance(c.last_position, self_.pose.position) > grenade_->range_m) continue;
+            if (!is_seen(c) && closeness(c) <= 0.0f) continue;  // наугад далеко не бросает: там могут быть свои
             if (!target || grenade_chance(c) > grenade_chance(*target)) target = &c;
         }
-        if (!target && !is_throwing()) return;
+        // Врага не видно, но окоп рядом и его велено держать под огнём: граната туда перед рывком.
+        const bool blind = !target && in_.order.kind == OrderKind::Cover && in_.order.watch && flat_distance(*in_.order.watch, self_.pose.position) <= grenade_->range_m;
+        if (!target && !is_throwing() && !blind) return;
         // Лёжа не бросают: опасность считает сразу для той позы, до которой придётся подняться.
-        const Vec3 place = is_throwing() || !target ? in_.activity.action.target : target->last_position;
+        const Vec3 place = is_throwing() ? in_.activity.action.target : blind ? *in_.order.watch : target->last_position;
         Option& option = make(Job::Grenade, {ActionKind::ThrowGrenade, place, std::min(rising_stance(), Stance::Crouching)});
         weigh_rising(option, n_.grenade_s);
         if (is_throwing()) return option.add(Argument::State, 2.0f * care_, "граната уже в руке");
-        const float hit = grenade_chance(*target);
-        option.add(Argument::Knowledge, hit * (n_.foe_worth + care_ * closeness(*target)), is_seen(*target) ? "враг близко" : "враг рядом, пулей не достать");
+        const float hit = blind ? n_.grenade_kill * n_.guess_share : grenade_chance(*target);
+        option.add(Argument::Knowledge, hit * (n_.foe_worth + (blind ? 0.0f : care_ * closeness(*target))), blind ? "граната в окоп" : is_seen(*target) ? "враг близко" : "враг рядом, пулей не достать");
         option.add(Argument::Character, hit * n_.own_initiative * (lean(traits_.composure) + lean(state_.experience)), lean(traits_.composure) + lean(state_.experience) > 0.0f ? "рука не дрогнет" : "не решается");
         // Без укрытия, которое спасает от осколков, бросать нельзя ближе их разлёта. Бугор, за которым укрыт только лёжа, не убежище.
         const bool shelter = here_ && (has(here_->gives, Protection::Trench) || (has(here_->gives, Protection::Parapet) && here_->stance != Stance::Prone));
@@ -950,9 +956,11 @@ private:
         if (bleeding <= 0.0f) return;
         Option& option = make(Job::Bandage, {ActionKind::BandageSelf, {}, incoming_ ? safest_stance() : self_.pose.stance});
         weigh_danger(option, n_.bandage_s, rate(option.action.stance, false, here_), resting_rate(), "здесь опасно");
-        // Кровь не ждёт, но пока идёт бой, слабую терпит.
-        option.add(Argument::State, n_.bleed_worth * bleeding, "идёт кровь");
-        option.add(Argument::Character, -n_.bleed_worth * bleeding * 0.5f * (in_danger() ? unit(traits_.endurance) : 0.0f), "потерпит");
+        // Кровь не ждёт, но пока идёт бой, слабую терпит. На виду не начинает: сначала в укрытие.
+        option.add(Argument::State, n_.bleed_worth * bleeding * (in_danger() ? bleeding : 1.0f), "идёт кровь");
+        if (in_danger() && !is_covered() && !doing(ActionKind::BandageSelf)) option.add(Argument::Cover, -2.0f * care_, "сначала в укрытие");
+        option.add(Argument::State, -n_.bleed_patience * state_.suppression, "прижат огнём");
+        option.add(Argument::Character, in_danger() ? -n_.bleed_patience * lean(traits_.endurance) * bleeding : 0.0f, "потерпит");
     }
 
     // --- Движение ---
@@ -1111,8 +1119,8 @@ private:
         switch (now.kind) {
             case ActionKind::Wait: return true;  // ждать можно вечно, поэтому решает каждый раз
             case ActionKind::ChangeStance: return false;
-            case ActionKind::ThrowGrenade: return !is_throwing() && in_.activity.grenade != GrenadeIn::Air;
-            case ActionKind::Peek: return sees_foe() || just_fired_at_ || incoming_ || (now.job == Job::Watch && is_searching());
+            case ActionKind::ThrowGrenade: return !is_throwing();
+            case ActionKind::Peek: return sees_foe() || (gun_ && self_.loadout.rounds_loaded <= 0) || just_fired_at_ || incoming_ || (now.job == Job::Watch && is_searching());
             case ActionKind::Shoot: {
                 const bool fired = in_.since_shot_s && *in_.since_shot_s <= in_.activity.elapsed_s;
                 return incoming_ || friend_in_line(now.target) + unknown_in_line(contact_at(now.target), now.target) > 0.5f || (!fired && state_.suppression > n_.pinned_from && just_fired_at_ && !foe_appeared_close());
@@ -1124,9 +1132,18 @@ private:
                 return told_else || incoming_ || (in_danger() && in_.activity.elapsed_s > n_.dash_s && now.job == Job::Obey);
             }
             case ActionKind::Reload:
-            case ActionKind::BandageSelf: return incoming_ || (foe_appeared_close() && self_.loadout.rounds_loaded > 0);
+            case ActionKind::BandageSelf: return incoming_ || (in_danger() && !is_covered()) || (foe_appeared_close() && self_.loadout.rounds_loaded > 0);
         }
         return true;
+    }
+
+    // Начатый шаг доводит до конца, даже если сейчас другое кажется чуть лучше.
+    const Option& stand_by(const Option& busy) {
+        float best = busy.score();
+        for (const Option& option : options_) best = std::max(best, option.score());
+        Option& kept = options_[static_cast<std::size_t>(&busy - options_.data())];
+        kept.add(Argument::Character, best - kept.score(), resolve_note);
+        return kept;
     }
 
     // Чем занят, тем и занимается, пока другое не станет заметно лучше. Дисциплинированный упорнее.
