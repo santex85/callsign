@@ -45,7 +45,7 @@ struct Numbers {
     float suppression_busy, busy_covered, bandage_started, effort_start, effort_crawl, effort_covered, path_cost, path_keep;
     float head_known_from, rush_weight, rush_m, cover_bonus, rival_share, friends_stay, friend_known_from, friend_error_m;
     float unknown_weight, unknown_discipline, unknown_experience, unknown_own, unknown_near, unknown_near_m, unknown_fired, fired_at_me_s;
-    float identify_weight, empty_m, horizon_s, horizon_experience, horizon_fear, run_mps, rise_s, search_s, search_step, search_look_s, cover_burst, cover_calm_s, cover_near_m;
+    float identify_weight, empty_m, horizon_s, horizon_experience, horizon_fear, run_mps, rise_s, search_s, search_step, search_look_s, cover_burst, cover_calm_s, cover_near_m, task_m;
     std::size_t rejected_max;
 
     explicit Numbers(const ParameterTable& table) {
@@ -197,6 +197,7 @@ struct Numbers {
         read("cover_burst", cover_burst, 1.0f, 50.0f);
         size("cover_calm_s", cover_calm_s);
         size("cover_near_m", cover_near_m);
+        size("task_m", task_m);
         part("danger_from", danger_from);
         part("blind_share", blind_share);
         part("thrift_start", thrift_start);
@@ -546,6 +547,15 @@ private:
         const bool taken = in_.order.kind == OrderKind::Take;  // занял рубеж: теперь это его место
         if ((taken || in_.order.kind == OrderKind::Hold) && !inside_order(option.action.target) && inside_order(self_.pose.position)) {
             weigh_order(option, -1.0f, taken ? "рубеж взят, держит его" : "приказано держать место");
+            return;
+        }
+        // Укрыться можно, но не уходя от дела: чем дальше уводит, тем хуже.
+        const float metres = flat_distance(option.action.target, self_.pose.position);
+        if (in_.order.kind == OrderKind::Cover) {
+            weigh_order(option, -unit(metres / n_.task_m), "прикрывать надо отсюда");
+        } else if (must_go()) {
+            const float away = flat_distance(option.action.target, in_.order.place) - flat_distance(self_.pose.position, in_.order.place);
+            if (away > 0.0f) weigh_order(option, -unit(away / n_.task_m), "это уводит от приказа");
         }
     }
 
@@ -962,7 +972,7 @@ const Tick since = in_.clock.tick - running_ticks();
     }
 
     // Из тех, кого помнит там, берёт того, по кому бить мешает меньше всего, из одинаковых последнего замеченного.
-    // Никого там не помнит: пусто, в пустое место не стреляет, только смотрит.
+    // Никого там не помнит: бьёт, только если командир сказал, что враг там. Иначе в пустое место не стреляет, только смотрит.
     CoverTarget best_cover_target() const {
         CoverTarget best;
         for (const Contact& c : in_.knowledge.contacts) {
@@ -972,6 +982,10 @@ const Tick since = in_.clock.tick - running_ticks();
             const CoverTarget each{&c, place, friend_in_line(place), may_be_own(c), unknown_in_line(&c, place), !is_seen(c) && is_shot_blocked(place)};
             const float worse = best.enemy ? obstacle(each) - obstacle(best) : -1.0f;
             if (worse < 0.0f || (worse == 0.0f && c.last_noticed > best.enemy->last_noticed)) best = each;
+        }
+        if (!best.enemy && in_.order.watch) {
+            const Vec3 place = *in_.order.watch;
+            best = {nullptr, place, friend_in_line(place), 0.0f, unknown_in_line(nullptr, place), is_shot_blocked(place)};
         }
         return best;
     }
@@ -989,10 +1003,10 @@ const Tick since = in_.clock.tick - running_ticks();
         if (in_.order.kind != OrderKind::Cover || !gun_ || self_.loadout.rounds_loaded <= 0) return false;
         if (self_.loadout.rounds_loaded + self_.loadout.rounds_spare <= gun_->magazine) return false;
         const CoverTarget target = best_cover_target();
-        if (!target.enemy) return false;
+        if (!target.enemy && !in_.order.watch) return false;
         // Враг подаёт признаки жизни или давно не слышал пуль: очередь. Притих: держит одиночными.
         const bool first = !in_.since_shot_s || *in_.since_shot_s > n_.cover_calm_s;
-        Action action{ActionKind::Shoot, target.place, rising_stance(), target.enemy->stance};
+        Action action{ActionKind::Shoot, target.place, rising_stance(), target.enemy ? target.enemy->stance : std::nullopt};
         action.rounds = (first || is_sector_lively()) && thrift_ <= 0.0f ? static_cast<std::uint32_t>(n_.cover_burst) : 1u;
 
         Option& option = make(Intent::CoverFire, action);

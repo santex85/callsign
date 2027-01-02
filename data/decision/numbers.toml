@@ -136,6 +136,7 @@ forbid_weight = { value = 6, min = 4, max = 10, design = "так делать н
 
 # --- Место ---
 fire_position = { value = 0.2, min = 0, max = 0.6, provisional = "укрытие, из которого можно отвечать, лучше; то, из которого нельзя, хуже" }
+task_m = { value = 10, min = 3, max = 30, provisional = "укрытие, которое уводит от порученного дела на столько, так же плохо, как не выполнить приказ; ближе мягче" }
 cover_bonus = { value = 0.1, min = 0, max = 0.3, provisional = "укрытие рядом, когда сам не укрыт; если укрыт, то же против" }
 unsafe_weight = { value = 1.5, min = 0.5, max = 4, provisional = "возиться с магазином на виду" }
 near_cover_m = { value = 10, min = 3, max = 20, provisional = "укрытие ближе этого рядом: сначала туда, потом стрелять" }

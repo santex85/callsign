@@ -27,10 +27,11 @@ constexpr Spot their_spots[] = {{"Лис", {58, 88}}, {"Лис", {59, 90}}, {"Л
 static_assert(std::size(our_spots) == most_ours && std::size(their_spots) == most_theirs);
 constexpr std::size_t attackers = 8;
 constexpr Vec2 attack_goal{49, 34};
-constexpr Vec2 trenches[] = {{26, 31}, {35, 35}, {66, 34}, {74, 31}};  // изломы окопов с карты
+// Изломы и концы окопов с карты, слева направо.
+constexpr Vec2 trenches[] = {{18, 35}, {26, 31}, {35, 35}, {41, 31}, {49, 34}, {57, 31}, {66, 34}, {74, 31}, {84, 35}};
 constexpr Vec2 our_rally{66, 24}, their_rally{60, 86}, fire_rally{12, 95};
 
-// Отделения с задачей и местом отхода. Нападающим до боя показали, где окопы: кто в них, они не знают.
+// Отделения с задачей и местом отхода. Командирам нападающих до боя показали, где окопы: кто в них, они не знают.
 template <class OnGround>
 void form_squads(BattleSetup& setup, OnGround on_ground) {
     const auto fighters_of = [&](Side side) {
@@ -43,25 +44,15 @@ void form_squads(BattleSetup& setup, OnGround on_ground) {
     std::vector<FighterId> ours = fighters_of(Side::Ours), assault = fighters_of(Side::Theirs), fire;
     const auto master = std::ranges::find_if(ours, [&](FighterId id) { return setup.fighters[id.value].name == "Мастер"; });
     if (master != ours.end()) std::rotate(ours.begin(), master, master + 1);
-    for (const FighterId id : assault) {
-        Knowledge& known = setup.fighters[id.value].knowledge;
-        for (const Vec2 trench : trenches) {
-            Contact shown;
-            shown.id = known.next_contact_id++;
-            shown.side = Side::Ours;
-            shown.last_position = on_ground(trench);
-            shown.position_error_m = 4.0f;  // временное: показали участок, а не человека
-            shown.confidence = 0.6f;        // временное
-            known.contacts.push_back(shown);
-        }
-    }
+    std::vector<Vec3> shown;
+    for (const Vec2 trench : trenches) shown.push_back(on_ground(trench));
     if (assault.size() > attackers) {
         fire.assign(assault.begin() + attackers, assault.end());
         assault.resize(attackers);
     }
     setup.squads.push_back({ours, {OrderKind::Hold, on_ground({50, 33}), 8.0f, RiskLimit::SparePeople}, on_ground(our_rally)});
-    setup.squads.push_back({assault, {OrderKind::Take, on_ground(attack_goal), 6.0f, RiskLimit::Normal}, on_ground(their_rally)});
-    if (!fire.empty()) setup.squads.push_back({fire, {OrderKind::Cover, on_ground(trenches[2]), 6.0f, RiskLimit::Normal}, on_ground(fire_rally)});
+    setup.squads.push_back({assault, {OrderKind::Take, on_ground(attack_goal), 6.0f, RiskLimit::Normal}, on_ground(their_rally), shown});
+    if (!fire.empty()) setup.squads.push_back({fire, {OrderKind::Cover, on_ground(attack_goal), 6.0f, RiskLimit::Normal}, on_ground(fire_rally), shown});
 }
 
 BattleSetup prototype(const Wish& wish, const Catalog& catalog, const std::filesystem::path& data_dir) {

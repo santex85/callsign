@@ -89,7 +89,7 @@ struct Order {
     Vec3 place;
     float radius_m = 0.0f;
     RiskLimit risk = RiskLimit::Normal;
-    std::optional<Vec3> watch = {};  // откуда ждать врага, его сектор. Пусто: не сказано
+    std::optional<Vec3> watch = {};  // откуда ждать врага, его сектор. У Cover: бить туда, даже если никого не видно. Пусто: не сказано
 };
 
 }  // namespace callsign
