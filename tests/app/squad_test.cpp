@@ -33,3 +33,32 @@ TEST_CASE("в собранном бою командир ведёт своих �
     };
     CHECK(run(1) == run(4));
 }
+
+TEST_CASE("в собранном бою прикрывающий бьёт по месту, где помнит врага: сначала очередь, потом одиночные") {
+    const Catalog catalog = make_data_loader()->load_catalog(CALLSIGN_DATA_DIR);
+    BattleSetup setup = make_empty_battle(1, 0, 1);
+    FighterSpec& fighter = setup.fighters[0];
+    fighter.loadout.weapon = {0};
+    fighter.loadout.rounds_loaded = 30;
+    fighter.loadout.rounds_spare = 120;
+    REQUIRE(catalog.weapons[0].kind == WeaponKind::SmallArm);
+    Contact enemy;
+    enemy.side = Side::Theirs;
+    enemy.last_position = fighter.pose.position + Vec3{0.0f, fighter.pose.position.y < 50.0f ? 60.0f : -60.0f, 0.0f};
+    enemy.confidence = 1.0f;
+    fighter.knowledge.contacts = {enemy};
+    fighter.order = {OrderKind::Cover, enemy.last_position, 5.0f, RiskLimit::Normal};
+    Parts parts = assemble_parts({setup.map, catalog, CALLSIGN_DATA_DIR, {}});
+    Battle battle(std::move(setup), std::move(parts), catalog, {});
+    std::vector<std::uint32_t> rounds;
+    for (int step = 0; step < 20 * 30; ++step) {
+        battle.step();
+        for (const Event& event : battle.events()) {
+            if (std::holds_alternative<ShotFired>(event.body)) rounds.push_back(battle.minds()[0].activity.action.rounds);
+        }
+    }
+    REQUIRE(rounds.size() > 4);
+    CHECK(rounds.front() == 4);
+    CHECK(rounds.back() == 1);
+    CHECK(rounds.size() <= 30);
+}

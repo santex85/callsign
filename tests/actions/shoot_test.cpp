@@ -316,3 +316,19 @@ TEST_CASE("сто на сто: повторяется до бита, время 
     MESSAGE("действия, 100 на 100, 60 секунд боя, " << shots << " выстрелов, без поиска пути: шаг в среднем " << mean_ms << " мс, самый долгий "
                                                     << worst_ms << " мс, на шаг отведено 50 мс");
 }
+
+TEST_CASE("велено столько пуль: ровно столько и выпускает, но не больше, чем в магазине") {
+    for (const auto [wanted, loaded, fired] : {std::array{1, 30, 1}, std::array{4, 30, 4}, std::array{4, 2, 2}}) {
+        for (std::uint64_t seed = 1; seed <= 20; ++seed) {
+            Yard y(trench_map());
+            y.seed = seed;
+            y.body.pose.position = kPost;
+            y.body.loadout.rounds_loaded = loaded;
+            Action fire = kFire;
+            fire.rounds = static_cast<std::uint32_t>(wanted);
+            y.run(fire);
+            CHECK(y.progress.phase == ActionPhase::Done);
+            CHECK(static_cast<int>(y.launches.size()) == fired);
+        }
+    }
+}

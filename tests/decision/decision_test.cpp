@@ -1476,3 +1476,169 @@ TEST_CASE("занятое укрытие: туда, где кто-то уже л
     forgotten.knowledge.contacts.push_back(neighbour({53, 20, 0}, 0.05f));
     CHECK(runs_to(forgotten) == Vec3{53, 20, 0});
 }
+
+namespace {
+
+// Приказано прикрыть огнём то место, где враг. Самого врага боец не видит, заметил его ago_s назад.
+Situation covering(float ago_s = 2.0f) {
+    Situation s;
+    s.in_trench().enemy(60.0f, false);
+    s.knowledge.contacts[0].last_noticed = s.tick - static_cast<Tick>(ago_s * 20.0f);
+    s.order = {OrderKind::Cover, {50.0f, 80.0f, 0.0f}, 5.0f, RiskLimit::Normal};
+    return s;
+}
+
+bool fires(const Decision& d) { return d.action.kind == ActionKind::Shoot; }
+
+}  // namespace
+
+TEST_CASE("прикрывает огнём: бьёт туда, где врага не видно, а без приказа нет") {
+    const Situation s = covering();
+    const Decision d = s.decide();
+    REQUIRE(fires(d));
+    CHECK(d.action.target == Vec3{50.0f, 80.0f, 0.0f});
+    CHECK(d.action.rounds >= 3);
+    CHECK(d.action.rounds <= 5);
+    CHECK(d.reason.text.starts_with("Прикрываю огнём"));
+    CHECK(has_argument(d.reason, Argument::Order));
+    Situation free = s;
+    free.order = {};
+    CHECK(free.decide().action.rounds == 0);
+}
+
+TEST_CASE("прикрывая, бьёт туда, откуда стреляют по нему, а по неопознанному нет: вдруг это свой") {
+    Situation s = covering();
+    s.knowledge.contacts[0].side.reset();
+    s.knowledge.contacts[0].position_error_m = 20.0f;
+    s.knowledge.contacts[0].last_position.y += 15.0f;
+    CHECK_FALSE(fires(s.decide()));
+    s.knowledge.contacts[0].fired_at_me = s.tick - 40;
+    const Decision d = s.decide();
+    REQUIRE(fires(d));
+    CHECK(d.action.target == s.order.place);  // сам знает хуже командира
+}
+
+TEST_CASE("прикрывая, в сектор, где никого не помнит, не стреляет") {
+    Situation s = covering();
+    s.knowledge = {};
+    CHECK_FALSE(fires(s.decide()));
+    s = covering();
+    s.order.place = {90.0f, 60.0f, 0.0f};  // враг есть, но не там
+    CHECK(s.decide().action.rounds == 0);
+}
+
+TEST_CASE("притихшего держит одиночными, а между выстрелами ждёт") {
+    Situation s = covering(15.0f);
+    s.since_shot_s = 3.5f;
+    Decision d = s.decide();
+    REQUIRE(fires(d));
+    CHECK(d.action.rounds == 1);
+    s.since_shot_s = 0.5f;
+    CHECK_FALSE(fires(s.decide()));
+    s.since_shot_s = 60.0f;  // давно не стрелял: враг мог осмелеть
+    d = s.decide();
+    REQUIRE(fires(d));
+    CHECK(d.action.rounds > 1);
+    s = covering();  // враг подал признаки жизни
+    s.since_shot_s = 3.5f;
+    d = s.decide();
+    REQUIRE(fires(d));
+    CHECK(d.action.rounds > 1);
+}
+
+TEST_CASE("прикрывая, своих не задевает: ни того, кто на линии, ни неопознанного") {
+    for (const bool known : {true, false}) {
+        CAPTURE(known);
+        Situation s = covering();
+        Contact own;
+        own.id = s.knowledge.next_contact_id++;
+        if (known) own.side = Side::Ours;
+        own.last_position = {50.5f, 45.0f, 0.0f};
+        own.confidence = 1.0f;
+        own.last_noticed = s.tick;
+        s.knowledge.contacts.push_back(own);
+        CHECK_FALSE(fires(s.decide()));
+        // И начатую очередь обрывает.
+        s.doing(ActionKind::Shoot, 1.0f, {50.0f, 80.0f, 0.0f});
+        const Decision d = s.decide();
+        CHECK_FALSE(d.keep_current);
+        CHECK_FALSE(fires(d));
+        s.knowledge.contacts.back().last_position.x = 60.0f;  // в стороне
+        s.activity = {};
+        CHECK(fires(s.decide()));
+    }
+}
+
+TEST_CASE("прикрывая, не стреляет туда, где пулю заслоняет") {
+    Situation s = covering();
+    const Vec3 wall[] = {{50.0f, 79.0f, 0.0f}};
+    DecisionInput input = s.input();
+    input.blocked_shots = wall;
+    CHECK_FALSE(fires(brain().decide(input)));
+}
+
+TEST_CASE("прикрывая, последний магазин не тратит") {
+    Situation s = covering();
+    s.self.loadout.rounds_loaded = 20;
+    s.self.loadout.rounds_spare = 10;
+    CHECK(s.decide().action.rounds == 0);
+    s.self.loadout.rounds_spare = 20;  // сверх последнего ещё есть, но уже бережёт
+    s.since_shot_s = 60.0f;
+    const Decision d = s.decide();
+    if (fires(d)) CHECK(d.action.rounds == 1);
+}
+
+TEST_CASE("прикрывая, увидел врага: стреляет прямо в него, даже если командир назвал место неточно") {
+    Situation s = covering();
+    s.knowledge = {};
+    s.enemy(63.0f);
+    s.knowledge.contacts[0].stance = Stance::Prone;
+    const Decision d = s.decide();
+    REQUIRE(fires(d));
+    CHECK(d.action.target == s.knowledge.contacts[0].last_position);
+    CHECK(d.action.target_stance == Stance::Prone);
+}
+
+TEST_CASE("прикрывая, к одному врагу стрелять мешает свой: бьёт по соседнему") {
+    Situation s = covering();
+    s.enemy(60.0f, false);
+    s.knowledge.contacts[1].last_position.x += 12.0f;
+    s.knowledge.contacts[0].last_noticed = s.tick - 30;  // первый подавал голос позже
+    Contact own;
+    own.id = s.knowledge.next_contact_id++;
+    own.side = Side::Ours;
+    own.last_position = {50.0f, 45.0f, 0.0f};
+    own.confidence = 1.0f;
+    own.last_noticed = s.tick;
+    s.knowledge.contacts.push_back(own);
+    const Decision d = s.decide();
+    REQUIRE(fires(d));
+    CHECK(d.action.target == s.knowledge.contacts[1].last_position);
+    CHECK(d.action.rounds > 0);
+}
+
+TEST_CASE("прикрывая, с пустым магазином перезаряжается, а не смотрит, даже если уже выглянул") {
+    Situation s = covering();
+    s.covers.clear();
+    s.self.pose.stance = Stance::Prone;
+    s.self.loadout.rounds_loaded = 0;
+    for (const char* name : {"Мастер", "Сыч", "Кремень", "Спичка", "Лис", "Док", "Якорь", "Малёк"}) {
+        CAPTURE(name);
+        s.as(name).doing(ActionKind::Peek, 2.0f, {50.0f, 80.0f, 0.0f});
+        CHECK(s.decide().action.kind == ActionKind::Reload);
+    }
+}
+
+TEST_CASE("прикрывая, не стреляет наугад в стороне от того места, куда велено") {
+    Situation s = covering();
+    s.enemy(30.0f, false);
+    s.knowledge.contacts[1].last_position.x += 30.0f;
+    for (const char* name : {"Мастер", "Сыч", "Кремень", "Спичка", "Лис", "Док", "Якорь", "Малёк"}) {
+        CAPTURE(name);
+        s.as(name);
+        for (s.seed = 1000; s.seed <= 50000; s.seed += 1000) {
+            const Decision d = s.decide();
+            if (fires(d)) CHECK(d.action.target == s.order.place);
+        }
+    }
+}

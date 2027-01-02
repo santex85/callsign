@@ -619,7 +619,8 @@ private:
             --out.loadout.rounds_loaded;
             ++stage.count;
             const bool more = out.loadout.rounds_loaded > 0 && stage.count < static_cast<std::uint32_t>(weapon->burst_max);
-            if (!more || !random.chance(go_on)) return finish(out);
+            const std::uint32_t wanted = out.progress.action.rounds;
+            if (!more || (wanted > 0 ? stage.count >= wanted : !random.chance(go_on))) return finish(out);
         }
     }
 

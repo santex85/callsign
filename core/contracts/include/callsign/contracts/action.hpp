@@ -26,6 +26,7 @@ struct Action {
     Vec3 target;  // куда бежать, смотреть, стрелять. Это мнение бойца, а не правда
     Stance stance = Stance::Crouching;
     std::optional<Stance> target_stance;  // в какой позе боец видел того, в кого стреляет. Пусто: не знает
+    std::uint32_t rounds = 0;  // сколько пуль выпустить по этому месту. Ноль: сколько выйдет
 };
 
 enum class ActionPhase : std::uint8_t { Running, Done, Failed, Interrupted };

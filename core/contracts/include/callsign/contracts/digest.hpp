@@ -80,7 +80,7 @@ CALLSIGN_DIGEST(Threat, type, direction, error, source, confidence, time, danger
 CALLSIGN_DIGEST(Contact, id, subject, side, position, error, confidence, noticed, condition, stance, fired_at_me, still_since)
 CALLSIGN_DIGEST(FamiliarArea, center, radius)
 CALLSIGN_DIGEST(Knowledge, contacts, threats, familiar, next_id)
-CALLSIGN_DIGEST(Action, kind, target, stance, target_stance)
+CALLSIGN_DIGEST(Action, kind, target, stance, target_stance, rounds)
 CALLSIGN_DIGEST(ActionProgress, action, phase, elapsed, route, step, blocked, grenade)
 CALLSIGN_DIGEST(WeighedArgument, argument, weight)
 CALLSIGN_DIGEST(Reason, text, arguments)
