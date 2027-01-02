@@ -558,7 +558,8 @@ private:
         if (plan_.phase == SquadPhase::Approach) {
             const bool back = plan_.lost > 0 || !plan_.failed.empty();  // отходят под огнём: остановиться на открытом хуже
             if (!is_gathered() && (back || !bullets_near()) && past_s(plan_.since) < n_.approach_s) {
-                for (std::size_t i = 0; i < people_.size(); ++i) tell(i, {back ? OrderKind::Withdraw : OrderKind::Take, plan_.place[i], n_.landing_m, goal_.risk, std::nullopt, !back}, !back ? OrderReason::Approach : plan_.failed.empty() ? OrderReason::Leave : plan_.mined ? OrderReason::MinedWay : OrderReason::ChangeWay);
+                if (!back) return gather_hidden();
+                for (std::size_t i = 0; i < people_.size(); ++i) tell(i, {OrderKind::Withdraw, plan_.place[i], n_.landing_m, goal_.risk}, plan_.failed.empty() ? OrderReason::Leave : plan_.mined ? OrderReason::MinedWay : OrderReason::ChangeWay);
                 return;
             }
             enter(SquadPhase::Advance);
@@ -566,7 +567,7 @@ private:
         if (plan_.attack_since < 0) plan_.attack_since = in_.clock.tick;
         if (is_held() && is_quiet_at(goal_.place, n_.lift_m, n_.settle_s)) return settle();
         // Собрались, где их не видно: сначала окоп обрабатывает группа огня. Нашли раньше: ждать нечего.
-        if (!plan_.place.empty() && plan_.half.empty() && plan_.line.empty() && plan_.failed.empty() && !bullets_near() && past_s(plan_.attack_since) < n_.soften_s / boldness(me_)) return;
+        if (!plan_.place.empty() && plan_.half.empty() && plan_.line.empty() && plan_.failed.empty() && !bullets_near() && past_s(plan_.attack_since) < n_.soften_s / boldness(me_)) return gather_hidden();
         // Потом вся атака бьёт с края скрытого места: подниматься, пока враг свободно стреляет, нельзя.
         if (!plan_.place.empty() && plan_.line.empty()) {
             plan_.line = firing_places();
@@ -579,6 +580,11 @@ private:
         }
         if (!plan_.line.empty() && plan_.half.empty() && past_s(plan_.since) < n_.fire_s / boldness(me_)) return fire_from(plan_.line);
         fight(enemy);
+    }
+
+    // Говорит и пока ждёт: замолчавшего командира через silence_s сочтут пропавшим.
+    void gather_hidden() {
+        for (std::size_t i = 0; i < people_.size(); ++i) tell(i, {OrderKind::Take, plan_.place[i], n_.landing_m, goal_.risk, std::nullopt, true}, OrderReason::Approach);
     }
 
     bool is_gathered() const {
