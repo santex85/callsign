@@ -38,7 +38,7 @@ struct Numbers {
     float shoot_s, same_target_m, rush_m;
     float cover_burst, cover_calm_s, cover_near_m, pause_s, cover_quiet_share;
     float reload_empty, reload_low, reload_low_share, thrift_magazines;
-    float grenade_kill, grenade_visible_share, grenade_error_m, grenade_friend_m, grenade_margin_s, grenade_s;
+    float blind_m, grenade_kill, grenade_visible_share, grenade_error_m, grenade_friend_m, grenade_margin_s, grenade_s;
     float bleed_worth, bleed_patience, bandage_s;
     float fire_position, path_cost, taken_m, same_place_m;
     float order_worth, order_discipline, order_fear, order_trust, task_m, risk_spare, risk_any_cost;
@@ -132,6 +132,7 @@ struct Numbers {
         worth("reload_low", reload_low);
         part("reload_low_share", reload_low_share);
         size("thrift_magazines", thrift_magazines);
+        size("blind_m", blind_m);
         part("grenade_kill", grenade_kill);
         part("grenade_visible_share", grenade_visible_share);
         size("grenade_error_m", grenade_error_m);
@@ -930,7 +931,7 @@ private:
             if (!target || grenade_chance(c) > grenade_chance(*target)) target = &c;
         }
         // Врага не видно, но окоп рядом и его велено держать под огнём: граната туда перед рывком.
-        const bool blind = !target && in_.order.kind == OrderKind::Cover && in_.order.watch && flat_distance(*in_.order.watch, self_.pose.position) <= grenade_->range_m;
+        const bool blind = !target && in_.order.kind == OrderKind::Cover && in_.order.watch && flat_distance(*in_.order.watch, self_.pose.position) <= std::min(n_.blind_m, grenade_->range_m);
         if (!target && !is_throwing() && !blind) return;
         // Лёжа не бросают: опасность считает сразу для той позы, до которой придётся подняться.
         const Vec3 place = is_throwing() ? in_.activity.action.target : blind ? *in_.order.watch : target->last_position;

@@ -26,7 +26,7 @@ struct Numbers {
     float sharp_half_angle, blind_half_angle;
     float track_memory_s, track_interval_s, track_half_angle;
     std::size_t track_count, flash_count;
-    float side_known_m, condition_known_m, beside_m, range_error, side_error;
+    float side_known_m, condition_known_m, beside_m, elbow_m, elbow_s, range_error, side_error;
     float day_lux, light_power, full_sight_lux, starlight_lux, starlight_sight_m;
     float flash_noticed_day, flash_noticed_night, flash_foliage, flash_sight_m, flash_range_error;
     float awake_day_factor, fatigue_loss, observation_factor, false_alarms_per_min, false_alarm_near_m, false_alarm_far_m;
@@ -54,6 +54,8 @@ struct Numbers {
         side_known_m = get("side_known_m");
         condition_known_m = get("condition_known_m");
         beside_m = get("beside_m");
+        elbow_m = get("elbow_m");
+        elbow_s = get("elbow_s");
         range_error = get("range_error");
         side_error = angle("side_error_deg");
         day_lux = get("day_lux");
@@ -459,6 +461,12 @@ private:
             const float draw = random.unit();
             if (beside(in.self.pose, body.pose)) {
                 result.push_back(SeenFighter{id, body.side, body.pose.position, beside_error_m, body.pose.stance, body.fired, body.condition});
+                return;
+            }
+            // Чувство локтя: своего рядом боец проверяет взглядом и голосом, где бы сам ни лежал и куда бы ни смотрел.
+            const float apart_m = length(body.pose.position - in.self.pose.position);
+            if (body.side == in.self.side && apart_m < n_.elbow_m && draw < chance_over(in.clock.dt(), n_.elbow_s / attention)) {
+                result.push_back(SeenFighter{id, body.side, body.pose.position, std::max(beside_error_m, apart_m * n_.range_error), body.pose.stance, body.fired, body.condition});
                 return;
             }
             if (!body.fired && draw >= at_best_followed) return;

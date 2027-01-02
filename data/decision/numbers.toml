@@ -91,7 +91,7 @@ cover_calm_s = { value = 10, min = 3, max = 30, provisional = "столько в
 cover_near_m = { value = 15, min = 5, max = 30, provisional = "враг не дальше этого от названного места: прижимает и его" }
 lane_from = { value = 0.1, min = 0.02, max = 0.5, provisional = "сосед мешает настолько: ищет, куда бить рядом" }
 lane_m = { value = 5, min = 2, max = 10, provisional = "на столько левее или правее ищет свободную линию" }
-pause_s = { value = 1.5, min = 0.3, max = 5, provisional = "пауза между очередями" }
+pause_s = { value = 3, min = 1, max = 6, provisional = "прикрывая, стреляет не чаще этого: патронов должно хватить до рывка" }
 cover_quiet_share = { value = 0.5, min = 0.1, max = 1, provisional = "враг притих: прикрывает настолько реже" }
 reload_empty = { value = 1, min = 0.5, max = 2, provisional = "пустой магазин надо сменить" }
 reload_low = { value = 0.1, min = 0, max = 0.5, provisional = "почти пустой желательно" }
@@ -99,6 +99,7 @@ reload_low_share = { value = 0.34, min = 0.1, max = 0.6, provisional = "почт
 thrift_magazines = { value = 2, min = 1, max = 3, design = "беречь начинает с последних двух магазинов" }
 
 # --- Граната ---
+blind_m = { value = 25, min = 10, max = 40, provisional = "граната в окоп, где никого не видно: не дальше этого" }
 grenade_kill = { value = 0.5, min = 0.2, max = 0.9, provisional = "шанс, что граната рядом выведет врага" }
 grenade_visible_share = { value = 0.6, min = 0, max = 1, provisional = "кого видно, того проще застрелить" }
 grenade_error_m = { value = 10, min = 3, max = 20, provisional = "если место врага известно хуже, бросать незачем" }

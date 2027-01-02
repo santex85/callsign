@@ -304,7 +304,8 @@ private:
     // Куда начал бить, туда и бьёт, пока там есть кого прижимать.
     Vec3 target_of(std::size_t i, const std::vector<Vec3>& targets) const {
         const ToldOrder& told = plan_.told[i];
-        const bool keep = told.at >= 0 && told.order.kind == OrderKind::Cover && (targets.empty() || is_enemy_place(told.order.place));
+        const bool keep = told.at >= 0 && told.order.kind == OrderKind::Cover && (targets.empty() || is_enemy_place(told.order.place)) &&
+                          people_[i] && !is_on_line(i, *people_[i], told.order.place, where_all_are()) && !crosses_own(*people_[i], told.order.place);
         return keep ? told.order.place : free_target(i, targets);
     }
 
@@ -335,9 +336,8 @@ private:
             if (other != i && flat_distance(places[other], from) < n_.lane_m) return -1.0f;
         }
         float worth = 0.0f;
-        const Vec3 up{0.0f, 0.0f, body_.at(Stance::Standing, true).eye_m};
         for (const Vec3 enemy : in_.squad.enemy_places) {
-            const bool free = !is_on_line(i, from, enemy, places) && !crosses_own(from, enemy) && terrain_.visibility({from + up, enemy + up}).visible;
+            const bool free = !is_on_line(i, from, enemy, places) && !crosses_own(from, enemy) && reaches(from, enemy);
             if (free) worth += 1.0f / (1.0f + flat_distance(enemy, goal_.place) / n_.bound_m);
         }
         return worth > 0.0f && is_hidden(from, Stance::Prone) ? worth + 1.0f : worth;  // лёг, и его не видно
@@ -347,8 +347,7 @@ private:
     Vec3 free_target(std::size_t i, const std::vector<Vec3>& foes) const {
         for (std::size_t k = 0; k < foes.size() && people_[i]; ++k) {
             const Vec3 place = foes[(i + k) % foes.size()];
-            const Vec3 up{0.0f, 0.0f, body_.at(Stance::Standing, true).eye_m};
-            if (!is_on_line(i, *people_[i], place, where_all_are()) && !crosses_own(*people_[i], place) && terrain_.visibility({*people_[i] + up, place + up}).visible) return place;
+            if (!is_on_line(i, *people_[i], place, where_all_are()) && !crosses_own(*people_[i], place) && reaches(*people_[i], place)) return place;
         }
         // Никого не видно: хотя бы не через полосу своих.
         for (std::size_t k = 0; k < foes.size() && people_[i]; ++k) {
@@ -362,6 +361,12 @@ private:
         std::vector<Vec3> places;
         for (const auto& person : people_) places.push_back(person.value_or(goal_.place));
         return places;
+    }
+
+    // Долетит ли пуля, если поднявшись бить по стоящему там.
+    bool reaches(Vec3 from, Vec3 place) const {
+        const Vec3 up{0.0f, 0.0f, body_.at(Stance::Standing, true).eye_m};
+        return terrain_.visibility({from + up, place + up, RayKind::Bullet}).visible;
     }
 
     // Линия огня проходит через полосу, по которой пойдут свои.
@@ -410,10 +415,9 @@ private:
         }
         if (!inside) plan_.attack_since = -1;
         else if (plan_.attack_since < 0) plan_.attack_since = in_.clock.tick;
-        const Vec3 up{0.0f, 0.0f, body_.at(Stance::Standing, true).eye_m};
         for (std::size_t i = 0; i < people_.size(); ++i) {
             const ToldOrder& told = plan_.told[i];
-            if (inside && people_[i] && terrain_.visibility({*people_[i] + up, inside->last_position + up}).visible) {
+            if (inside && people_[i] && reaches(*people_[i], inside->last_position)) {
                 tell(i, cover(target_of(i, {inside->last_position})), OrderReason::PinEnemy);
                 continue;
             }
