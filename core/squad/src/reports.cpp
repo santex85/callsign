@@ -1,0 +1,155 @@
+#include "reports.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <stdexcept>
+#include <string>
+#include <utility>
+
+#include "callsign/contracts/formulas.hpp"
+
+namespace callsign {
+
+float flat_distance(Vec3 a, Vec3 b) { return std::hypot(a.x - b.x, a.y - b.y); }
+
+const Contact* contact_of(const Knowledge& knowledge, FighterId id) {
+    const auto found = std::ranges::find_if(knowledge.contacts, [&](const Contact& c) { return c.subject == id; });
+    return found == knowledge.contacts.end() ? nullptr : &*found;
+}
+
+std::optional<FighterId> commander_of(const CommandInput& input) {
+    for (const FighterId id : input.squad.members) {
+        if (id == input.self.id) return id;
+        const Contact* senior = contact_of(input.knowledge, id);
+        if (!senior || !senior->condition || *senior->condition == Condition::Active) return id;
+    }
+    return std::nullopt;
+}
+
+ReportNumbers::ReportNumbers(const ParameterTable& table) {
+    const auto read = [&](const char* name, float& into, float min, float max) {
+        into = static_cast<float>(table.at(name).value);
+        if (!(into >= min && into <= max)) throw std::invalid_argument(std::string("доклад: не подходит ") + name);
+    };
+    read("voice_m", voice_m, 0.1f, 1000.0f);
+    read("say_s", say_s, 0.0f, 3600.0f);
+    read("say_experience", say_experience, 1.0f, 10.0f);
+    read("report_fresh_s", fresh_s, 0.1f, 3600.0f);
+    read("report_moved_m", moved_m, 0.1f, 1000.0f);
+    read("report_moved_s", moved_s, 0.1f, 3600.0f);
+    read("report_again_s", again_s, 0.1f, 3600.0f);
+    read("low_ammo_share", low_ammo_share, 0.0f, 1.0f);
+}
+
+namespace {
+
+class Reporter {
+public:
+    Reporter(const ReportNumbers& numbers, const CommandInput& input, FighterId commander, Spoken& spoken)
+        : n_(numbers), in_(input), commander_(commander), spoken_(spoken) {}
+
+    std::vector<ReportGiven> run() {
+        spoken_ = in_.plan.spoken;
+        watch_enemies();
+        watch_self();
+        if (in_.state.fear_stage == FearStage::Apathetic || !may_hear()) return {};
+        // Новый враг важнее всего, потом о себе, потом поправки и повторы.
+        if (Spoken::Enemy* enemy = nearest(true)) return {about_enemy(*enemy)};
+        if (due(spoken_.wound)) return {about_self(ReportKind::Wounded, spoken_.wound)};
+        if (due(spoken_.ammo)) return {about_self(ReportKind::LowAmmo, spoken_.ammo)};
+        if (Spoken::Enemy* enemy = nearest(false)) return {about_enemy(*enemy)};
+        return {};
+    }
+
+private:
+    float past_s(Tick since) const { return static_cast<float>(in_.clock.tick - since) * in_.clock.dt(); }
+
+    // Кричать тому, кто далеко или неизвестно где, боец не станет: скажет, когда окажется рядом.
+    bool may_hear() const {
+        const Contact* commander = contact_of(in_.knowledge, commander_);
+        return commander && flat_distance(commander->last_position, in_.self.pose.position) <= n_.voice_m;
+    }
+
+    // Только то, что видел сам и только что, и только если понял, что это враг.
+    bool worth_telling(const Contact& c) const {
+        return c.subject && c.side && *c.side != in_.self.side && c.condition.value_or(Condition::Active) == Condition::Active &&
+               past_s(c.last_noticed) <= n_.fresh_s;
+    }
+
+    const Contact* contact(const Spoken::Enemy& enemy) const {
+        const auto found = std::ranges::find(in_.knowledge.contacts, enemy.contact, &Contact::id);
+        return found == in_.knowledge.contacts.end() ? nullptr : &*found;
+    }
+
+    void watch_enemies() {
+        // О ком забыл, того при новой встрече доложит заново.
+        std::erase_if(spoken_.enemies, [&](const Spoken::Enemy& e) { return !contact(e); });
+        for (const Contact& c : in_.knowledge.contacts) {
+            if (!worth_telling(c) || std::ranges::find(spoken_.enemies, c.id, &Spoken::Enemy::contact) != spoken_.enemies.end()) continue;
+            spoken_.enemies.push_back({c.id, {in_.clock.tick, -1}, {}});
+        }
+    }
+
+    void watch_self() {
+        const auto wounds = static_cast<std::uint32_t>(in_.state.wounds.size());
+        if (wounds > spoken_.wounds) spoken_.wound = {in_.clock.tick, -1};
+        spoken_.wounds = wounds;
+        const int rounds = in_.self.loadout.rounds_loaded + in_.self.loadout.rounds_spare;
+        if (!spoken_.rounds_at_first) spoken_.rounds_at_first = rounds;
+        const bool low = static_cast<float>(rounds) < n_.low_ammo_share * static_cast<float>(*spoken_.rounds_at_first);
+        if (!low) spoken_.ammo = {};
+        else if (spoken_.ammo.noticed < 0) spoken_.ammo = {in_.clock.tick, -1};
+    }
+
+    // Пора ли сказать впервые или повторить: вдруг не услышали.
+    bool due(const Spoken::Matter& matter) const {
+        if (matter.noticed < 0) return false;
+        if (matter.said >= 0) return past_s(matter.said) >= n_.again_s;
+        return past_s(matter.noticed) >= n_.say_s * factor(in_.state.experience, 1.0f / n_.say_experience);
+    }
+
+    bool due(const Spoken::Enemy& enemy, const Contact& c) const {
+        if (due(enemy.matter)) return true;
+        return enemy.matter.said >= 0 && past_s(enemy.matter.said) >= n_.moved_s && flat_distance(c.last_position, enemy.place) >= n_.moved_m;
+    }
+
+    Spoken::Enemy* nearest(bool first_time) {
+        Spoken::Enemy* best = nullptr;
+        float least_m = 0.0f;
+        for (Spoken::Enemy& enemy : spoken_.enemies) {
+            const Contact& c = *contact(enemy);
+            if ((enemy.matter.said < 0) != first_time || !worth_telling(c) || !due(enemy, c)) continue;
+            const float metres = flat_distance(c.last_position, in_.self.pose.position);
+            if (best && metres >= least_m) continue;
+            best = &enemy;
+            least_m = metres;
+        }
+        return best;
+    }
+
+    ReportGiven about_enemy(Spoken::Enemy& enemy) const {
+        const Contact& c = *contact(enemy);
+        const std::optional<Vec3> before = enemy.matter.said >= 0 ? std::optional(enemy.place) : std::nullopt;
+        enemy.matter.said = in_.clock.tick;
+        enemy.place = c.last_position;
+        return {commander_, in_.self.id, ReportKind::Enemy, c.last_position, c.position_error_m, c.confidence, before, in_.self.pose.position, n_.voice_m};
+    }
+
+    ReportGiven about_self(ReportKind kind, Spoken::Matter& matter) const {
+        matter.said = in_.clock.tick;
+        return {commander_, in_.self.id, kind, {}, 0.0f, 1.0f, std::nullopt, in_.self.pose.position, n_.voice_m};
+    }
+
+    const ReportNumbers& n_;
+    const CommandInput& in_;
+    FighterId commander_;
+    Spoken& spoken_;
+};
+
+}  // namespace
+
+std::vector<ReportGiven> report(const ReportNumbers& numbers, const CommandInput& input, FighterId commander, Spoken& spoken) {
+    return Reporter(numbers, input, commander, spoken).run();
+}
+
+}  // namespace callsign

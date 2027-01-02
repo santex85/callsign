@@ -175,6 +175,9 @@ private:
                 mark.kind = Happening::Unheard;
                 mark.item = static_cast<int>(body.order.kind);
                 mark.detail = active ? 0 : 1;
+            } else if constexpr (std::is_same_v<T, ReportGiven>) {
+                mark.kind = Happening::Voice;
+                mark.place = body.from;
             } else {
                 static_assert(std::is_same_v<T, Sound>, "новое событие: решить, как его показать");
                 mark.place = body.origin;

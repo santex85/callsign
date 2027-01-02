@@ -605,3 +605,14 @@ TEST_CASE("журнал: пустой путь значит не записыв�
     journal->record({});
     CHECK_NOTHROW(journal->finish());
 }
+
+TEST_CASE("запись: доклад голосом читается как был") {
+    OneFighter world;
+    world.events.push_back({FighterId{0}, ReportGiven{FighterId{0}, FighterId{0}, ReportKind::LowAmmo, {1, 2, 3}, 4.0f, 0.5f, Vec3{7, 8, 9}, {5, 6, 7}, 50.0f}});
+    const TempFile file("report");
+    const auto journal = make_journal(file.path);
+    journal->begin(OneFighter::setup(), lively::make_catalog());
+    journal->record(world.frame(0));
+    journal->finish();
+    CHECK(digest(open_record(file.path)->read(0)) == digest(world.frame(0)));
+}

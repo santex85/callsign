@@ -44,7 +44,7 @@ struct Kind {
 struct Numbers {
     float half_confidence_s, forget_below, gone_confidence, review_s, spread_mps, spread_max_m, spread_observation_factor;
     float match_sigma, heard_range_error, turn, flare_error, same_direction, same_danger;
-    float sure_seen, sure_flash, sure_heard, sure_felt;
+    float sure_seen, sure_flash, sure_heard, sure_felt, sure_told;
     float unknown_share, nerves_factor, sharp_rise, warning_experience, close_m, newcomer_share, familiar_radius_m;
     std::size_t enemies, friends, threats;
 
@@ -67,6 +67,7 @@ struct Numbers {
         sure_flash = get("sure_flash");
         sure_heard = get("sure_heard");
         sure_felt = get("sure_felt");
+        sure_told = get("sure_told");
         unknown_share = get("unknown_share");
         nerves_factor = get("nerves_factor");
         sharp_rise = get("sharp_rise");
@@ -183,6 +184,7 @@ private:
                 if (const auto* felt = std::get_if<FeltDanger>(&percept)) feel(*felt);
                 if (const auto* flare = std::get_if<SeenFlare>(&percept)) notice(Flash, flare->direction, n_.flare_error, std::nullopt, n_.sure_seen);
                 if (const auto* empty = std::get_if<LookedEmpty>(&percept)) doubt(*empty);
+                if (const auto* report = std::get_if<HeardReport>(&percept)) listen(*report);
             }
             forget();
             explain();
@@ -410,6 +412,54 @@ private:
             const bool fragment = felt.weapon.value < m_.weapons_.size() && m_.weapons_[felt.weapon.value] != WeaponKind::SmallArm;
             notice(fragment ? Fragment : Bullet, fragment ? felt.from_direction : flat(felt.from_direction), felt.direction_error_rad, felt.distance_m,
                    n_.sure_felt);
+        }
+
+        // --- Слова своих ---
+
+        // Видит сам прямо сейчас: своим глазам верит больше, чем словам.
+        bool in_sight(const Contact& c) const { return c.subject && in_.clock.tick - c.last_noticed <= period_; }
+
+        void listen(const HeardReport& report) {
+            const float sure = std::min(report.confidence, n_.sure_told);
+            if (report.kind == ReportKind::Enemy) told_enemy(report, sure);
+            else told_about_self(report, sure);
+        }
+
+        // О ком речь. Имени врага не называют, поэтому только по месту: нынешнему или тому, что докладывали раньше.
+        void told_enemy(const HeardReport& report, float sure) {
+            const auto stranger_at = [&](Vec3 place, bool may_be_in_sight) {
+                return best([&](const Contact& c) -> std::optional<float> {
+                    if (c.side == in_.side || !in_action(c) || (!may_be_in_sight && in_sight(c))) return std::nullopt;
+                    return place_misfit(c, place, report.place_error_m);
+                });
+            };
+            std::size_t who = stranger_at(report.place, true);
+            if (who == nobody && report.moved_from) who = stranger_at(*report.moved_from, false);
+            const Side enemy = in_.side == Side::Ours ? Side::Theirs : Side::Ours;
+            Remembered& person = who == nobody ? meet({0, std::nullopt, enemy, report.place, report.place_error_m, sure, in_.clock.tick, std::nullopt}) : people_[who];
+            person.contact.side = enemy;
+            if (!in_sight(person.contact)) {
+                person.contact.last_position = report.place;
+                person.contact.position_error_m = report.place_error_m;
+            }
+            notice_again(person, sure, false);
+        }
+
+        // Говорящий жив и в сознании. Место его слышно только по голосу, точную память голос не заменит.
+        void told_about_self(const HeardReport& report, float sure) {
+            const float error = std::hypot(report.place_error_m, length(report.place - here_) * n_.heard_range_error);
+            const auto found = std::ranges::find_if(people_, [&](const Remembered& p) { return p.contact.subject == report.speaker; });
+            Remembered& person = found != people_.end() ? *found : meet({0, report.speaker, in_.side, report.place, error, sure, in_.clock.tick, std::nullopt});
+            Contact& contact = person.contact;
+            contact.side = in_.side;
+            contact.condition = Condition::Active;
+            contact.still_since.reset();
+            if (error < contact.position_error_m) {
+                contact.last_position = report.place;
+                contact.position_error_m = error;
+            }
+            (report.kind == ReportKind::Wounded ? contact.said_wounded : contact.said_low_ammo) = in_.clock.tick;
+            notice_again(person, sure, false);
         }
 
         void alarm(Remembered& person, Cue cue, std::optional<float> distance) const {

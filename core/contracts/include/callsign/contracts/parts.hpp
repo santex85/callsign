@@ -243,6 +243,24 @@ struct ToldOrder {
     Tick at = -1;  // -1: ещё ничего
 };
 
+// Что боец уже доложил командиру, чтобы не повторяться.
+struct Spoken {
+    struct Matter {
+        Tick noticed = -1;  // когда появилось, о чём сказать. -1: не о чем
+        Tick said = -1;     // когда сказал, -1: ещё не сказал
+    };
+    struct Enemy {
+        std::uint32_t contact = 0;  // Contact::id
+        Matter matter;
+        Vec3 place;  // где назвал в прошлый раз
+    };
+    std::vector<Enemy> enemies;
+    Matter wound;
+    std::uint32_t wounds = 0;  // о скольких ранах речь в wound
+    Matter ammo;
+    std::optional<int> rounds_at_first;  // с чем начал. Пусто: докладывать ещё не спрашивали
+};
+
 // План в голове командира. Хранит его цикл, у каждого бойца свой: погиб командир, пропал и план.
 struct SquadPlan {
     SquadPhase phase = SquadPhase::Advance;
@@ -255,6 +273,7 @@ struct SquadPlan {
     std::vector<std::uint8_t> half;  // половина каждого по порядку SquadSpec::members, пусто: не делил
     std::vector<float> lane_m;       // его полоса: насколько правее прямой от start к цели
     std::vector<ToldOrder> told;
+    Spoken spoken;  // у командира пусто
 };
 
 // Только то, что знает сам боец, и состав отделения. Мира здесь нет намеренно, как и у решения.
@@ -272,10 +291,12 @@ struct CommandInput {
 struct CommandResult {
     SquadPlan plan;
     std::vector<OrderGiven> orders;
+    std::vector<ReportGiven> reports = {};  // что доложил командиру, если сам не командует
 };
 
 // Цикл раз в секунду спрашивает каждого бойца отделения, который в строю. Командир ли он сейчас, решает эта часть
-// по тому, что он знает о старших. Не командир: пустой план и ни одного приказа.
+// по тому, что он знает о старших. Не командир: ни одного приказа, но, может быть, доклад,
+// а в плане только spoken.
 class SquadPart {
 public:
     virtual ~SquadPart() = default;

@@ -600,6 +600,35 @@ TEST_CASE("неверные числа не принимаются") {
     CHECK(number("sight_limit_m") == 400.0f);
 }
 
+TEST_CASE("доклад своего доходит до памяти слово в слово") {
+    Stage stage;
+    stage.own_events.push_back(ReportGiven{{0}, {5}, ReportKind::Enemy, {1, 2, 3}, 4.0f, 0.5f, Vec3{6, 7, 8}, {50, 20, 0}, 50.0f});
+    const auto reports = stage.all<HeardReport>(1);
+    REQUIRE(reports.size() == 1);
+    CHECK(reports[0].speaker == FighterId{5});
+    CHECK(reports[0].place == Vec3{1, 2, 3});
+    CHECK(reports[0].place_error_m == 4.0f);
+    CHECK(reports[0].confidence == 0.5f);
+    CHECK(reports[0].moved_from == Vec3{6, 7, 8});
+}
+
+TEST_CASE("кричит «ранен»: слова ясны, а где он, слышно только примерно") {
+    Stage stage;
+    const Vec3 from{50, 40, 0};
+    stage.own_events.push_back(ReportGiven{{0}, {5}, ReportKind::Wounded, {}, 0.0f, 1.0f, std::nullopt, from, 50.0f});
+    float total = 0.0f;
+    const auto reports = stage.all<HeardReport>(500);
+    REQUIRE(reports.size() == 500);
+    for (const HeardReport& report : reports) {
+        CHECK(report.kind == ReportKind::Wounded);
+        CHECK(report.place_error_m > 0.0f);
+        CHECK(report.place != from);
+        total += length(report.place - from);
+    }
+    CHECK(total / 500.0f > 1.0f);
+    CHECK(total / 500.0f < 15.0f);  // голос с 30 м
+}
+
 TEST_CASE("одинаковый вход даёт одинаковый ответ") {
     Stage stage;
     for (int i = 0; i < 20; ++i) stage.add({20.0f + 3.0f * static_cast<float>(i), 60, 0});

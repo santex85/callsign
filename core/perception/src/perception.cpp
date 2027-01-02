@@ -160,7 +160,7 @@ public:
     }
 
 private:
-    // --- Почувствовал ---
+    // --- Почувствовал и выслушал ---
 
     void feel(const PerceptionInput& in, Random& random, std::vector<Percept>& result) const {
         for (const EventBody& event : in.own_events) {
@@ -169,8 +169,21 @@ private:
                                             miss->distance_m});
             } else if (const auto* hit = std::get_if<Hit>(&event)) {
                 result.push_back(FeltDanger{hit->weapon, blurred(hit->travel_direction * -1.0f, n_.felt_error, random), n_.felt_error, 0.0f});
+            } else if (const auto* told = std::get_if<ReportGiven>(&event)) {
+                result.push_back(listened(*told, in, random));
             }
         }
+    }
+
+    // Слова разобрал точно. Где стоит говорящий, знает только на слух.
+    HeardReport listened(const ReportGiven& told, const PerceptionInput& in, Random& random) const {
+        HeardReport report{told.speaker, told.kind, told.place, told.place_error_m, told.confidence, told.moved_from};
+        if (told.kind == ReportKind::Enemy) return report;
+        const Vec3 here = in.self.pose.position;
+        const HeardSound voice = heard(SoundKind::Voice, told.from - here, random);
+        report.place = here + voice.direction * *voice.distance_m;
+        report.place_error_m = *voice.distance_m * voice.direction_error_rad;
+        return report;
     }
 
     // --- Слух ---
