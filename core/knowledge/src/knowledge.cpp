@@ -45,7 +45,7 @@ struct Numbers {
     float half_confidence_s, forget_below, gone_confidence, review_s, spread_mps, spread_max_m, spread_observation_factor;
     float match_sigma, heard_range_error, turn, flare_error, same_direction, same_danger;
     float sure_seen, sure_flash, sure_heard, sure_felt, sure_told;
-    float unknown_share, nerves_factor, sharp_rise, warning_experience, close_m, newcomer_share, familiar_radius_m;
+    float unknown_share, nerves_factor, sharp_rise, warning_experience, close_m, newcomer_share, familiar_radius_m, lost_m;
     std::size_t enemies, friends, threats;
 
     explicit Numbers(const ParameterTable& table) {
@@ -75,6 +75,7 @@ struct Numbers {
         close_m = get("close_m");
         newcomer_share = get("newcomer_share");
         familiar_radius_m = get("familiar_radius_m");
+        lost_m = get("lost_m");
         const auto count = [&](const char* name) { return static_cast<std::size_t>(std::max(get(name), 0.0f)); };
         enemies = count("remembered_enemies");
         friends = count("remembered_friends");
@@ -392,6 +393,8 @@ private:
             // Звук оттуда, где свой: это он. Иначе враг, которого боец давно потерял, «отзывался» бы шагами соседа.
             const auto heard = [&](bool own) { return best([&](const Contact& c) -> std::optional<float> {
                 if (!in_action(c) || (own && c.side != in_.side)) return std::nullopt;
+                // Знакомого, которого давно потерял, по чужим шагам не узнать: это может быть кто угодно.
+                if (!own && c.subject && c.position_error_m > std::max(error, n_.lost_m)) return std::nullopt;
                 const float nearer = std::min(length(c.last_position - here_) / *sound.distance_m, 1.0f);
                 return place_misfit(c, place, error * nearer);
             }); };

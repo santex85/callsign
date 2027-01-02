@@ -84,7 +84,7 @@ public:
         bool known = false;    // там точно кого-то замечали
     };
 
-    Picture(const SquadNumbers& numbers, const CommandInput& input);
+    Picture(const SquadNumbers& numbers, const Terrain& terrain, const CommandInput& input);
 
     bool is_foe(const Contact& c) const;
     bool is_known_foe(const Contact& c) const;
@@ -99,6 +99,7 @@ private:
     void add(const Contact& c);
 
     const SquadNumbers& n_;
+    const Terrain& terrain_;
     const CommandInput& in_;
 };
 

@@ -19,11 +19,11 @@ float distance_to_way(Vec3 place, Vec3 from, Vec3 to) {
     return flat_distance(place, from + way * share);
 }
 
-Picture::Picture(const SquadNumbers& numbers, const CommandInput& input) : n_(numbers), in_(input) {
+Picture::Picture(const SquadNumbers& numbers, const Terrain& terrain, const CommandInput& input) : n_(numbers), terrain_(terrain), in_(input) {
     for (const FighterId id : in_.squad.members) men.push_back(man(id));
     for (const Vec3 place : in_.squad.enemy_places) dangers.push_back({place, 0.0f, never, false});
     for (const Contact& c : in_.knowledge.contacts) {
-        if (is_known_foe(c)) add(c);
+        if (is_known_foe(c) && terrain_.contains(ground(c.last_position))) add(c);
     }
 }
 
@@ -58,8 +58,8 @@ void Picture::add(const Contact& c) {
 // Кто шумит, но неизвестно чей, врагом не считается, пока не стреляет в самого командира издали от своих.
 // Своих, чьи выстрелы он слышит сбоку, командир часто помнит второй раз, как неизвестных.
 bool Picture::is_foe(const Contact& c) const {
-    // В лицо не видел, а там своя группа огня или полоса, по которой идут свои: враг почудился.
-    if (!c.subject) {
+    // Сейчас в лицо не видит, а там своя группа огня или полоса, по которой идут свои: враг почудился.
+    if (!c.subject || past_s(c.last_noticed) > n_.fail_s) {
         const auto& attack = in_.squad.attack_from;
         const Vec3 goal = in_.squad.task.place;
         if (in_.squad.helpers_at && flat_distance(c.last_position, *in_.squad.helpers_at) < n_.own_near_m + c.position_error_m) return false;
