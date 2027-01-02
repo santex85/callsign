@@ -88,6 +88,7 @@ struct Numbers {
         check(notice_10m_s > 0.0f && notice_10m_s <= notice_100m_s && notice_100m_s <= notice_200m_s && notice_200m_s <= notice_300m_s,
               "дальнего нельзя замечать быстрее ближнего");
         check(sharp_half_angle < blind_half_angle, "sharp_half_angle_deg должен быть меньше blind_half_angle_deg");
+        check(track_half_angle < sharp_half_angle, "track_half_angle_deg должен быть меньше sharp_half_angle_deg");
         check(starlight_lux > 0.0f && starlight_lux < full_sight_lux, "ночь должна быть темнее дня");
         check(starlight_sight_m > 0.0f && starlight_sight_m < 300.0f, "ночью нельзя видеть дальше, чем днём");
         check(still_factor > 0.0f && still_factor_night > 0.0f && moving_mps > 0.0f && track_interval_s > 0.0f &&
@@ -258,6 +259,7 @@ private:
         float half_width = 0.0f;  // поперёк взгляда
         float sector = 0.0f;  // 0..1, насколько он попадает в поле зрения
         bool followed = false;
+        float search = 1.0f;  // какую долю обычного времени его ищут
     };
 
     float sector(const Pose& self, Vec3 way) const {
@@ -300,7 +302,7 @@ private:
             const float still = 1.0f - std::min(length(target.body.velocity) / n_.moving_mps, 1.0f);
             // Берём фон, а не свет на цели: иначе освещённого могли бы замечать хуже, чем тёмного.
             const float dark = darkness(daylight(in.world.environment));
-            mean_s = notice_s(apparent) * mix(1.0f, mix(n_.still_factor, n_.still_factor_night, dark), still);
+            mean_s = std::max(notice_s(apparent) * mix(1.0f, mix(n_.still_factor, n_.still_factor_night, dark), still) * target.search, n_.track_interval_s);
         }
         return chance_over(in.clock.dt(), mean_s / (attention * target.sector));
     }
@@ -379,6 +381,24 @@ private:
         });
     }
 
+    // Где ищет взглядом: там, где помнит или слышал врага либо неизвестно кого. Своих он так не ищет.
+    std::vector<float> expected_by(const PerceptionInput& in, Vec3 eye) const {
+        std::vector<float> result;
+        if (!in.known) return result;
+        for (const Contact& contact : in.known->contacts) {
+            if (contact.side == in.self.side || contact.condition.value_or(Condition::Active) != Condition::Active) continue;
+            result.push_back(heading(contact.last_position - eye));
+        }
+        return result;
+    }
+    // Какую долю обычного времени ищет. Начинает с места, где помнит врага, и осматривает всё дальше вокруг.
+    // Поэтому время растёт с углом от этого места, а дальше sharp_half_angle память уже не помогает.
+    float search_share(const std::vector<float>& expected, Vec3 way) const {
+        float nearest = n_.sharp_half_angle;
+        for (const float direction : expected) nearest = std::min(nearest, angle_between(direction, heading(way)));
+        return std::max(nearest, n_.track_half_angle) / n_.sharp_half_angle;
+    }
+
     Vec3 misjudged(const Target& target, float range_error, Random& random) const {
         const float along = std::pow(1.0f + range_error, error(random));
         const float across = error(random) * n_.side_error;
@@ -393,6 +413,7 @@ private:
         const float background = daylight(environment);
         const float dark = darkness(background);
         const std::vector<Followed> followed = followed_by(in, eye);
+        const std::vector<float> expected = expected_by(in, eye);
         const float sight_m = n_.sight_limit_m * largest_size_ * (in.world.flares.empty() ? sight_scale(background) : 1.0f);
 
         // Быстрее этого не заметить никого. Почти всех соседей отсеивает уже это сравнение.
@@ -411,8 +432,10 @@ private:
                 result.push_back(SeenFighter{id, body.side, body.pose.position, beside_error_m, body.pose.stance, body.fired, body.condition});
                 return;
             }
-            if (!body.fired && draw >= at_best && (draw >= at_best_followed || !is_followed(id))) return;
+            if (!body.fired && draw >= at_best_followed) return;
             const Vec3 way = body.pose.position - eye;
+            const float search = body.side == in.self.side ? 1.0f : search_share(expected, way);
+            if (!body.fired && draw >= at_best && search >= 1.0f && !is_followed(id)) return;
             const float distance = length(way);
             if (distance > sight_m && !body.fired) return;
             const float in_sector = sector(in.self.pose, way);
@@ -421,7 +444,7 @@ private:
             const float turned = heading(way) - body.pose.facing_rad;
             const Target target{body, shape, way, distance,
                                 std::hypot(shape.half_width_m * std::cos(turned), shape.half_length_m * std::sin(turned)),
-                                in_sector, follows(followed, id, way)};
+                                in_sector, follows(followed, id, way), search};
 
             bool seen = false;
             float apparent = 0.0f;
