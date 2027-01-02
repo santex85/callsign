@@ -88,7 +88,7 @@ private:
     // Шум рядом, и там точно не свой: кто это, не знает, но сказать надо.
     bool is_noise(const Contact& c) const {
         if (!in_.squad.radio || c.subject || c.side == in_.self.side || c.condition.value_or(Condition::Active) != Condition::Active) return false;
-        if (c.position_error_m > n_.noise_error_m || flat_distance(c.last_position, in_.self.pose.position) > n_.noise_m) return false;
+        if (c.position_error_m > n_.noise_error_m || flat_distance(c.last_position, in_.self.pose.position) > n_.noise_m * factor(outlook(in_.character, in_.state).grasp, n_.trait_spread)) return false;  // новичок сомневается и молчит
         return past_s(c.last_noticed) <= n_.fresh_s && std::ranges::none_of(in_.knowledge.contacts, [&](const Contact& own) {
             return own.side == in_.self.side && flat_distance(own.last_position, c.last_position) <= own.position_error_m + c.position_error_m;
         });

@@ -206,7 +206,10 @@ private:
         for (const EventBody& event : in.own_events) {
             if (const auto* moment = std::get_if<LivedThrough>(&event)) {
                 const bool about_own = moment->kind == MomentKind::FriendFell || moment->kind == MomentKind::CommanderFell;
-                add_influence(state, moment->kind, skin * (about_own ? factor(in.character.care, influences_.people_differ) : 1.0f));
+                const float power = skin * (about_own ? factor(in.character.care, influences_.people_differ) : 1.0f);
+                add_influence(state, moment->kind, power);
+                // Упал свой или враг уже в окопе: пугает так же, как собственная рана, и ответить на это нечем.
+                if (about_own || moment->kind == MomentKind::EnemyBrokeIn) frighten(state, unit(scare(in.character, 1.0f, 1.0f) * fearfulness(in, state.occupied) * power), n_.fear_step_wound);
             } else if (const auto* order = std::get_if<OrderGiven>(&event)) {
                 set_voice(state, skin * order->calm * state.trust_in_commander);
             }

@@ -149,7 +149,8 @@ public:
         Random random = in.random;
         const float awake = std::pow(n_.awake_day_factor, std::max(in.state.hours_awake, 0.0f) / 24.0f);
         const float attention = awake * (1.0f - n_.fatigue_loss * std::clamp(in.state.fatigue, 0.0f, 1.0f)) *
-                                std::pow(n_.observation_factor, 2.0f * in.character.observation - 1.0f);
+                                factor(in.character.observation, n_.observation_factor) *
+                                factor(outlook(in.character, in.state).grasp, n_.observation_factor);  // опытный знает, на что смотреть и что слышит
         const Vec3 eye = eye_position(body_, in.self.pose);
         feel(in, random, result);
         hear(in, eye, std::min(attention, 1.0f), random, result);
