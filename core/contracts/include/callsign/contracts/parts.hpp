@@ -268,6 +268,7 @@ struct SquadPlan {
     std::uint8_t moving = 0;  // какая половина делает рывок сейчас или сделает следующей
     Vec3 start;               // откуда считать полосы движения
     Vec3 aim;                 // куда велел прикрывать
+    Tick aimed_at = 0;        // когда выбрал это место
     std::vector<std::uint8_t> half;  // половина каждого по порядку SquadSpec::members, пусто: не делил
     std::vector<float> lane_m;       // его полоса: насколько правее прямой от start к цели
     std::vector<ToldOrder> told;

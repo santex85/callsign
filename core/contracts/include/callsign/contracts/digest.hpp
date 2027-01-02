@@ -104,7 +104,7 @@ CALLSIGN_DIGEST(ToldOrder, order, at)
 CALLSIGN_DIGEST(Spoken::Matter, noticed, said)
 CALLSIGN_DIGEST(Spoken::Enemy, contact, matter, place)
 CALLSIGN_DIGEST(Spoken, enemies, wound, wounds, ammo, rounds)
-CALLSIGN_DIGEST(SquadPlan, phase, since, enemy_known, moving, start, aim, half, lane, told, spoken)
+CALLSIGN_DIGEST(SquadPlan, phase, since, enemy_known, moving, start, aim, aimed, half, lane, told, spoken)
 CALLSIGN_DIGEST(Event, cause, body)
 
 #undef CALLSIGN_DIGEST

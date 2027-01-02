@@ -84,13 +84,19 @@ private:
     // Своих, чьи выстрелы он слышит сбоку, командир часто помнит второй раз, как неизвестных.
     bool is_foe(const Contact& c) const {
         if (c.side) return *c.side != in_.self.side;
-        return c.fired_at_me && std::ranges::none_of(people_, [&](const auto& own) { return own && flat_distance(*own, c.last_position) < n_.own_near_m; });
+        return c.fired_at_me && std::ranges::none_of(in_.knowledge.contacts, [&](const Contact& own) {
+            return own.side == in_.self.side && flat_distance(own.last_position, c.last_position) < n_.own_near_m + own.position_error_m;
+        }) && flat_distance(in_.self.pose.position, c.last_position) >= n_.own_near_m;
+    }
+
+    bool is_known_foe(const Contact& c) const {
+        return is_foe(c) && c.confidence >= n_.enemy_confidence && (!c.condition || *c.condition == Condition::Active);
     }
 
     const Contact* nearest_enemy() const {
         const Contact* best = nullptr;
         for (const Contact& c : in_.knowledge.contacts) {
-            if (!is_foe(c) || c.confidence < n_.enemy_confidence || (c.condition && *c.condition != Condition::Active)) continue;
+            if (!is_known_foe(c)) continue;
             if (!best || flat_distance(c.last_position, in_.self.pose.position) < flat_distance(best->last_position, in_.self.pose.position)) best = &c;
         }
         return best;
@@ -117,14 +123,13 @@ private:
         if (plan_.phase == SquadPhase::Advance) {
             if (plan_.half.empty()) {  // только что узнал о враге
                 split();
-                plan_.aim = enemy ? enemy->last_position : goal_.place;
+                aim_at(enemy ? enemy->last_position : goal_.place);
                 plan_.since = in_.clock.tick;
             }
             if (past_s(plan_.since) < n_.assess_s * factor(in_.state.experience, 1.0f / n_.assess_experience)) return;
             enter(SquadPhase::Cover);
         }
-        // Враг сдвинулся чуть-чуть: прикрывающие бьют, куда начали.
-        if (enemy && flat_distance(enemy->last_position, plan_.aim) > n_.aim_keep_m) plan_.aim = enemy->last_position;
+        if (enemy && past_s(plan_.aimed_at) >= n_.repeat_s && !foe_near_aim()) aim_at(enemy->last_position);
         if (plan_.phase == SquadPhase::Cover && may_bound()) {
             enter(SquadPhase::Bound);
             send_half();
@@ -161,6 +166,18 @@ private:
 
     std::size_t my_index() const {
         return static_cast<std::size_t>(std::ranges::find(in_.squad.members, in_.self.id) - in_.squad.members.begin());
+    }
+
+    void aim_at(Vec3 place) {
+        plan_.aim = place;
+        plan_.aimed_at = in_.clock.tick;
+    }
+
+    // Место врага помнят неточно, оно прыгает, и врагов бывает несколько: пока там кто-то есть, прикрывающие бьют, куда начали.
+    bool foe_near_aim() const {
+        return std::ranges::any_of(in_.knowledge.contacts, [&](const Contact& c) {
+            return is_known_foe(c) && flat_distance(c.last_position, plan_.aim) <= n_.aim_keep_m + 2.0f * c.position_error_m;  // названо по такой же неточной памяти
+        });
     }
 
     bool runs(std::size_t i) const {

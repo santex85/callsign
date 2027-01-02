@@ -248,9 +248,24 @@ void Battle::hear_order(const OrderGiven& given) {
     inboxes_[index].own_events.push_back(given);
 }
 
+// Что сказали командир и бойцы, и каким стал план каждого.
+void Battle::take_words(std::size_t index) {
+    std::optional<CommandResult>& command = thoughts_[index].command;
+    if (!command) return;
+    plans_[index] = std::move(command->plan);
+    for (const OrderGiven& given : command->orders) {
+        check_order(given, setup_.squads[*squad_of_[index]]);
+        events_.push_back({bodies_[index].id, given});
+    }
+    for (const ReportGiven& given : command->reports) {
+        check_report(given, bodies_[index].id, setup_.squads[*squad_of_[index]]);
+        events_.push_back({bodies_[index].id, given});
+    }
+}
+
 std::optional<CommandResult> Battle::command(std::size_t index, const Thought& thought) const {
-    // Сдвиг на номер бойца, чтобы командиры думали вразнобой.
-    if (!squad_of_[index] || (clock_.tick + static_cast<Tick>(index)) % settings_.command_ticks != 0) return std::nullopt;
+    // Сдвиг на номер отделения, чтобы командиры думали вразнобой: отделения стоят подряд, и номера командиров кратны восьми.
+    if (!squad_of_[index] || (clock_.tick + static_cast<Tick>(*squad_of_[index])) % settings_.command_ticks != 0) return std::nullopt;
     const Body& body = bodies_[index];
     return parts_.squad->command({clock_, RandomSource(setup_.seed, clock_.tick).stream(RandomUse::Squad, body.id), body,
                                   minds_[index].character, thought.state, thought.knowledge, setup_.squads[*squad_of_[index]], plans_[index]});
@@ -568,17 +583,7 @@ void Battle::apply() {
     std::vector<Launch> launches;
 
     for (std::size_t i = 0; i < bodies_.size(); ++i) {
-        if (std::optional<CommandResult>& command = thoughts_[i].command) {
-            plans_[i] = std::move(command->plan);
-            for (const OrderGiven& given : command->orders) {
-                check_order(given, setup_.squads[*squad_of_[i]]);
-                events_.push_back({bodies_[i].id, given});
-            }
-            for (const ReportGiven& given : command->reports) {
-                check_report(given, bodies_[i].id, setup_.squads[*squad_of_[i]]);
-                events_.push_back({bodies_[i].id, given});
-            }
-        }
+        take_words(i);
         if (!moves_[i].acts) continue;
         Body& body = bodies_[i];
         Mind& mind = minds_[i];
