@@ -223,6 +223,41 @@ TEST_CASE("ошибочные числа и ошибки бойца доходя
     CHECK(page.find("\"known\":[[0,[[1,0,0,0,0,0,0,2,1]],[[-1,0,0,0,0,25,0,2,4000000000000000,4000000000000000]]]]") != std::string::npos);
 }
 
+TEST_CASE("приказ на странице тот же, что у бойца в голове, с командиром и причиной; неуслышанный отмечен отдельно") {
+    TempFile file;
+    sample::play_sample_battle(CALLSIGN_DATA_DIR, make_journal(file.path));
+    const auto record = open_record(file.path);
+    const Film film = viewer::collect_film(*record);
+    std::ptrdiff_t heard = 0, unheard = 0;
+    for (std::size_t n = 0; n + 1 < record->frame_count(); ++n) {
+        const RecordedFrame frame = record->read(n);
+        for (const Event& event : frame.events) {
+            const auto* given = std::get_if<OrderGiven>(&event.body);
+            if (!given) continue;
+            const Tick next = frame.clock.tick + 1;
+            CAPTURE(next);
+            const Order mind = record->read(n + 1).minds[given->target.value].order;
+            const viewer::Row& seen = at(film.fighters[given->target.value].order, next);
+            CHECK(seen[1] == static_cast<int>(mind.kind));
+            CHECK(close(seen[2], mind.place.x, 100));
+            // В учебном бое каждый приказ новый, поэтому по голове бойца видно, услышал ли он.
+            if (mind.kind == given->order.kind && mind.place == given->order.place) {
+                ++heard;
+                CHECK(seen[6] == event.cause->value);
+                CHECK(seen[7] == static_cast<int>(given->reason));
+            } else {
+                ++unheard;
+                CHECK(std::ranges::count_if(film.marks, [&](const viewer::Mark& m) {
+                    return m.kind == Happening::Unheard && m.tick == frame.clock.tick && m.target == given->target;
+                }) == 1);
+            }
+        }
+    }
+    CHECK(heard == 11);
+    CHECK(unheard == 2);
+    CHECK(std::ranges::count(film.marks, Happening::Unheard, &viewer::Mark::kind) == unheard);
+}
+
 TEST_CASE("учебный бой: у каждого решения есть причина и отвергнутый вариант") {
     TempFile file;
     sample::play_sample_battle(CALLSIGN_DATA_DIR, make_journal(file.path));

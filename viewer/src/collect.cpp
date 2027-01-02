@@ -62,7 +62,7 @@ std::vector<std::int64_t> numbers(const Threat& t) {
 
 class Collector {
 public:
-    explicit Collector(Film& film) : film_(film) { film_.fighters.resize(film_.setup.fighters.size()); }
+    explicit Collector(Film& film) : film_(film), voices_(film.setup.fighters.size()) { film_.fighters.resize(film_.setup.fighters.size()); }
 
     // Кадр из записи или прямо из цикла боя.
     template <class AnyFrame>
@@ -78,7 +78,7 @@ public:
             film_.fighters.at(record.fighter.value).choices.push_back(std::move(choice));
         }
         for (std::size_t i = 0; i < frame.bodies.size(); ++i) {
-            add_fighter(film_.fighters.at(i), frame.bodies[i], frame.minds[i], tick, decided[i] || tick % known_every == 0);
+            add_fighter(film_.fighters.at(i), frame.bodies[i], frame.minds[i], voices_[i], tick, decided[i] || tick % known_every == 0);
         }
         for (const Event& event : frame.events) add_event(event, frame, tick);
         for (const Projectile& p : frame.projectiles) {
@@ -91,6 +91,12 @@ public:
 private:
     static constexpr Tick known_every = 5;
 
+    // Кто отдал бойцу последний услышанный приказ и почему.
+    struct Voice {
+        std::int64_t from = -1;
+        OrderReason reason = OrderReason::None;
+    };
+
     std::size_t text(const std::string& line) {
         const auto [found, added] = numbers_.try_emplace(line, film_.texts.size());
         if (added) film_.texts.push_back(line);
@@ -98,7 +104,7 @@ private:
     }
     Option option(const Decision& d) { return {d.keep_current, d.action, d.score, text(d.reason.text), d.reason.arguments}; }
 
-    static void add_fighter(FighterFilm& film, const Body& body, const Mind& mind, Tick tick, bool take_known) {
+    static void add_fighter(FighterFilm& film, const Body& body, const Mind& mind, const Voice& voice, Tick tick, bool take_known) {
         const Pose& pose = body.pose;
         film.body.put({tick, centimeters(pose.position.x), centimeters(pose.position.y), centimeters(pose.position.z),
                        degrees(pose.facing_rad), static_cast<int>(pose.stance), pose.exposed, static_cast<int>(body.condition)});
@@ -110,7 +116,7 @@ private:
                         rounded(s.hours_awake, 10.0)});
         const Order& order = mind.order;
         film.order.put({tick, static_cast<int>(order.kind), centimeters(order.place.x), centimeters(order.place.y),
-                        centimeters(order.radius_m), static_cast<int>(order.risk)});
+                        centimeters(order.radius_m), static_cast<int>(order.risk), voice.from, static_cast<int>(voice.reason)});
         if (film.wounds.empty() ? !s.wounds.empty() : !same(film.wounds.back().wounds, s.wounds)) {
             film.wounds.push_back({tick, s.wounds});
         }
@@ -159,8 +165,16 @@ private:
                 mark.detail = rounded(static_cast<float>(film_.catalog.flares.at(body.type.value).numbers.at("burn_time_s").value),
                                       film_.ticks_per_second);
             } else if constexpr (std::is_same_v<T, OrderGiven>) {
-                mark.kind = Happening::Voice;
-                mark.place = body.from;
+                // Приказ доходит на следующем шаге, по тому же правилу, что в Battle::hear_order.
+                const Body& target = frame.bodies[body.target.value];
+                const bool active = target.condition == Condition::Active;
+                if (active && length(target.pose.position - body.from) <= body.audible_radius_m) {
+                    voices_[body.target.value] = {event.cause ? std::int64_t{event.cause->value} : -1, body.reason};
+                    return;
+                }
+                mark.kind = Happening::Unheard;
+                mark.item = static_cast<int>(body.order.kind);
+                mark.detail = active ? 0 : 1;
             } else {
                 static_assert(std::is_same_v<T, Sound>, "новое событие: решить, как его показать");
                 mark.place = body.origin;
@@ -180,6 +194,7 @@ private:
     }
 
     Film& film_;
+    std::vector<Voice> voices_;
     std::map<std::string, std::size_t> numbers_;
 };
 

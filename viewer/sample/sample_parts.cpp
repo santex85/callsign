@@ -141,6 +141,22 @@ struct Prompter final : DecisionPart {
     }
 };
 
+struct Leader final : SquadPart {
+    std::shared_ptr<const Script> script;
+    explicit Leader(std::shared_ptr<const Script> script_) : script(std::move(script_)) {}
+
+    CommandResult command(const CommandInput& in) const override {
+        CommandResult result;
+        for (const ScriptedOrder& o : script->orders) {
+            const double late_s = in.clock.seconds() - static_cast<double>(o.at_s);
+            if (o.from == in.self.id && late_s >= 0.0 && late_s < 1.0) {
+                result.orders.push_back({o.target, o.order, in.self.pose.position, 50.0f, o.reason});
+            }
+        }
+        return result;
+    }
+};
+
 struct Hands final : Actions {
     const Terrain& land;
     Catalog catalog;
@@ -355,6 +371,7 @@ Parts make_sample_parts(const MapDesc& map, const Catalog& catalog, std::shared_
     parts.knowledge = std::make_unique<Memory>(catalog.weapons);
     parts.state = std::make_unique<Nerves>();
     parts.decision = std::make_unique<Prompter>(script);
+    parts.squad = std::make_unique<Leader>(script);
     parts.actions = std::make_unique<Hands>(land, catalog, script);
     parts.ballistics = std::make_unique<Flight>(land, catalog, std::move(script));
     return parts;

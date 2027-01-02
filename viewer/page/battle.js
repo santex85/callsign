@@ -1,8 +1,11 @@
 // Бой из записи или тот, что ещё идёт: что было в любой миг. Здесь только счёт, без рисования.
 'use strict';
 
-const MARK = {shot: 0, nearMiss: 1, hit: 2, explosion: 3, incoming: 4, voice: 5, reload: 6, selfAid: 7, flare: 8};
+const MARK = {shot: 0, nearMiss: 1, hit: 2, explosion: 3, incoming: 4, voice: 5, reload: 6, selfAid: 7, flare: 8, unheard: 9};
 const OUT = {active: 0, down: 1, dead: 2};
+const ORDER = {take: 1, hold: 2, cover: 3};
+const REASON = {none: 0, enemyQuiet: 3};
+const RUSH = 'рывок';
 const ACTION_WITH_TARGET = [1, 3, 4, 6];  // перейти, выглянуть, стрелять, бросить гранату
 
 // Номер последней строки не позже tick, или -1.
@@ -53,8 +56,9 @@ function openBattle(film) {
     arguments: Array.from({length: o[7].length / 2}, (_, i) => ({name: words.argument[o[7][2 * i]], weight: real(o[7][2 * i + 1]) / 100})),
   });
   const fighters = film.fighters.map(f => ({
-    ...f, body: unpack([], 8), ammo: unpack([], 5), state: unpack([], 10), order: unpack([], 6), wounds: [], activity: [], known: [], choices: [],
+    ...f, body: unpack([], 8), ammo: unpack([], 5), state: unpack([], 10), order: unpack([], 8), squad: -1, wounds: [], activity: [], known: [], choices: [],
   }));
+  film.squads.forEach((s, n) => s.members.forEach(i => { fighters[i].squad = n; }));
   const TRACKS = ['body', 'ammo', 'state', 'order'], LISTS = ['wounds', 'activity', 'choices'];
   const listAt = (list, tick) => list[lastAt(list.length, i => list[i][0], tick)];
   const marks = [], flights = [];
@@ -97,7 +101,8 @@ function openBattle(film) {
   // Страницу открыли посреди боя: кто кого узнал первым и кто первым выстрелил, ей уже неизвестно.
   const late = film.first_tick > 0;
   const important = [];
-  const seen = {until: late ? film.first_tick : -1, met: [late, late], shot: [late, late], burst: new Map()};
+  const seen = {until: late ? film.first_tick : -1, met: [late, late], shot: [late, late], burst: new Map(), leader: film.squads.map(s => (late ? null : s.members[0])), said: []};
+  const crowd = fighters.length > 30;
 
   const battle = {
     film, words, fighters, marks, flights, perSecond, lastTick: film.last_tick,
@@ -156,7 +161,60 @@ function openBattle(film) {
     },
     order(i, tick) {
       const t = fighters[i].order, r = t.at(tick);
-      return {kind: t.get(r, 1), x: t.get(r, 2) / 100, y: t.get(r, 3) / 100, radius: t.get(r, 4) / 100, risk: t.get(r, 5)};
+      return {kind: t.get(r, 1), x: t.get(r, 2) / 100, y: t.get(r, 3) / 100, radius: t.get(r, 4) / 100, risk: t.get(r, 5),
+        from: t.get(r, 6), reason: t.get(r, 7), since: t.get(r, 0)};  // from -1: дан до боя
+    },
+
+    // --- Отделение. Кто командует и у кого какой приказ, видно по услышанным приказам ---
+    // Командует тот, кого услышали последним, а пока никого, первый по старшинству.
+    commander(squad, tick) {
+      const {members} = film.squads[squad];
+      let last = null;
+      for (const i of members) {
+        const o = battle.order(i, tick);
+        if (o.from >= 0 && (!last || o.since > last.since)) last = o;
+      }
+      return last ? last.from : members[0];
+    },
+    // Приказ одним словом. Рывок это «занять», когда командир счёл, что враг притих.
+    orderWord: o => (o.kind === ORDER.take ? (o.reason === REASON.enemyQuiet ? RUSH : 'идти к месту') : words.order[o.kind]),
+    // Что велено бойцу отделения: cover прикрывать, go идти, null остальное. Делает ли он это, видно по его решению.
+    role(i, tick) {
+      if (fighters[i].squad < 0 || battle.pose(i, tick).condition !== OUT.active) return null;
+      const {kind} = battle.order(i, tick);
+      return kind === ORDER.cover ? 'cover' : kind === 0 || kind === ORDER.hold ? null : 'go';
+    },
+    whyOrder: reason => (reason === REASON.none ? 'не названа' : words.why_order[reason]),
+    // Кому что велено, одинаковые приказы вместе. deaf: последнего приказа не услышал. out: выбыли.
+    groups(squad, tick) {
+      const groups = new Map(), out = [], deaf = [];
+      for (const i of film.squads[squad].members) {
+        if (battle.pose(i, tick).condition !== OUT.active) {
+          out.push(i);
+          continue;
+        }
+        const o = battle.order(i, tick), word = battle.orderWord(o), key = word + o.reason;
+        if (!groups.has(key)) groups.set(key, {word, role: battle.role(i, tick), reason: o.from < 0 ? null : battle.whyOrder(o.reason), who: []});
+        groups.get(key).who.push(i);
+        // Неуслышанное командир повторяет раз в десять секунд: старше двенадцати уже не новость.
+        if (between(marks, tick - 12 * perSecond, tick).some(m => m.kind === MARK.unheard && m.target === i && m.tick >= o.since)) deaf.push(i);
+      }
+      return {groups: [...groups.values()], out, deaf};
+    },
+    // Приказы, услышанные позже after, по времени: одно и то же нескольким бойцам это один приказ.
+    spoken(squad, after) {
+      const list = new Map();
+      for (const i of film.squads[squad].members) {
+        const t = fighters[i].order;
+        for (let r = Math.max(0, t.at(after) + 1); r < t.count; ++r) {
+          const o = battle.order(i, t.get(r, 0));
+          if (o.from < 0) continue;
+          const key = [o.since, o.from, battle.orderWord(o), o.reason].join();
+          if (!list.has(key)) list.set(key, {tick: o.since, from: o.from, word: battle.orderWord(o), why: battle.whyOrder(o.reason), who: []});
+          list.get(key).who.push(i);
+        }
+      }
+      return [...list.values()].sort((a, b) => a.tick - b.tick);
     },
     wounds(i, tick) {
       return (listAt(fighters[i].wounds, tick) || [0]).slice(1).map(w => ({region: w[0], severity: real(w[1]), bleeding: real(w[2])}));
@@ -234,10 +292,15 @@ function openBattle(film) {
         if (m.target === i && m.kind === MARK.nearMiss) add(m.tick, 'Прошло рядом: ' + item(m), true);
         else if (m.target === i && m.kind === MARK.hit) add(m.tick, 'Ранение: ' + words.region[m.detail] + ', ' + item(m), false);
         else if (m.target === i && m.kind === MARK.selfAid) add(m.tick, 'Перевязался', false);
+        else if (m.target === i && m.kind === MARK.unheard) add(m.tick, 'Не услышал приказ: ' + words.order[m.item] + (m.detail ? ', не в строю' : ', далеко'), false);
         else if (m.cause === i && m.kind === MARK.shot) add(m.tick, 'Стреляет: ' + item(m), true);
         else if (m.cause === i && m.kind === MARK.explosion) add(m.tick, 'Взрыв: ' + item(m), false);
         else if (m.cause === i && m.kind === MARK.reload) add(m.tick, 'Перезаряжает', true);
         else if (m.cause === i && m.kind === MARK.voice) add(m.tick, 'Кричит', true);
+      }
+      for (const o of f.squad < 0 ? [] : battle.spoken(f.squad, battle.firstTick - 1)) {
+        if (o.from === i) add(o.tick, 'Приказал: ' + o.word + '. Кому: ' + battle.names(o.who) + '. Причина: ' + o.why, false);
+        else if (o.who.includes(i)) add(o.tick, 'Услышал приказ: ' + o.word + '. Командир ' + fighters[o.from].name + ', причина: ' + o.why, false);
       }
       const changes = (track, column, names) => {
         for (let r = 1; r < track.count; ++r) {
@@ -309,6 +372,19 @@ function openBattle(film) {
           if (now > f.state.get(r - 1, 3)) add(f.state.get(r, 0), i, 'Срыв: ' + words.fear[now]);
         }
       });
+      // В большом бою приказов сотни, они заслонили бы всё остальное. Там они видны в отделении.
+      film.squads.forEach((_, n) => {
+        for (const o of crowd ? [] : battle.spoken(n, after)) {
+          if (seen.leader[n] !== null && seen.leader[n] !== o.from) add(o.tick, o.from, 'Теперь командует отделением');
+          seen.leader[n] = o.from;
+          // Повторы и «снова прикрывать» после рывка не новость.
+          const again = o.word === seen.said[n] || (o.word === words.order[ORDER.cover] && seen.said[n] === RUSH);
+          if (again && o.word !== RUSH) continue;
+          seen.said[n] = o.word;
+          add(o.tick, o.from, 'Приказал: ' + o.word + '. Кому: ' + battle.names(o.who) + '. Причина: ' + o.why);
+          list[list.length - 1].start = 'Приказал: ' + o.word;
+        }
+      });
       list.sort((a, b) => a.tick - b.tick);
       for (const h of list) (fighters[h.who].important ||= []).push(h);
       for (const h of list) important.push(h);
@@ -333,6 +409,8 @@ function openBattle(film) {
       });
       return sum;
     },
+
+    names: who => who.map(i => fighters[i].name).join(', '),
 
     // --- Слова о бойце, одинаковые в списке, колонке и на карте ---
     // «в 12 м на северо-восток»: два похожих варианта иначе не различить.
@@ -393,6 +471,11 @@ function openBattle(film) {
       const name = words.order[o.kind];
       return name.charAt(0).toUpperCase() + name.slice(1) + (o.kind === 0 ? '' :
         ': место ' + battle.whereText(battle.pose(i, tick), o) + ', радиус ' + metersText(o.radius) + '. Предел риска: ' + words.risk[o.risk]);
+    },
+
+    orderWhy(i, tick) {
+      const o = battle.order(i, tick);
+      return o.from < 0 ? 'Дан до боя' : 'Приказал ' + fighters[o.from].name + ' в ' + battle.clock(o.since) + '. Причина: ' + battle.whyOrder(o.reason);
     },
 
     marksBetween: (from, to) => between(marks, from, to),  // позже from, не позже to

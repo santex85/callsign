@@ -206,4 +206,40 @@ assert.equal(battle.whereText({x: 10, y: 10}, {x: 20, y: 20}), 'в 14 м на с
 assert.equal(battle.whereText({x: 10, y: 10}, {x: 10, y: 5}), 'в 5,0 м на юг');
 assert.match(battle.orderText(flint, 0), /^Занять: место в 24 м на запад, радиус 8,0 м\. Предел риска: обычный риск$/);
 assert.match(battle.optionText(number('Г'), second(40), why('Г', 40).rejected[0]), /^Стрелять, в 32 м на запад$/);
+
+// Отделение: кто командует, кому что велено и почему.
+const [ours, theirs] = [0, 1];
+const split = (squad, s) => battle.groups(squad, second(s)).groups.map(g => [g.word, g.role, battle.names(g.who), g.reason]);
+assert.deepEqual(split(ours, 20), [['идти к месту', 'go', 'А, Б, В, Г', null]]);
+assert.deepEqual(split(ours, 62), [['идти к месту', 'go', 'А, В', null], ['рывок', 'go', 'Б', 'враг притих, можно сделать рывок'],
+  ['прикрывать', 'cover', 'Г', 'прикрыть рывок остальных']]);
+assert.match(battle.orderWhy(number('Б'), second(62)), /^Приказал А в 1:01\. Причина: враг притих, можно сделать рывок$/);
+assert.equal(battle.orderWhy(number('Б'), 0), 'Дан до боя');
+assert.equal(battle.commander(theirs, 0), number('Противник 1'));
+// Тяжело раненный и убитый приказа отойти не услышали. Причину командир не назвал.
+assert.deepEqual(split(theirs, 84), [['разведать', 'go', 'Противник 1', null], ['отойти', 'go', 'Противник 2', 'не названа']]);
+assert.equal(battle.names(battle.groups(theirs, second(84)).out), 'Противник 3, Противник 4');
+assert.ok(battle.events(number('Противник 3')).some(e => e.text === 'Не услышал приказ: отойти, не в строю'));
+assert.ok(battle.events(number('Б')).some(e => e.text.startsWith('Услышал приказ: рывок. Командир А')));
+assert.ok(battle.events(number('А')).some(e => e.text.startsWith('Приказал: рывок. Кому: Б.')));
+const orders = list => list.filter(h => /^(Приказал|Теперь командует)/.test(h.text)).map(h => [battle.clock(h.tick), battle.fighters[h.who].name, h.start]);
+assert.deepEqual(orders(important), [['0:24', 'Противник 1', 'Приказал: прикрывать'], ['0:26', 'Противник 1', 'Приказал: рывок'],
+  ['0:28', 'А', 'Приказал: прикрывать'], ['1:01', 'А', 'Приказал: рывок'], ['1:22', 'Противник 1', 'Приказал: отойти'], ['1:30', 'А', 'Приказал: идти к месту']]);
+
+// Сменился командир: в строю, но далеко, приказа не услышал. Бой без отделений показывается как раньше.
+{
+  const row = [second(70), 2, 0, 0, 0, 0, number('В') + 1, 0];  // после приказа, данного до боя: разницы с прошлой строкой
+  const taken = changed(f => {
+    f.fighters[number('Г')].order = [...f.fighters[number('Г')].order.slice(0, 8), ...row];
+    f.marks = [[second(71), MARK.unheard, number('В'), number('Б'), 3, 0, 0, 0]];
+  });
+  assert.equal(taken.commander(ours, second(69)), number('А'));
+  assert.equal(taken.commander(ours, second(72)), number('В'));
+  assert.ok(taken.highlights().some(h => h.who === number('В') && h.text === 'Теперь командует отделением'));
+  assert.deepEqual(taken.groups(ours, second(72)).deaf, [number('Б')]);
+  assert.deepEqual(taken.groups(ours, second(84)).deaf, []);
+  const alone = changed(f => { f.squads = []; });
+  assert.deepEqual(orders(alone.highlights()), []);
+  assert.equal(alone.role(number('Г'), second(62)), null);
+}
 console.log('страница в порядке');

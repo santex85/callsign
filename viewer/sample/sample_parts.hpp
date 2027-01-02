@@ -32,10 +32,20 @@ struct ScriptedMistake {
     FighterId about;
 };
 
+// Командир говорит приказ. Он думает раз в секунду, поэтому скажет не позже чем через секунду после at_s.
+struct ScriptedOrder {
+    float at_s = 0.0f;
+    FighterId from;
+    FighterId target;
+    Order order;
+    OrderReason reason = OrderReason::None;
+};
+
 struct Script {
     std::vector<std::vector<Cue>> cues;  // по бойцам, время растёт
     std::vector<ScriptedWound> wounds;
     std::vector<ScriptedMistake> mistakes;
+    std::vector<ScriptedOrder> orders;
 };
 
 // Части, которые играют по расписанию. Журнал подставляет тот, кто зовёт.
