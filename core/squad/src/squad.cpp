@@ -784,9 +784,9 @@ private:
         return !bullets_near() && (!in_.squad.rally || std::ranges::none_of(pic_.dangers, [&](const Picture::Danger& d) { return !is_pinned(d, patience) && sees_way(d); }));
     }
 
-    // Давно молчит: пусто или выбит. Недавно шевелился: молчать должен под нашим огнём.
+    // Знакомый давно молчит: выбит или ушёл. Про показанный окоп, который молчит с начала, ничего не известно: его тоже держать под огнём. Недавно шевелился: должен молчать под нашим огнём не меньше, чем длится рывок.
     bool is_pinned(const Picture::Danger& d, float patience) const {
-        return d.alive_s > n_.lively_s || (d.alive_s > n_.quiet_s * patience && is_under_fire(d));
+        return (d.known && d.alive_s > n_.lively_s) || (d.alive_s > n_.bound_s * patience && is_under_fire(d));
     }
 
     bool sees_way(const Picture::Danger& d) const {
