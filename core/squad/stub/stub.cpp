@@ -5,7 +5,7 @@ namespace {
 
 class Stub final : public SquadPart {
 public:
-    std::vector<OrderGiven> command(const CommandInput&) const override { return {}; }
+    CommandResult command(const CommandInput&) const override { return {}; }
 };
 
 }  // namespace

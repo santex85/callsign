@@ -122,7 +122,7 @@ private:
         bool search = false;
         bool search_near = false;  // хватило ли места в шаге и на второй, ближний поиск
         std::vector<CoverSpot> found;
-        std::vector<OrderGiven> orders;  // что сказал, если командует
+        std::optional<CommandResult> command;  // пусто: командовать не спрашивали
     };
 
     // Кто на этом шаге действует.
@@ -135,8 +135,9 @@ private:
     };
 
     void deliver_events();
-    void hear_order(const OrderGiven& given);
-    std::vector<OrderGiven> command(std::size_t index, const Thought& thought) const;
+    void hear_order(const OrderGiven& given, FighterId speaker);
+    void give_orders(std::size_t index);
+    std::optional<CommandResult> command(std::size_t index, const Thought& thought) const;
     Thought notice(std::size_t index) const;
     CoverNeed cover_need(const CoverMemory& memory, const Thought& thought, Vec3 position) const;
     void share_cover_searches();
@@ -165,6 +166,8 @@ private:
     std::vector<Mind> minds_;
     std::vector<Schedule> schedules_;
     std::vector<std::optional<std::size_t>> squad_of_;  // номер отделения каждого бойца
+    std::vector<SquadPlan> plans_;  // план каждого бойца, если командует он
+    std::vector<CommandVoice> voices_;  // чей командный голос каждый слышал последним
     std::vector<CoverMemory> cover_memory_;
     Projectiles projectiles_;
     std::vector<Event> events_;

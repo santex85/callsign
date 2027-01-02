@@ -70,16 +70,16 @@ struct FighterFilm {
     std::vector<Choice> choices;
 };
 
-enum class Happening : std::uint8_t { Shot, NearMiss, Hit, Explosion, Incoming, Voice, Reload, SelfAid, Flare };
+enum class Happening : std::uint8_t { Shot, NearMiss, Hit, Explosion, Incoming, Voice, Reload, SelfAid, Flare, TookCommand };
 
 struct Mark {
     Tick tick = 0;
     Happening kind = Happening::Shot;
     std::optional<FighterId> cause;
     std::optional<FighterId> target;
-    std::int64_t item = -1;  // номер оружия, у Flare номер осветительной мины
+    std::int64_t item = -1;  // номер оружия, у Flare номер осветительной мины, у TookCommand прежний командир
     Vec3 place;
-    std::int64_t detail = 0;  // Hit: часть тела; Flare: сколько шагов горит
+    std::int64_t detail = 0;  // Hit: часть тела; Flare: сколько шагов горит; TookCommand: почему, CommanderLost
 };
 
 // Отрезок, который снаряд пролетел за шаг.

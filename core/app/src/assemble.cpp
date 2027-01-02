@@ -16,6 +16,7 @@
 #include "callsign/navigation/stub.hpp"
 #include "callsign/perception/perception.hpp"
 #include "callsign/perception/stub.hpp"
+#include "callsign/squad/squad.hpp"
 #include "callsign/squad/stub.hpp"
 #include "callsign/state/state.hpp"
 #include "callsign/state/stub.hpp"
@@ -65,7 +66,9 @@ Parts assemble_parts(const AssemblyInput& input) {
     parts.state = input.data_dir.empty() ? make_stub_state() : make_state(input.catalog, part_numbers(input, "state"));
     // Без папки данных нет чисел, взвешивать нечем: боец только ждёт.
     parts.decision = input.data_dir.empty() ? make_stub_decision() : make_decision(input.catalog, part_numbers(input, "decision"));
-    parts.squad = make_stub_squad();
+    // Без папки данных нет чисел: командир молчит.
+    parts.squad = input.data_dir.empty() ? make_stub_squad()
+                                         : make_squad(*parts.terrain, *parts.navigation, input.catalog.body, part_numbers(input, "squad"));
     // Навигация стоит раньше: действия на неё ссылаются. Без папки данных нет чисел, и боец только ждёт.
     parts.actions = make_actions(*parts.terrain, *parts.navigation, input.catalog, part_numbers(input, "actions"));
     parts.ballistics = make_ballistics(*parts.terrain, input.catalog, part_numbers(input, "ballistics"));

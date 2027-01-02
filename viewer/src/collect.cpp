@@ -161,6 +161,11 @@ private:
             } else if constexpr (std::is_same_v<T, OrderGiven>) {
                 mark.kind = Happening::Voice;
                 mark.place = body.from;
+            } else if constexpr (std::is_same_v<T, TookCommand>) {
+                mark.kind = Happening::TookCommand;
+                mark.item = body.after.value;
+                mark.detail = static_cast<int>(body.why);
+                mark.place = frame.bodies[event.cause->value].pose.position;
             } else {
                 static_assert(std::is_same_v<T, Sound>, "новое событие: решить, как его показать");
                 mark.place = body.origin;

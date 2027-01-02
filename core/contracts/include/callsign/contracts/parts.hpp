@@ -234,6 +234,38 @@ public:
 
 // --- Отделение ---
 
+enum class SquadPhase : std::uint8_t { Advance, Cover, Bound };
+
+// Что командир кому сказал в последний раз.
+struct ToldOrder {
+    Order order;
+    Tick at = -1;  // -1: ещё ничего
+};
+
+// План в голове командира. Хранит его цикл, у каждого бойца свой: погиб командир, пропал и план.
+struct SquadPlan {
+    SquadPhase phase = SquadPhase::Advance;
+    Tick since = 0;          // с какого шага длится phase
+    Tick enemy_known = -1;   // когда в последний раз знал о враге, -1: не знал
+    std::uint8_t moving = 0;  // какая половина делает рывок сейчас или сделает следующей
+    Vec3 start;               // откуда считать полосы движения
+    Vec3 aim;                 // куда велел прикрывать
+    Tick aimed_at = 0;        // когда выбрал это место
+    std::vector<std::uint8_t> half;  // половина каждого по порядку SquadSpec::members, пусто: не делил
+    std::vector<float> lane_m;       // его полоса: насколько правее прямой от start к цели
+    std::vector<ToldOrder> told;
+    // Это помнит каждый, а не только командир.
+    std::uint32_t leader = 0;  // кого считает командиром, номер в SquadSpec::members
+    Tick leader_since = 0;     // когда в последний раз слышал его голос или стал ждать его голоса. 0: ещё не слышал
+    bool leader_heard = false;  // слышал его голос, а не только ждёт
+};
+
+// Голос командующего: кто из своего отделения последним отдавал при бойце приказ, хотя бы и не ему.
+struct CommandVoice {
+    FighterId speaker;
+    Tick at = -1;  // -1: никого не слышал
+};
+
 // Только то, что знает сам боец, и состав отделения. Мира здесь нет намеренно, как и у решения.
 struct CommandInput {
     Clock clock;
@@ -243,14 +275,23 @@ struct CommandInput {
     const FighterState& state;
     const Knowledge& knowledge;
     const SquadSpec& squad;
+    const SquadPlan& plan;  // каким он вернул его в прошлый раз
+    CommandVoice voice = {};
+};
+
+struct CommandResult {
+    SquadPlan plan;
+    std::vector<OrderGiven> orders;
+    std::optional<TookCommand> took = {};  // только что решил, что командует он
 };
 
 // Цикл раз в секунду спрашивает каждого бойца отделения, который в строю. Командир ли он сейчас, решает эта часть
-// по тому, что он знает о старших. Не командир: пустой ответ.
+// по тому, что он знает о старших. Не командир: ни одного приказа,
+// а в плане только то, кого он считает командиром.
 class SquadPart {
 public:
     virtual ~SquadPart() = default;
-    virtual std::vector<OrderGiven> command(const CommandInput& input) const = 0;
+    virtual CommandResult command(const CommandInput& input) const = 0;
 };
 
 // --- Действия ---

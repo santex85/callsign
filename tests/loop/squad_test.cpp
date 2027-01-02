@@ -1,3 +1,4 @@
+#include <cmath>
 #include <functional>
 #include <stdexcept>
 
@@ -15,7 +16,7 @@ const Order stay{OrderKind::Hold, {1, 1, 0}, 5.0f, RiskLimit::SparePeople};
 struct ScriptedSquad final : SquadPart {
     std::function<std::vector<OrderGiven>(const CommandInput&)> script;
     explicit ScriptedSquad(std::function<std::vector<OrderGiven>(const CommandInput&)> s) : script(std::move(s)) {}
-    std::vector<OrderGiven> command(const CommandInput& in) const override { return script(in); }
+    CommandResult command(const CommandInput& in) const override { return {in.plan, script(in)}; }
 };
 
 struct WatchedDecision final : DecisionPart {
@@ -183,4 +184,83 @@ TEST_CASE("неверный состав отделения отвергаетс
     CHECK_THROWS_AS(starts({{{a, enemy}, {}}}), std::invalid_argument);
     CHECK_NOTHROW(starts({}, false));
     CHECK_THROWS_AS(starts({{{a, b}, {}}}, false), std::invalid_argument);
+}
+
+TEST_CASE("план командира доживает до следующего раза, и у каждого он свой") {
+    struct Counting final : SquadPart {
+        CommandResult command(const CommandInput& in) const override {
+            SquadPlan next = in.plan;
+            if (next.since > 0) CHECK(next.moving == in.self.id.value);
+            next.since += 1;
+            next.moving = static_cast<std::uint8_t>(in.self.id.value);
+            if (next.since < 3) return {next, {}};
+            return {next, {{in.self.id, stay, in.self.pose.position, 50.0f}}};
+        }
+    };
+    Parts parts = parts_with(order_once);
+    parts.squad = std::make_unique<Counting>();
+    Battle battle = battle_of(squad_of({at(0), at(10)}), std::move(parts));
+    battle.run_seconds(2.0);
+    CHECK(battle.minds()[1].order.kind == OrderKind::None);
+    battle.run_seconds(1.5);
+    CHECK(battle.minds()[1].order.kind == OrderKind::Hold);
+}
+
+TEST_CASE("голос командира слышит всё отделение рядом, даже если приказ не ему, а дальние и упавшие не слышат") {
+    std::vector<CommandVoice> heard(5);
+    FighterSpec down = at(5);
+    down.state.condition = Condition::Incapacitated;
+    Battle battle = battle_of(squad_of({at(0), at(10), at(50, stay), at(50.5f), down}), parts_with([&](const CommandInput& in) {
+        heard[in.self.id.value] = in.voice;
+        if (in.self.id.value != 0 || in.clock.tick > 20) return std::vector<OrderGiven>{};
+        return std::vector<OrderGiven>{{{1}, go, in.self.pose.position, 50.0f}};
+    }));
+    battle.run_seconds(3.0);
+    const Tick said = heard[1].at;
+    CHECK(said > 0);
+    CHECK(heard[1].speaker == FighterId{0});
+    CHECK(heard[2].at == said);
+    CHECK(battle.minds()[2].order.kind == OrderKind::Hold);  // слышал, но приказ не ему
+    CHECK(heard[0].at == -1);
+    CHECK(heard[3].at == -1);
+    CHECK(heard[4].at == -1);
+}
+
+TEST_CASE("смена командира попадает в события от имени того, кто её решил") {
+    struct Taking final : SquadPart {
+        CommandResult command(const CommandInput& in) const override {
+            CommandResult result{in.plan, {}};
+            if (in.self.id.value == 1 && in.clock.tick <= 20) result.took = TookCommand{{0}, CommanderLost::Silent};
+            return result;
+        }
+    };
+    Parts parts = parts_with(order_once);
+    parts.squad = std::make_unique<Taking>();
+    Battle battle = battle_of(squad_of({at(0), at(10)}), std::move(parts));
+    int count = 0;
+    for (int step = 0; step < 40; ++step) {
+        battle.step();
+        for (const Event& event : battle.events()) {
+            const auto* took = std::get_if<TookCommand>(&event.body);
+            if (!took) continue;
+            ++count;
+            CHECK(event.cause == FighterId{1});
+            CHECK(took->after == FighterId{0});
+        }
+    }
+    CHECK(count == 1);
+}
+
+TEST_CASE("приказ чужому, несуществующему бойцу или в место «не число» останавливает бой") {
+    const auto run = [](FighterId target, Vec3 place) {
+        BattleSetup setup = squad_of({at(0), at(10), at(20)});
+        setup.squads[0].members.pop_back();
+        battle_of(std::move(setup), parts_with([=](const CommandInput& in) {
+            return std::vector<OrderGiven>{{target, {OrderKind::Take, place, 5.0f}, in.self.pose.position, 50.0f}};
+        })).run_seconds(2.0);
+    };
+    CHECK_NOTHROW(run({1}, {1, 2, 0}));
+    CHECK_THROWS_AS(run({2}, {1, 2, 0}), std::logic_error);
+    CHECK_THROWS_AS(run({7}, {1, 2, 0}), std::logic_error);
+    CHECK_THROWS_AS(run({1}, {std::nanf(""), 2, 0}), std::logic_error);
 }

@@ -59,15 +59,37 @@ struct FlareLit {
     Vec3 position;
 };
 
+// Почему командир так приказал. Новые добавлять в конец: номера лежат в записях боёв.
+enum class OrderReason : std::uint8_t {
+    None,
+    NoEnemyKnown,  // врага не знает, ведёт всех к цели
+    PinEnemy,      // знает врага, сначала прижать его огнём
+    EnemyQuiet,    // враг притих, можно сделать рывок
+    CoverBound,    // другая половина бежит
+};
+
 // Приказ голосом одному бойцу. Услышит ли он, решает цикл: дальше audible_radius_m от говорящего слов не разобрать.
 struct OrderGiven {
     FighterId target;
     Order order;
     Vec3 from;  // где стоял говорящий
     float audible_radius_m = 0.0f;
+    OrderReason reason = OrderReason::None;
 };
 
-using EventBody = std::variant<ShotFired, NearMiss, Hit, Explosion, Sound, SelfAid, FlareLit, OrderGiven>;
+// Откуда боец взял, что прежнего командира больше нет. Новые добавлять в конец.
+enum class CommanderLost : std::uint8_t {
+    SeenFallen,  // видел, что он упал
+    Silent,      // давно не слышал его голоса
+};
+
+// Боец решил, что командует теперь он. Это его мнение: прежний командир мог быть жив. Сами бойцы этого события не получают.
+struct TookCommand {
+    FighterId after;  // кого считал командиром до этого
+    CommanderLost why = CommanderLost::SeenFallen;
+};
+
+using EventBody = std::variant<ShotFired, NearMiss, Hit, Explosion, Sound, SelfAid, FlareLit, OrderGiven, TookCommand>;
 
 // Событие с настоящим виновником. Виновника видит журнал, бойцам цикл отдаёт только body.
 struct Event {

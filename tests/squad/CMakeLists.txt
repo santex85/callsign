@@ -1,1 +1,1 @@
-callsign_add_tests(squad)
+callsign_add_tests(squad LINK callsign_data callsign_terrain callsign_navigation)

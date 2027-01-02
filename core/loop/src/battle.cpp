@@ -76,6 +76,15 @@ std::vector<std::optional<std::size_t>> squads_by_fighter(const BattleSetup& set
     return result;
 }
 
+// Командир приказывает только своему отделению.
+void check_order(const OrderGiven& given, const SquadSpec& squad) {
+    const std::string target = std::to_string(given.target.value);
+    if (std::ranges::find(squad.members, given.target) == squad.members.end()) {
+        throw std::logic_error("приказ бойцу " + target + ", а он не из этого отделения");
+    }
+    if (!is_finite(given.order.place) || !std::isfinite(given.order.radius_m)) throw std::logic_error("место в приказе бойцу " + target + " не число");
+}
+
 void check_position(const Body& body) {
     if (!is_finite(body.pose.position)) {
         throw std::logic_error("у бойца " + std::to_string(body.id.value) + " положение не число");
@@ -136,6 +145,8 @@ Battle::Battle(BattleSetup setup, Parts parts, const Catalog& catalog, LoopSetti
     }
     inboxes_.resize(count);
     thoughts_.resize(count);
+    plans_.resize(count);
+    voices_.resize(count);
     moves_.resize(count);
     std::stable_sort(setup_.scripted_launches.begin(), setup_.scripted_launches.end(),
                      [](const ScriptedLaunch& a, const ScriptedLaunch& b) { return a.tick < b.tick; });
@@ -186,7 +197,7 @@ void Battle::deliver_events() {
     std::vector<const Event*> sounds;
     for (const Event& event : events_) {
         if (const auto* given = std::get_if<OrderGiven>(&event.body)) {
-            hear_order(*given);
+            hear_order(*given, *event.cause);
             continue;
         }
         if (const auto target = event_target(event.body)) inboxes_.at(target->value).own_events.push_back(event.body);
@@ -207,22 +218,37 @@ void Battle::deliver_events() {
     });
 }
 
-// Не разобрал слов: остаётся с прежним приказом и о новом не знает.
-void Battle::hear_order(const OrderGiven& given) {
-    const std::size_t index = given.target.value;
-    const Body& body = bodies_.at(index);
-    const Vec3 apart = body.pose.position - given.from;
-    if (body.condition != Condition::Active || !(length(apart) <= given.audible_radius_m)) return;
-    minds_[index].order = given.order;
-    inboxes_[index].own_events.push_back(given);
+// Не разобрал слов: остаётся с прежним приказом и о новом не знает. Голос слышит всё отделение, приказ только тот, кому сказано.
+void Battle::hear_order(const OrderGiven& given, FighterId speaker) {
+    for (const FighterId id : setup_.squads[*squad_of_.at(speaker.value)].members) {
+        const std::size_t index = id.value;
+        const Body& body = bodies_[index];
+        const Vec3 apart = body.pose.position - given.from;
+        if (body.condition != Condition::Active || !(length(apart) <= given.audible_radius_m)) continue;
+        if (id != speaker) voices_[index] = {speaker, clock_.tick};
+        if (id != given.target) continue;
+        minds_[index].order = given.order;
+        inboxes_[index].own_events.push_back(given);
+    }
 }
 
-std::vector<OrderGiven> Battle::command(std::size_t index, const Thought& thought) const {
-    // Сдвиг на номер бойца, чтобы командиры думали вразнобой.
-    if (!squad_of_[index] || (clock_.tick + static_cast<Tick>(index)) % settings_.command_ticks != 0) return {};
+void Battle::give_orders(std::size_t index) {
+    std::optional<CommandResult>& command = thoughts_[index].command;
+    if (!command) return;
+    plans_[index] = std::move(command->plan);
+    if (command->took) events_.push_back({bodies_[index].id, *command->took});
+    for (const OrderGiven& given : command->orders) {
+        check_order(given, setup_.squads[*squad_of_[index]]);
+        events_.push_back({bodies_[index].id, given});
+    }
+}
+
+std::optional<CommandResult> Battle::command(std::size_t index, const Thought& thought) const {
+    // Сдвиг на номер отделения, чтобы командиры думали вразнобой: отделения стоят подряд, и номера командиров кратны восьми.
+    if (!squad_of_[index] || (clock_.tick + static_cast<Tick>(*squad_of_[index])) % settings_.command_ticks != 0) return std::nullopt;
     const Body& body = bodies_[index];
     return parts_.squad->command({clock_, RandomSource(setup_.seed, clock_.tick).stream(RandomUse::Squad, body.id), body,
-                                  minds_[index].character, thought.state, thought.knowledge, setup_.squads[*squad_of_[index]]});
+                                  minds_[index].character, thought.state, thought.knowledge, setup_.squads[*squad_of_[index]], plans_[index], voices_[index]});
 }
 
 // Закончил дело: решает, что дальше, не дожидаясь своей очереди. Три ограничения, чтобы не думать каждый шаг:
@@ -278,7 +304,7 @@ Battle::Thought Battle::notice(std::size_t index) const {
                                           thought.knowledge, mind.activity, inbox.own_events, body.side});
     if (thought.state.condition != Condition::Active) return thought;
 
-    thought.orders = command(index, thought);
+    thought.command = command(index, thought);
     const bool heard_order = std::ranges::any_of(inbox.own_events, [](const EventBody& e) { return std::holds_alternative<OrderGiven>(e); });
     const bool on_schedule = clock_.tick >= thought.schedule.next_think;
     thought.decides = on_schedule || sharp || heard_order || just_finished(mind, thought.schedule);
@@ -537,7 +563,7 @@ void Battle::apply() {
     std::vector<Launch> launches;
 
     for (std::size_t i = 0; i < bodies_.size(); ++i) {
-        for (const OrderGiven& given : thoughts_[i].orders) events_.push_back({bodies_[i].id, given});
+        give_orders(i);
         if (!moves_[i].acts) continue;
         Body& body = bodies_[i];
         Mind& mind = minds_[i];
@@ -596,6 +622,11 @@ std::uint64_t Battle::digest() const {
             d.all(spot.position, spot.stance, spot.gives, spot.path_length_m, spot.is_current, spot.can_return_fire, spot.saves_from);
         }
         for (const Threat& threat : m.threats) d.all(threat.type, threat.direction, threat.direction_error_rad);
+    }
+    // Пока командир молчит, бой тот же, что без отделений.
+    for (std::size_t i = 0; i < plans_.size(); ++i) {
+        if (!plans_[i].told.empty() || plans_[i].leader_since > 0) d.all(i, plans_[i]);
+        if (voices_[i].at >= 0) d.all(i, voices_[i].speaker, voices_[i].at);
     }
     return d.value();
 }
