@@ -388,11 +388,13 @@ private:
             const Vec3 place = here_ + flat(sound.direction) * *sound.distance_m;
             const float error = *sound.distance_m * std::hypot(sound.direction_error_rad, n_.heard_range_error);
             // Ошибку слуха берём от ближнего из двух: выстрел издалека не спутать с выстрелом товарища под боком.
-            const std::size_t who = best([&](const Contact& c) -> std::optional<float> {
-                if (!in_action(c)) return std::nullopt;
+            // Звук оттуда, где свой: это он. Иначе враг, которого боец давно потерял, «отзывался» бы шагами соседа.
+            const auto heard = [&](bool own) { return best([&](const Contact& c) -> std::optional<float> {
+                if (!in_action(c) || (own && c.side != in_.side)) return std::nullopt;
                 const float nearer = std::min(length(c.last_position - here_) / *sound.distance_m, 1.0f);
                 return place_misfit(c, place, error * nearer);
-            });
+            }); };
+            const std::size_t own = heard(true), who = own != nobody ? own : heard(false);
             Remembered& person = who == nobody ? meet({0, std::nullopt, std::nullopt, place, error, n_.sure_heard, in_.clock.tick, std::nullopt}) : people_[who];
             Contact& contact = person.contact;
             if (error < contact.position_error_m) {
