@@ -136,6 +136,7 @@ private:
 
     void deliver_events();
     void hear_order(const OrderGiven& given);
+    void give_orders(std::size_t index);
     std::optional<CommandResult> command(std::size_t index, const Thought& thought) const;
     Thought notice(std::size_t index) const;
     CoverNeed cover_need(const CoverMemory& memory, const Thought& thought, Vec3 position) const;

@@ -23,6 +23,10 @@ public:
         out_ << bracket;
         first_ = true;
     }
+    void open(std::string_view name, char bracket) {
+        key(name);
+        open(bracket);
+    }
     void close(char bracket) {
         out_ << bracket;
         first_ = false;
@@ -51,6 +55,11 @@ public:
         }
         out_ << '"';
     }
+    template <class T>
+    void field(std::string_view name, const T& value) {
+        key(name);
+        add(value);
+    }
     template <class... T>
     void list(const T&... values) {
         open('[');
@@ -71,8 +80,7 @@ constexpr Tick from_start = -1;  // вместо after: страница ещё 
 
 // Строки подряд, каждая разницей с прошлой: числа получаются короткими. Строки не позже after у страницы уже есть.
 void write_track(Json& json, std::string_view name, const Track& track, Tick after) {
-    json.key(name);
-    json.open('[');
+    json.open(name, '[');
     for (std::size_t i = 0; i < track.rows.size(); ++i) {
         if (track.rows[i][0] <= after) continue;
         for (std::size_t c = 0; c < track.rows[i].size(); ++c) {
@@ -126,8 +134,7 @@ void write_changes(Json& json, const FighterFilm& film, Tick after) {
     write_track(json, "ammo", film.ammo, after);
     write_track(json, "state", film.state, after);
     write_track(json, "order", film.order, after);
-    json.key("wounds");
-    json.open('[');
+    json.open("wounds", '[');
     for (const Wounds& w : film.wounds) {
         if (w.tick <= after) continue;
         json.open('[');
@@ -138,8 +145,7 @@ void write_changes(Json& json, const FighterFilm& film, Tick after) {
         json.close(']');
     }
     json.close(']');
-    json.key("activity");
-    json.open('[');
+    json.open("activity", '[');
     for (const Activity& a : film.activity) {
         if (a.tick <= after) continue;
         json.open('[');
@@ -154,8 +160,7 @@ void write_changes(Json& json, const FighterFilm& film, Tick after) {
         json.close(']');
     }
     json.close(']');
-    json.key("known");
-    json.open('[');
+    json.open("known", '[');
     const Known nothing;
     const Known* before = &nothing;
     for (const Known& k : film.known) {
@@ -171,8 +176,7 @@ void write_changes(Json& json, const FighterFilm& film, Tick after) {
         before = &k;
     }
     json.close(']');
-    json.key("choices");
-    json.open('[');
+    json.open("choices", '[');
     for (const Choice& choice : film.choices) {
         if (choice.tick <= after) continue;
         json.open('[');
@@ -188,12 +192,9 @@ void write_changes(Json& json, const FighterFilm& film, Tick after) {
 
 void write_fighter(Json& json, const FighterSpec& spec, const FighterFilm& film) {
     json.open('{');
-    json.key("name");
-    json.add(spec.name);
-    json.key("side");
-    json.add(static_cast<int>(spec.side));
-    json.key("weapon");
-    json.add(spec.loadout.weapon == WeaponId{} ? -1 : std::int64_t{spec.loadout.weapon.value});
+    json.field("name", spec.name);
+    json.field("side", static_cast<int>(spec.side));
+    json.field("weapon", spec.loadout.weapon == WeaponId{} ? -1 : std::int64_t{spec.loadout.weapon.value});
     json.key("character");
     const Character& c = spec.character;
     json.list(percent(c.composure), percent(c.discipline), percent(c.initiative), percent(c.care), percent(c.observation),
@@ -205,17 +206,12 @@ void write_fighter(Json& json, const FighterSpec& spec, const FighterFilm& film)
 void write_map(Json& json, const MapDesc& map) {
     const int width = map.tiles_x * map.tile_cells;
     const int height = map.tiles_y * map.tile_cells;
-    json.key("map");
-    json.open('{');
-    json.key("cell_mm");
-    json.add(rounded(map.cell_m, 1000.0));
-    json.key("width");
-    json.add(width);
-    json.key("height");
-    json.add(height);
+    json.open("map", '{');
+    json.field("cell_mm", rounded(map.cell_m, 1000.0));
+    json.field("width", width);
+    json.field("height", height);
     // Построчно с юга: высота в см, сколько раз подряд.
-    json.key("heights");
-    json.open('[');
+    json.open("heights", '[');
     std::int64_t last = 0;
     std::int64_t count = 0;
     for (int y = 0; y < height; ++y) {
@@ -237,8 +233,7 @@ void write_map(Json& json, const MapDesc& map) {
         json.add(count);
     }
     json.close(']');
-    json.key("obstacles");
-    json.open('[');
+    json.open("obstacles", '[');
     for (const Obstacle& o : map.obstacles) {
         json.list(centimeters(o.min.x), centimeters(o.min.y), centimeters(o.max.x), centimeters(o.max.y), centimeters(o.max.z),
                   static_cast<int>(o.material));
@@ -249,16 +244,14 @@ void write_map(Json& json, const MapDesc& map) {
 
 template <class Enum>
 void write_words(Json& json, std::string_view name, Enum last) {
-    json.key(name);
-    json.open('[');
+    json.open(name, '[');
     for (int i = 0; i <= static_cast<int>(last); ++i) json.add(word(static_cast<Enum>(i)));
     json.close(']');
 }
 
 template <class Item>
 void write_names(Json& json, std::string_view name, const std::vector<Item>& items) {
-    json.key(name);
-    json.open('[');
+    json.open(name, '[');
     for (const Item& item : items) json.add(item.name);
     json.close(']');
 }
@@ -292,16 +285,14 @@ void write_squads(Json& json, const std::vector<SquadSpec>& squads) {
 
 void write_events(Json& json, const Film& film, Tick after) {
     const auto who = [](const std::optional<FighterId>& id) { return id ? std::int64_t{id->value} : -1; };
-    json.key("marks");
-    json.open('[');
+    json.open("marks", '[');
     for (const Mark& m : film.marks) {
         if (m.tick <= after) continue;
         json.list(m.tick, static_cast<int>(m.kind), who(m.cause), who(m.target), m.item, centimeters(m.place.x),
                   centimeters(m.place.y), m.detail);
     }
     json.close(']');
-    json.key("flights");
-    json.open('[');
+    json.open("flights", '[');
     for (const Flight& f : film.flights) {
         if (f.tick <= after) continue;
         json.list(f.tick, f.weapon, centimeters(f.from.x), centimeters(f.from.y), centimeters(f.to.x), centimeters(f.to.y));
@@ -311,30 +302,19 @@ void write_events(Json& json, const Film& film, Tick after) {
 
 void write_film(Json& json, const Film& film) {
     json.open('{');
-    json.key("note");
-    json.add(film.note);
-    json.key("file");
-    json.add(film.file);
-    json.key("state");
-    json.add(word(film.state));
-    json.key("ticks_per_second");
-    json.add(film.ticks_per_second);
-    json.key("first_tick");
-    json.add(film.first_tick);
-    json.key("last_tick");
-    json.add(film.last_tick);
-    json.key("live");
-    json.add(film.live);
-    json.key("title");
-    json.add(film.title);
-    json.key("light");
-    json.add(percent(film.setup.environment.light));
-    json.key("haze_m");
-    json.add(rounded(film.setup.environment.haze_visibility_m, 1.0));
+    json.field("note", film.note);
+    json.field("file", film.file);
+    json.field("state", word(film.state));
+    json.field("ticks_per_second", film.ticks_per_second);
+    json.field("first_tick", film.first_tick);
+    json.field("last_tick", film.last_tick);
+    json.field("live", film.live);
+    json.field("title", film.title);
+    json.field("light", percent(film.setup.environment.light));
+    json.field("haze_m", rounded(film.setup.environment.haze_visibility_m, 1.0));
     write_map(json, film.setup.map);
 
-    json.key("words");
-    json.open('{');
+    json.open("words", '{');
     write_words(json, "action", ActionKind::BandageSelf);
     write_words(json, "phase", ActionPhase::Interrupted);
     write_words(json, "argument", Argument::Cover);
@@ -352,13 +332,11 @@ void write_film(Json& json, const Film& film) {
     write_names(json, "threat", film.catalog.threats);
     json.close('}');
 
-    json.key("texts");
-    json.open('[');
+    json.open("texts", '[');
     for (const std::string& line : film.texts) json.add(line);
     json.close(']');
 
-    json.key("fighters");
-    json.open('[');
+    json.open("fighters", '[');
     for (std::size_t i = 0; i < film.fighters.size(); ++i) write_fighter(json, film.setup.fighters[i], film.fighters[i]);
     json.close(']');
     write_squads(json, film.setup.squads);
@@ -372,18 +350,14 @@ void write_film(Json& json, const Film& film) {
 void write_film_part(const Film& film, Tick after, std::size_t texts_from, bool over, const StepTimes& times, std::ostream& out) {
     Json json(out);
     json.open('{');
-    json.key("last_tick");
-    json.add(film.last_tick);
-    json.key("over");
-    json.add(static_cast<int>(over));
+    json.field("last_tick", film.last_tick);
+    json.field("over", static_cast<int>(over));
     json.key("times");
     json.list(times.steps, times.total_us, times.longest_us, times.longest_tick, times.late, times.threads);
-    json.key("texts");
-    json.open('[');
+    json.open("texts", '[');
     for (std::size_t i = texts_from; i < film.texts.size(); ++i) json.add(film.texts[i]);
     json.close(']');
-    json.key("fighters");
-    json.open('[');
+    json.open("fighters", '[');
     for (const FighterFilm& f : film.fighters) {
         json.open('{');
         write_changes(json, f, after);
