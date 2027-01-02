@@ -6,6 +6,7 @@
 
 [sources]
 fm78 = "https://www.globalsecurity.org/military/library/policy/army/fm/7-8/ch4.htm"
+storr = "https://roadstothegreatwar-ww1.blogspot.com/2021/08/suppression-real-role-of-small-arms-in.html"
 
 [numbers]
 # --- Опасность ---
@@ -92,6 +93,11 @@ friends_weight = { value = 0.2, min = 0, max = 0.6, provisional = "заботл�
 friends_stay = { value = 0.4, min = 0, max = 1.2, provisional = "от своих не уходит" }
 pause_s = { value = 1.5, min = 0.3, max = 5, provisional = "пауза между очередями" }
 pause_weight = { value = 2, min = 1, max = 4, provisional = "насколько строго держит паузу" }
+
+# --- Прикрыть огнём ---
+cover_burst = { value = 4, min = 3, max = 5, source = "storr", comment = "3–5 пуль за 3–5 секунд прижимают, потом держит одна пуля в 3 секунды; взята середина. Пауза общая, pause_s: с прицеливанием выходит около трёх секунд" }
+cover_calm_s = { value = 10, min = 3, max = 30, provisional = "столько врага не слышно: притих, хватит одиночных. И столько сам не стрелял: начинает заново с очереди" }
+cover_near_m = { value = 15, min = 5, max = 30, provisional = "враг не дальше этого от названного места: прижимает и его" }
 
 # --- Патроны ---
 thrift_magazines = { value = 2, min = 1, max = 3, design = "беречь начинает с последних двух магазинов" }

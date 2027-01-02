@@ -45,7 +45,7 @@ struct Numbers {
     float suppression_busy, busy_covered, bandage_started, effort_start, effort_crawl, effort_covered, path_cost, path_keep;
     float head_known_from, rush_weight, rush_m, cover_bonus, rival_share, friends_stay, friend_known_from, friend_error_m;
     float unknown_weight, unknown_discipline, unknown_experience, unknown_own, unknown_near, unknown_near_m, unknown_fired, fired_at_me_s;
-    float identify_weight, empty_m, horizon_s, horizon_experience, horizon_fear, run_mps, rise_s, search_s, search_step, search_look_s;
+    float identify_weight, empty_m, horizon_s, horizon_experience, horizon_fear, run_mps, rise_s, search_s, search_step, search_look_s, cover_burst, cover_calm_s, cover_near_m;
     std::size_t rejected_max;
 
     explicit Numbers(const ParameterTable& table) {
@@ -193,6 +193,9 @@ struct Numbers {
         size("search_step_deg", search_step);
         search_step *= 3.14159265f / 180.0f;
         size("search_look_s", search_look_s);
+        read("cover_burst", cover_burst, 1.0f, 50.0f);
+        size("cover_calm_s", cover_calm_s);
+        size("cover_near_m", cover_near_m);
         part("danger_from", danger_from);
         part("blind_share", blind_share);
         part("thrift_start", thrift_start);
@@ -250,7 +253,7 @@ WeaponNumbers weapon_numbers(const WeaponType& weapon) {
     return result;
 }
 
-enum class Intent : std::uint8_t { Hide, Look, Shoot, Reload, Grenade, Bandage, TakeCover, FollowOrder, Retreat, GoOn };
+enum class Intent : std::uint8_t { Hide, Look, Shoot, CoverFire, Reload, Grenade, Bandage, TakeCover, FollowOrder, Retreat, GoOn };
 
 struct Phrases {
     const char* chosen;
@@ -264,6 +267,7 @@ Phrases phrases(Intent intent, const Action& action) {
             return action.stance == Stance::Prone ? Phrases{"Ложусь", "Не ложусь"} : Phrases{"Пригибаюсь", "Не пригибаюсь"};
         case Intent::Look: return {"Смотрю", "Не выглядываю"};
         case Intent::Shoot: return {"Стреляю", "Не стреляю"};
+        case Intent::CoverFire: return {"Прикрываю огнём", "Не прикрываю огнём"};
         case Intent::Reload: return {"Перезаряжаюсь", "Не перезаряжаюсь"};
         case Intent::Grenade: return {"Бросаю гранату", "Не бросаю гранату"};
         case Intent::Bandage: return {"Перевязываюсь", "Не перевязываюсь"};
@@ -422,7 +426,8 @@ public:
     Decision decide() {
         hide();
         look();
-        shoot();
+        // Прикрывая, обычным огнём бьёт только по тому, кого видит: наугад стреляет реже и туда, куда велено.
+        if (!cover_by_fire() || sees_foe()) shoot();
         reload();
         throw_grenade();
         bandage();
@@ -818,6 +823,12 @@ const Tick since = in_.clock.tick - running_ticks();
         return unknown_at_risk(target, [&](const Contact& c) { return flat_distance(c.last_position, burst) < n_.grenade_friend_m + doubt_m(c); });
     }
 
+    // Отсюда туда уже целился, и пулю что-то заслонило. Чуть в стороне от того места, для него то же самое.
+    bool is_shot_blocked(Vec3 place) const {
+        return std::any_of(in_.blocked_shots.begin(), in_.blocked_shots.end(),
+                           [&](Vec3 blocked) { return flat_distance(blocked, place) < n_.same_target_m; });
+    }
+
     // Лучшая цель из тех, где своих не заденет, и лучше та, где нет сомнений, кого заденет.
     // Нет такой: лучшая из остальных, чтобы было что отвергнуть.
     struct Target {
@@ -836,7 +847,7 @@ const Tick since = in_.clock.tick - running_ticks();
             if (!is_foe(c) || out_of_action(c) || not_there(c)) continue;
             const float worth = worth_of(c);
             if (worth <= 0.0f) continue;
-            const bool safe = !endangers(c.last_position);
+            const bool safe = !endangers(c);
             const Target each{&c, worth, std::max(c.side ? 0.0f : may_be_own(c), doubt_of(c)), safe};
             const float moved = kind == ActionKind::Shoot ? aside_m(c.last_position) : flat_distance(c.last_position, in_.activity.action.target);
             // Место врага он всё время уточняет, тем сильнее, чем хуже его знал.
@@ -866,7 +877,7 @@ const Tick since = in_.clock.tick - running_ticks();
                 const float far = flat_distance(c.last_position, self_.pose.position) / gun_->range_m;
                 return unit(c.confidence) * (is_seen(c) ? 1.0f : n_.guess_share) / (1.0f + far * far);
             },
-            [&](Vec3 place) { return friend_probably_in_line(place); },
+            [&](const Contact& c) { return friend_probably_in_line(c.last_position) || (!is_seen(c) && is_shot_blocked(c.last_position)); },
             [&](const Contact& c) { return std::max(unknown_in_line(&c, c.last_position), friend_in_line(c.last_position)); });
         const Contact* target = found.contact;
         float best = found.worth;
@@ -887,6 +898,7 @@ const Tick since = in_.clock.tick - running_ticks();
         if (friends_there > 0.0f) {
             option.add(Argument::Knowledge, -n_.forbid_weight * friends_there, friends_there > 0.5f ? "там свои" : "там могут быть свои");
         }
+        if (!seen && is_shot_blocked(option.action.target)) option.add(Argument::Knowledge, -n_.failed_weight, "отсюда туда не попасть");
         const Contact* source = target ? target : contact_at(*guess->source);
         if (source && !source->side) option.add(Argument::Knowledge, -caution() * may_be_own(*source), "не понял, чей он");
         const float unknown = unknown_in_line(source, option.action.target);
@@ -910,6 +922,82 @@ const Tick since = in_.clock.tick - running_ticks();
         }
         if (!here_) weigh_near_cover(option);
         if (thrift_ > 0.0f) option.add(Argument::Supplies, -n_.thrift_weight * thrift_, "берегу патроны");
+    }
+
+    bool sees_foe() const {
+        return std::ranges::any_of(in_.knowledge.contacts, [&](const Contact& c) { return is_foe(c) && is_seen(c) && !out_of_action(c); });
+    }
+
+    // Там ли он, куда велено бить, или рядом: врагов обычно несколько, и командир назвал ближнего к себе.
+    // Чем хуже боец помнит место, тем шире берёт.
+    bool in_sector(const Contact& c) const {
+        return flat_distance(c.last_position, in_.order.place) <= in_.order.radius_m + n_.cover_near_m + c.position_error_m;
+    }
+
+    // Куда бить, прикрывая, и что этому мешает.
+    struct CoverTarget {
+        const Contact* enemy = nullptr;
+        Vec3 place;
+        float friends = 0.0f;  // 0..1: насколько похоже, что на линии огня известный свой
+        float own = 0.0f;      // то же про самого врага: командир на слух тоже мог принять своего за врага
+        float unknown = 0.0f;  // и про неопознанных на линии
+        bool blocked = false;
+    };
+    float obstacle(const CoverTarget& t) const {
+        return n_.forbid_weight * (t.friends + (t.blocked ? 1.0f : 0.0f)) + caution() * (t.own + t.unknown);
+    }
+
+    // Из тех, кого помнит там, берёт того, по кому бить мешает меньше всего, из одинаковых последнего замеченного.
+    // Никого там не помнит: пусто, в пустое место не стреляет, только смотрит.
+    CoverTarget best_cover_target() const {
+        CoverTarget best;
+        for (const Contact& c : in_.knowledge.contacts) {
+            if (is_friend(c) || out_of_action(c) || not_there(c) || !in_sector(c)) continue;
+            // Знает место точнее, чем назвал командир: бьёт, куда помнит.
+            const Vec3 place = c.position_error_m <= in_.order.radius_m ? c.last_position : in_.order.place;
+            const CoverTarget each{&c, place, friend_in_line(place), may_be_own(c), unknown_in_line(&c, place), !is_seen(c) && is_shot_blocked(place)};
+            const float worse = best.enemy ? obstacle(each) - obstacle(best) : -1.0f;
+            if (worse < 0.0f || (worse == 0.0f && c.last_noticed > best.enemy->last_noticed)) best = each;
+        }
+        return best;
+    }
+
+    // Из того места недавно кто-то подавал признаки жизни.
+    bool is_sector_lively() const {
+        return std::ranges::any_of(in_.knowledge.contacts, [&](const Contact& c) {
+            return !is_friend(c) && !out_of_action(c) && !c.still_since && in_sector(c) && age_s(c) <= n_.cover_calm_s;
+        });
+    }
+
+    // Приказано прикрыть: прижимает огнём место врага, даже если его не видно. Последний магазин оставляет себе.
+    // false: прикрывать нечего, нечем или мешают свои.
+    bool cover_by_fire() {
+        if (in_.order.kind != OrderKind::Cover || !gun_ || self_.loadout.rounds_loaded <= 0) return false;
+        if (self_.loadout.rounds_loaded + self_.loadout.rounds_spare <= gun_->magazine) return false;
+        const CoverTarget target = best_cover_target();
+        if (!target.enemy) return false;
+        // Враг подаёт признаки жизни или давно не слышал пуль: очередь. Притих: держит одиночными.
+        const bool first = !in_.since_shot_s || *in_.since_shot_s > n_.cover_calm_s;
+        Action action{ActionKind::Shoot, target.place, rising_stance(), target.enemy->stance};
+        action.rounds = (first || is_sector_lively()) && thrift_ <= 0.0f ? static_cast<std::uint32_t>(n_.cover_burst) : 1u;
+
+        Option& option = make(Intent::CoverFire, action);
+        option.started = doing(ActionKind::Shoot) && aside_m(target.place) < n_.same_target_m;
+        weigh_rising(option);
+        weigh_order(option, 1.0f, "приказано прикрыть");
+        option.add(Argument::State, -n_.fear_weight * state_.fear, "страшно");
+        option.add(Argument::Knowledge, -n_.forbid_weight * target.friends, "там свои");
+        option.add(Argument::Knowledge, -caution() * target.own, "не понял, чей он");
+        option.add(Argument::Knowledge, -caution() * target.unknown, "там могут быть свои");
+        if (target.blocked) option.add(Argument::Knowledge, -n_.forbid_weight, "отсюда туда не попасть");
+        option.doubt = target.unknown;
+        if (doing(ActionKind::Peek)) option.add(Argument::Cover, n_.up_weight, "уже поднялся", true);
+        if (in_.since_shot_s && !doing(ActionKind::Shoot)) {
+            const float pause = n_.pause_s * (1.0f + n_.thrift_pause * thrift_);
+            option.add(Argument::Supplies, -n_.pause_weight * (1.0f - unit(*in_.since_shot_s / pause)), "только что стрелял", true);
+        }
+        if (!here_) weigh_near_cover(option);
+        return target.friends <= 0.5f && !target.blocked;
     }
 
     // На виду под огнём первым делом в ближнее укрытие, остальное потом.
@@ -938,6 +1026,7 @@ const Tick since = in_.clock.tick - running_ticks();
         weigh_staying_busy(option);
         option.add(Argument::Supplies, empty ? n_.reload_empty : n_.reload_low, empty ? "магазин пуст" : "магазин почти пуст");
         if (!empty && !is_covered()) option.add(Argument::Cover, -n_.unsafe_weight * risk(self_.pose.stance, false, here_), "не на виду же");
+        if (empty && in_.order.kind == OrderKind::Cover && best_cover_target().enemy) weigh_order(option, 1.0f, "приказано прикрыть, а магазин пуст");
     }
 
     // Граната в руке, кольцо выдернуто, назад её не положишь. Бросает туда, куда решил, даже если врага стало видно,
@@ -964,7 +1053,7 @@ const Tick since = in_.clock.tick - running_ticks();
                 return unit(c.confidence) * (1.0f - unit(c.position_error_m / n_.grenade_error_m)) *
                        (is_seen(c) ? n_.grenade_visible_share : 1.0f);
             },
-            [&](Vec3 place) { return friend_near(place); }, [&](const Contact& c) { return unknown_near(&c, c.last_position); });
+            [&](const Contact& c) { return friend_near(c.last_position); }, [&](const Contact& c) { return unknown_near(&c, c.last_position); });
         if (!target) return;
         // Лёжа не бросают: опасность считает сразу для той позы, до которой придётся подняться, а не узнаёт о ней на полпути.
         Option& option = make(Intent::Grenade, {ActionKind::ThrowGrenade, target->last_position, std::min(rising_stance(), Stance::Crouching)});
@@ -1215,7 +1304,7 @@ const Tick since = in_.clock.tick - running_ticks();
                 case Intent::Reload: case Intent::Bandage: return false;
                 case Intent::TakeCover: return sheltered;
                 // Выглянул, чтобы решить, что делать. А начатую очередь или бросок на другое такое же не меняет.
-                case Intent::Look: case Intent::Shoot: case Intent::Grenade: return !doing(ActionKind::Peek);
+                case Intent::Look: case Intent::Shoot: case Intent::CoverFire: case Intent::Grenade: return !doing(ActionKind::Peek);
                 default: return true;
             }
         };
