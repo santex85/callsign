@@ -1005,7 +1005,8 @@ private:
     // Уйти за metres и остаться там, где шанс выбыть there в секунду. Весь путь против всего времени, что он пролежит здесь.
     void weigh_move(Option& option, float metres, bool open, float there) const {
         const float seconds = moving_s(metres, option.action.stance == Stance::Prone);
-        const float busy = rate(option.action.stance, false, open ? nullptr : here_);
+        const float way = open || here_ ? 1.0f : n_.exposure_covered;  // по траншее идёт как в укрытии
+        const float busy = way * rate(option.action.stance, false, open ? nullptr : here_);
         weigh_danger(option, seconds, busy, there, open ? "бежать по открытому опасно" : "двигаться опасно");
         if (open && pinned_ > 1.0f) option.add(Argument::State, -care_ * 0.5f * (pinned_ - 1.0f) * chance_within(busy, std::min(seconds, horizon_s())), "прижат огнём");
         option.add(Argument::State, -n_.tired_run * state_.fatigue / tilt(traits_.endurance), "нет сил");
@@ -1073,9 +1074,12 @@ private:
             if (gain > most) best = &area, most = gain;
         }
         if (!best) return;
-        const bool hidden = covered_from(*worst_, Stance::Crouching, here_);
+        // Вышел закрытой дорогой, по траншее: ею и идёт до конца.
+        const bool on_way = doing(ActionKind::MoveTo) && in_.activity.action.job == Job::Retreat && in_.activity.action.stance == Stance::Crouching;
+        const bool hidden = on_way || covered_from(*worst_, Stance::Crouching, here_);
         Option& option = make(Job::Retreat, {ActionKind::MoveTo, best->center, hidden && state_.fear_stage != FearStage::Apathetic ? Stance::Crouching : Stance::Standing});
         weigh_move(option, flat_distance(best->center, self_.pose.position), !hidden, resting_rate() * (1.0f - unit(most / n_.retreat_far_m)));
+        option.add(Argument::State, care_ * state_.fear, "страшно оставаться");
         option.add(Argument::Cover, -n_.retreat_shame * tilt(me_.duty), "место бросать нельзя");
         option.add(Argument::Character, -n_.friends_stay * tilt(traits_.care) * friends_, "своих не бросит");
         weigh_leaving(option);
