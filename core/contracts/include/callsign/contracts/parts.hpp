@@ -254,6 +254,16 @@ struct SquadPlan {
     std::vector<std::uint8_t> half;  // половина каждого по порядку SquadSpec::members, пусто: не делил
     std::vector<float> lane_m;       // его полоса: насколько правее прямой от start к цели
     std::vector<ToldOrder> told;
+    // Это помнит каждый, а не только командир.
+    std::uint32_t leader = 0;  // кого считает командиром, номер в SquadSpec::members
+    Tick leader_since = 0;     // когда в последний раз слышал его голос или стал ждать его голоса. 0: ещё не слышал
+    bool leader_heard = false;  // слышал его голос, а не только ждёт
+};
+
+// Голос командующего: кто из своего отделения последним отдавал при бойце приказ, хотя бы и не ему.
+struct CommandVoice {
+    FighterId speaker;
+    Tick at = -1;  // -1: никого не слышал
 };
 
 // Только то, что знает сам боец, и состав отделения. Мира здесь нет намеренно, как и у решения.
@@ -266,15 +276,18 @@ struct CommandInput {
     const Knowledge& knowledge;
     const SquadSpec& squad;
     const SquadPlan& plan;  // каким он вернул его в прошлый раз
+    CommandVoice voice = {};
 };
 
 struct CommandResult {
     SquadPlan plan;
     std::vector<OrderGiven> orders;
+    std::optional<TookCommand> took = {};  // только что решил, что командует он
 };
 
 // Цикл раз в секунду спрашивает каждого бойца отделения, который в строю. Командир ли он сейчас, решает эта часть
-// по тому, что он знает о старших. Не командир: пустой план и ни одного приказа.
+// по тому, что он знает о старших. Не командир: ни одного приказа,
+// а в плане только то, кого он считает командиром.
 class SquadPart {
 public:
     virtual ~SquadPart() = default;

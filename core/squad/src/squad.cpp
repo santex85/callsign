@@ -14,7 +14,7 @@ namespace callsign {
 namespace {
 
 struct Numbers {
-    float voice_m, repeat_s;
+    float voice_m, repeat_s, silence_s, heir_s;
     float enemy_confidence, own_near_m, calm_s, aim_keep_m, cover_radius_m;
     float assess_s, assess_experience, pin_s, pin_initiative, quiet_s, bound_s;
     float bound_m, bound_least_m, landing_m, cover_search_m, lane_m;
@@ -29,6 +29,9 @@ struct Numbers {
         const auto spread = [&](const char* name, float& into) { read(name, into, 1.0f, 10.0f); };
         metres("voice_m", voice_m);
         time("repeat_s", repeat_s);
+        time("silence_s", silence_s);
+        time("heir_s", heir_s);
+        if (silence_s <= repeat_s) throw std::invalid_argument("отделение: silence_s должно быть больше repeat_s, иначе живого командира сочтут пропавшим");
         read("enemy_confidence", enemy_confidence, 0.01f, 1.0f);
         metres("own_near_m", own_near_m);
         time("calm_s", calm_s);
@@ -59,14 +62,23 @@ public:
     }
 
     CommandResult command() {
-        if (!is_commander() || goal_.kind != OrderKind::Take) return {};
+        // Остальные задачи никто не ведёт, поэтому и молчание там ничего не значит.
+        if (goal_.kind != OrderKind::Take) return {};
         if (in_.state.fear_stage == FearStage::Apathetic) return {std::move(plan_), {}};
+        const std::optional<TookCommand> took = find_leader();
+        if (plan_.leader != my_index()) {
+            SquadPlan nothing;  // услышал старшего: свой план бросает
+            nothing.leader = plan_.leader;
+            nothing.leader_since = plan_.leader_since;
+            nothing.leader_heard = plan_.leader_heard;
+            return {std::move(nothing), {}};
+        }
         plan_.told.resize(people_.size());
         const Contact* enemy = nearest_enemy();
         if (enemy) plan_.enemy_known = in_.clock.tick;
         if (plan_.enemy_known < 0 || past_s(plan_.enemy_known) > n_.calm_s) advance();
         else fight(enemy);
-        return {std::move(plan_), std::move(orders_)};
+        return {std::move(plan_), std::move(orders_), took};
     }
 
 private:
@@ -86,14 +98,40 @@ private:
         return known->last_position;
     }
 
-    // Старший, которого боец просто не видит, для него жив и командует.
-    bool is_commander() const {
-        for (const FighterId id : in_.squad.members) {
-            if (id == in_.self.id) return true;
-            const Contact* senior = contact_of(id);
-            if (!senior || !senior->condition || *senior->condition == Condition::Active) return false;
+    // --- Кто командует ---
+
+    // Командует старший, которого боец ещё не списал. Списанный, кого он снова услышал, опять командир.
+    // Возвращает, кого сменил, если только что решил командовать сам.
+    std::optional<TookCommand> find_leader() {
+        const std::size_t me = my_index();
+        if (in_.voice.at > plan_.leader_since) {
+            const std::size_t speaker = index_of(in_.voice.speaker);
+            if (speaker < me) {  // младшему, который не знает, что старший жив, не подчиняется
+                plan_.leader = static_cast<std::uint32_t>(speaker);
+                plan_.leader_since = in_.voice.at;
+                plan_.leader_heard = true;
+            }
         }
-        return false;
+        std::optional<TookCommand> took;
+        while (plan_.leader < me) {
+            const FighterId senior = in_.squad.members[plan_.leader];
+            const std::optional<CommanderLost> why = lost(senior);
+            if (!why) return std::nullopt;
+            if (!took) took = {senior, *why};
+            ++plan_.leader;
+            plan_.leader_since = in_.clock.tick;  // следующему даёт время подать голос
+            plan_.leader_heard = false;
+        }
+        return took;
+    }
+
+    // Не видно его и он недавно говорил: для бойца он жив.
+    std::optional<CommanderLost> lost(FighterId senior) const {
+        const Contact* known = contact_of(senior);
+        if (known && known->condition && *known->condition != Condition::Active) return CommanderLost::SeenFallen;
+        // Кто ни разу не командовал при нём, тот не замолчал.
+        if (plan_.leader_since > 0 && past_s(plan_.leader_since) > (plan_.leader_heard ? n_.silence_s : n_.heir_s)) return CommanderLost::Silent;
+        return std::nullopt;
     }
 
     // Кто шумит, но неизвестно чей, врагом не считается, пока не стреляет в самого командира издали от своих.
@@ -180,9 +218,10 @@ private:
         plan_.moving = plan_.half[my_index()] == 0 ? 1 : 0;
     }
 
-    std::size_t my_index() const {
-        return static_cast<std::size_t>(std::ranges::find(in_.squad.members, in_.self.id) - in_.squad.members.begin());
+    std::size_t index_of(FighterId id) const {
+        return static_cast<std::size_t>(std::ranges::find(in_.squad.members, id) - in_.squad.members.begin());
     }
+    std::size_t my_index() const { return index_of(in_.self.id); }
 
     void aim_at(Vec3 place) {
         plan_.aim = place;

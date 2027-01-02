@@ -1,7 +1,7 @@
 // Бой из записи или тот, что ещё идёт: что было в любой миг. Здесь только счёт, без рисования.
 'use strict';
 
-const MARK = {shot: 0, nearMiss: 1, hit: 2, explosion: 3, incoming: 4, voice: 5, reload: 6, selfAid: 7, flare: 8};
+const MARK = {shot: 0, nearMiss: 1, hit: 2, explosion: 3, incoming: 4, voice: 5, reload: 6, selfAid: 7, flare: 8, tookCommand: 9};
 const OUT = {active: 0, down: 1, dead: 2};
 const ACTION_WITH_TARGET = [1, 3, 4, 6];  // перейти, выглянуть, стрелять, бросить гранату
 
@@ -238,6 +238,10 @@ function openBattle(film) {
         else if (m.cause === i && m.kind === MARK.explosion) add(m.tick, 'Взрыв: ' + item(m), false);
         else if (m.cause === i && m.kind === MARK.reload) add(m.tick, 'Перезаряжает', true);
         else if (m.cause === i && m.kind === MARK.voice) add(m.tick, 'Кричит', true);
+        else if (m.cause === i && m.kind === MARK.tookCommand) {
+          const after = fighters[m.item].name;
+          add(m.tick, 'Принял командование: ' + (m.detail === 0 ? 'видел, что ' + after + ' упал' : 'давно не слышно, что говорит ' + after), false);
+        }
       }
       const changes = (track, column, names) => {
         for (let r = 1; r < track.count; ++r) {

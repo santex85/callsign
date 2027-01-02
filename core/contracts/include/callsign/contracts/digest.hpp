@@ -99,7 +99,8 @@ CALLSIGN_DIGEST(SelfAid, target, wound, stopped)
 CALLSIGN_DIGEST(FlareLit, type, position)
 CALLSIGN_DIGEST(OrderGiven, target, order, from, radius, reason)
 CALLSIGN_DIGEST(ToldOrder, order, at)
-CALLSIGN_DIGEST(SquadPlan, phase, since, enemy_known, moving, start, aim, aimed, half, lane, told)
+CALLSIGN_DIGEST(TookCommand, after, why)
+CALLSIGN_DIGEST(SquadPlan, phase, since, enemy_known, moving, start, aim, aimed, half, lane, told, leader, leader_since, leader_heard)
 CALLSIGN_DIGEST(Event, cause, body)
 
 #undef CALLSIGN_DIGEST

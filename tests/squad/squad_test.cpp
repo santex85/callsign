@@ -33,6 +33,7 @@ struct Drill {
     Character character;
     FighterState state;
     SquadPlan plan;
+    CommandVoice voice;
     Tick tick = 0;
     std::vector<OrderGiven> said;
 
@@ -65,7 +66,7 @@ struct Drill {
             mate.condition = known[i];
             knowledge.contacts.push_back(mate);
         }
-        return part->command({{tick, ticks}, {1, 1}, self, character, state, knowledge, squad, plan});
+        return part->command({{tick, ticks}, {1, 1}, self, character, state, knowledge, squad, plan, voice});
     }
 
     void second() {
@@ -332,6 +333,132 @@ TEST_CASE("командует старший из тех, о ком не зна�
     CHECK(drill.ask(2).orders.empty());
 }
 
+namespace {
+
+// Боец, который сам не командир: что он думает о командире, помнит только его план.
+struct Waiting {
+    Drill drill;
+    std::size_t who;
+    SquadPlan plan;
+    CommandVoice voice;
+    explicit Waiting(std::size_t w) : who(w) { drill.known.assign(8, std::nullopt); }  // никого не видит
+
+    CommandResult second() {
+        drill.tick += Drill::ticks;
+        drill.plan = plan;
+        drill.voice = voice;
+        CommandResult result = drill.ask(who);
+        plan = result.plan;
+        return result;
+    }
+    void hears(std::uint32_t speaker) { voice = {FighterId{speaker}, drill.tick + Drill::ticks}; }
+
+    // Сколько секунд прошло до первого приказа, не больше limit.
+    int until_commands(int limit) {
+        for (int s = 1; s < limit; ++s) {
+            if (!second().orders.empty()) return s;
+        }
+        return limit;
+    }
+};
+
+int silence() { return static_cast<int>(number("silence_s")); }
+
+}  // namespace
+
+TEST_CASE("командир упал на глазах: следующий командует сразу и говорит почему, один раз") {
+    Waiting next(1);
+    CHECK_FALSE(next.second().took);
+    next.drill.known[0] = Condition::Incapacitated;
+    const CommandResult result = next.second();
+    REQUIRE(result.took);
+    CHECK(result.took->after == FighterId{0});
+    CHECK(result.took->why == CommanderLost::SeenFallen);
+    CHECK(result.orders.size() == 7);
+    CHECK_FALSE(next.second().took);
+}
+
+TEST_CASE("командир не сказал ни слова с начала боя: молчание ничего не значит") {
+    Waiting next(1);
+    CHECK(next.until_commands(5 * silence()) == 5 * silence());
+}
+
+TEST_CASE("командир замолчал, и его не видно: следующий ждёт положенный срок") {
+    Waiting next(1);
+    next.hears(0);
+    next.second();
+    for (int s = 0; s < silence(); ++s) {
+        const CommandResult waiting = next.second();
+        CHECK(waiting.orders.empty());
+        CHECK_FALSE(waiting.took);
+    }
+    const CommandResult result = next.second();
+    REQUIRE(result.took);
+    CHECK(result.took->why == CommanderLost::Silent);
+    CHECK_FALSE(result.orders.empty());
+}
+
+TEST_CASE("каждый услышанный приказ командира начинает ожидание заново") {
+    Waiting next(1);
+    for (int s = 0; s < 3 * silence(); ++s) {
+        if (s % 10 == 0) next.hears(0);
+        CHECK(next.second().orders.empty());
+    }
+    CHECK(next.until_commands(2 * silence()) > silence() - 10);
+}
+
+TEST_CASE("третий по старшинству даёт второму время подать голос, а услышав его, не командует") {
+    Waiting third(2);
+    third.drill.known[0] = Condition::Dead;
+    CHECK(third.until_commands(3 * silence()) == static_cast<int>(number("heir_s")) + 2);
+
+    Waiting patient(2);
+    patient.drill.known[0] = Condition::Dead;
+    for (int s = 0; s < 3 * silence(); ++s) {
+        if (s % 10 == 5) patient.hears(s % 20 == 5 ? 1 : 3);  // младший, заговорив, срок старшего не сокращает
+        CHECK(patient.second().orders.empty());
+    }
+    patient.drill.known[1] = Condition::Dead;
+    const CommandResult result = patient.second();
+    REQUIRE(result.took);
+    CHECK(result.took->after == FighterId{1});
+}
+
+TEST_CASE("новый командир услышал старшего: уступает и свой план бросает. Младшему не уступает") {
+    Waiting next(1);
+    next.drill.enemy_at({50, 95, 0});
+    next.hears(0);
+    REQUIRE(next.until_commands(2 * silence()) < 2 * silence());
+    REQUIRE_FALSE(next.plan.half.empty());
+    next.hears(2);
+    next.second();
+    CHECK_FALSE(next.plan.half.empty());
+    next.hears(0);
+    CHECK(next.second().orders.empty());
+    CHECK(next.plan.half.empty());
+    CHECK(next.plan.told.empty());
+    CHECK(next.plan.leader == 0);
+}
+
+TEST_CASE("о погибшем командире боец забыл: прежним командиром он от этого не становится") {
+    Waiting next(1);
+    next.drill.known[0] = Condition::Dead;
+    next.second();
+    next.drill.known[0] = std::nullopt;
+    next.drill.tick += Drill::ticks * 10;
+    CHECK_FALSE(next.second().orders.empty());
+}
+
+TEST_CASE("новый командир начинает с чистого листа: снова оценивает врага и прижимает его") {
+    Waiting next(1);
+    next.drill.enemy_at({50, 95, 0});
+    next.drill.known[0] = Condition::Dead;
+    CHECK(next.second().orders.empty());  // ещё соображает
+    CHECK(next.plan.phase == SquadPhase::Advance);
+    REQUIRE(next.until_commands(20) < 20);
+    CHECK(next.plan.phase == SquadPhase::Cover);
+}
+
 TEST_CASE("командир молчит: он в оцепенении или задача не «занять»") {
     Drill numb;
     numb.state.fear_stage = FearStage::Apathetic;
@@ -373,4 +500,7 @@ TEST_CASE("непригодные числа не принимаются") {
     broken.set("bound_m", {-1.0});
     const field::Field& field = field::prototype();
     CHECK_THROWS_AS(make_squad(*field.terrain, *field.navigation, field::body(), broken), std::invalid_argument);
+    ParameterTable hasty = numbers();
+    hasty.set("silence_s", {number("repeat_s")});  // живого командира сочли бы пропавшим
+    CHECK_THROWS_AS(make_squad(*field.terrain, *field.navigation, field::body(), hasty), std::invalid_argument);
 }

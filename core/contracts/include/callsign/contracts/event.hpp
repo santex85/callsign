@@ -77,7 +77,19 @@ struct OrderGiven {
     OrderReason reason = OrderReason::None;
 };
 
-using EventBody = std::variant<ShotFired, NearMiss, Hit, Explosion, Sound, SelfAid, FlareLit, OrderGiven>;
+// Откуда боец взял, что прежнего командира больше нет. Новые добавлять в конец.
+enum class CommanderLost : std::uint8_t {
+    SeenFallen,  // видел, что он упал
+    Silent,      // давно не слышал его голоса
+};
+
+// Боец решил, что командует теперь он. Это его мнение: прежний командир мог быть жив. Сами бойцы этого события не получают.
+struct TookCommand {
+    FighterId after;  // кого считал командиром до этого
+    CommanderLost why = CommanderLost::SeenFallen;
+};
+
+using EventBody = std::variant<ShotFired, NearMiss, Hit, Explosion, Sound, SelfAid, FlareLit, OrderGiven, TookCommand>;
 
 // Событие с настоящим виновником. Виновника видит журнал, бойцам цикл отдаёт только body.
 struct Event {

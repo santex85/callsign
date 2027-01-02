@@ -146,6 +146,7 @@ Battle::Battle(BattleSetup setup, Parts parts, const Catalog& catalog, LoopSetti
     inboxes_.resize(count);
     thoughts_.resize(count);
     plans_.resize(count);
+    voices_.resize(count);
     moves_.resize(count);
     std::stable_sort(setup_.scripted_launches.begin(), setup_.scripted_launches.end(),
                      [](const ScriptedLaunch& a, const ScriptedLaunch& b) { return a.tick < b.tick; });
@@ -196,7 +197,7 @@ void Battle::deliver_events() {
     std::vector<const Event*> sounds;
     for (const Event& event : events_) {
         if (const auto* given = std::get_if<OrderGiven>(&event.body)) {
-            hear_order(*given);
+            hear_order(*given, *event.cause);
             continue;
         }
         if (const auto target = event_target(event.body)) inboxes_.at(target->value).own_events.push_back(event.body);
@@ -217,20 +218,25 @@ void Battle::deliver_events() {
     });
 }
 
-// Не разобрал слов: остаётся с прежним приказом и о новом не знает.
-void Battle::hear_order(const OrderGiven& given) {
-    const std::size_t index = given.target.value;
-    const Body& body = bodies_.at(index);
-    const Vec3 apart = body.pose.position - given.from;
-    if (body.condition != Condition::Active || !(length(apart) <= given.audible_radius_m)) return;
-    minds_[index].order = given.order;
-    inboxes_[index].own_events.push_back(given);
+// Не разобрал слов: остаётся с прежним приказом и о новом не знает. Голос слышит всё отделение, приказ только тот, кому сказано.
+void Battle::hear_order(const OrderGiven& given, FighterId speaker) {
+    for (const FighterId id : setup_.squads[*squad_of_.at(speaker.value)].members) {
+        const std::size_t index = id.value;
+        const Body& body = bodies_[index];
+        const Vec3 apart = body.pose.position - given.from;
+        if (body.condition != Condition::Active || !(length(apart) <= given.audible_radius_m)) continue;
+        if (id != speaker) voices_[index] = {speaker, clock_.tick};
+        if (id != given.target) continue;
+        minds_[index].order = given.order;
+        inboxes_[index].own_events.push_back(given);
+    }
 }
 
 void Battle::give_orders(std::size_t index) {
     std::optional<CommandResult>& command = thoughts_[index].command;
     if (!command) return;
     plans_[index] = std::move(command->plan);
+    if (command->took) events_.push_back({bodies_[index].id, *command->took});
     for (const OrderGiven& given : command->orders) {
         check_order(given, setup_.squads[*squad_of_[index]]);
         events_.push_back({bodies_[index].id, given});
@@ -242,7 +248,7 @@ std::optional<CommandResult> Battle::command(std::size_t index, const Thought& t
     if (!squad_of_[index] || (clock_.tick + static_cast<Tick>(*squad_of_[index])) % settings_.command_ticks != 0) return std::nullopt;
     const Body& body = bodies_[index];
     return parts_.squad->command({clock_, RandomSource(setup_.seed, clock_.tick).stream(RandomUse::Squad, body.id), body,
-                                  minds_[index].character, thought.state, thought.knowledge, setup_.squads[*squad_of_[index]], plans_[index]});
+                                  minds_[index].character, thought.state, thought.knowledge, setup_.squads[*squad_of_[index]], plans_[index], voices_[index]});
 }
 
 // Закончил дело: решает, что дальше, не дожидаясь своей очереди. Три ограничения, чтобы не думать каждый шаг:
@@ -619,7 +625,8 @@ std::uint64_t Battle::digest() const {
     }
     // Пока командир молчит, бой тот же, что без отделений.
     for (std::size_t i = 0; i < plans_.size(); ++i) {
-        if (!plans_[i].told.empty()) d.all(i, plans_[i]);
+        if (!plans_[i].told.empty() || plans_[i].leader_since > 0) d.all(i, plans_[i]);
+        if (voices_[i].at >= 0) d.all(i, voices_[i].speaker, voices_[i].at);
     }
     return d.value();
 }
