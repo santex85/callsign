@@ -76,6 +76,15 @@ std::vector<std::optional<std::size_t>> squads_by_fighter(const BattleSetup& set
     return result;
 }
 
+// Командир приказывает только своему отделению.
+void check_order(const OrderGiven& given, const SquadSpec& squad) {
+    const std::string target = std::to_string(given.target.value);
+    if (std::ranges::find(squad.members, given.target) == squad.members.end()) {
+        throw std::logic_error("приказ бойцу " + target + ", а он не из этого отделения");
+    }
+    if (!is_finite(given.order.place) || !std::isfinite(given.order.radius_m)) throw std::logic_error("место в приказе бойцу " + target + " не число");
+}
+
 void check_position(const Body& body) {
     if (!is_finite(body.pose.position)) {
         throw std::logic_error("у бойца " + std::to_string(body.id.value) + " положение не число");
@@ -136,6 +145,7 @@ Battle::Battle(BattleSetup setup, Parts parts, const Catalog& catalog, LoopSetti
     }
     inboxes_.resize(count);
     thoughts_.resize(count);
+    plans_.resize(count);
     moves_.resize(count);
     std::stable_sort(setup_.scripted_launches.begin(), setup_.scripted_launches.end(),
                      [](const ScriptedLaunch& a, const ScriptedLaunch& b) { return a.tick < b.tick; });
@@ -217,12 +227,12 @@ void Battle::hear_order(const OrderGiven& given) {
     inboxes_[index].own_events.push_back(given);
 }
 
-std::vector<OrderGiven> Battle::command(std::size_t index, const Thought& thought) const {
+std::optional<CommandResult> Battle::command(std::size_t index, const Thought& thought) const {
     // Сдвиг на номер бойца, чтобы командиры думали вразнобой.
-    if (!squad_of_[index] || (clock_.tick + static_cast<Tick>(index)) % settings_.command_ticks != 0) return {};
+    if (!squad_of_[index] || (clock_.tick + static_cast<Tick>(index)) % settings_.command_ticks != 0) return std::nullopt;
     const Body& body = bodies_[index];
     return parts_.squad->command({clock_, RandomSource(setup_.seed, clock_.tick).stream(RandomUse::Squad, body.id), body,
-                                  minds_[index].character, thought.state, thought.knowledge, setup_.squads[*squad_of_[index]]});
+                                  minds_[index].character, thought.state, thought.knowledge, setup_.squads[*squad_of_[index]], plans_[index]});
 }
 
 // Закончил дело: решает, что дальше, не дожидаясь своей очереди. Три ограничения, чтобы не думать каждый шаг:
@@ -278,7 +288,7 @@ Battle::Thought Battle::notice(std::size_t index) const {
                                           thought.knowledge, mind.activity, inbox.own_events, body.side});
     if (thought.state.condition != Condition::Active) return thought;
 
-    thought.orders = command(index, thought);
+    thought.command = command(index, thought);
     const bool heard_order = std::ranges::any_of(inbox.own_events, [](const EventBody& e) { return std::holds_alternative<OrderGiven>(e); });
     const bool on_schedule = clock_.tick >= thought.schedule.next_think;
     thought.decides = on_schedule || sharp || heard_order || just_finished(mind, thought.schedule);
@@ -537,7 +547,13 @@ void Battle::apply() {
     std::vector<Launch> launches;
 
     for (std::size_t i = 0; i < bodies_.size(); ++i) {
-        for (const OrderGiven& given : thoughts_[i].orders) events_.push_back({bodies_[i].id, given});
+        if (std::optional<CommandResult>& command = thoughts_[i].command) {
+            plans_[i] = std::move(command->plan);
+            for (const OrderGiven& given : command->orders) {
+                check_order(given, setup_.squads[*squad_of_[i]]);
+                events_.push_back({bodies_[i].id, given});
+            }
+        }
         if (!moves_[i].acts) continue;
         Body& body = bodies_[i];
         Mind& mind = minds_[i];
@@ -596,6 +612,10 @@ std::uint64_t Battle::digest() const {
             d.all(spot.position, spot.stance, spot.gives, spot.path_length_m, spot.is_current, spot.can_return_fire, spot.saves_from);
         }
         for (const Threat& threat : m.threats) d.all(threat.type, threat.direction, threat.direction_error_rad);
+    }
+    // Пока командир молчит, бой тот же, что без отделений.
+    for (std::size_t i = 0; i < plans_.size(); ++i) {
+        if (!plans_[i].told.empty()) d.all(i, plans_[i]);
     }
     return d.value();
 }
