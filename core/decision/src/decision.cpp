@@ -45,7 +45,7 @@ struct Numbers {
     float suppression_busy, busy_covered, bandage_started, effort_start, effort_crawl, effort_covered, path_cost, path_keep;
     float head_known_from, rush_weight, rush_m, cover_bonus, rival_share, friends_stay, friend_known_from, friend_error_m;
     float unknown_weight, unknown_discipline, unknown_experience, unknown_own, unknown_near, unknown_near_m, unknown_fired, fired_at_me_s;
-    float identify_weight, empty_m, horizon_s, run_mps, rise_s, search_s, search_step, search_look_s;
+    float identify_weight, empty_m, horizon_s, horizon_experience, horizon_fear, run_mps, rise_s, search_s, search_step, search_look_s;
     std::size_t rejected_max;
 
     explicit Numbers(const ParameterTable& table) {
@@ -185,6 +185,8 @@ struct Numbers {
         weight("identify_weight", identify_weight);
         size("empty_m", empty_m);
         size("horizon_s", horizon_s);
+        spread("horizon_experience", horizon_experience);
+        read("horizon_fear", horizon_fear, 0.0f, 0.95f);
         size("run_mps", run_mps);
         size("rise_s", rise_s);
         size("search_s", search_s);
@@ -386,7 +388,10 @@ public:
             }
             if (!worst_ || b > belief(*worst_)) worst_ = &threat;
             if (can_answer(threat)) answerable_ = std::max(answerable_, b);
-            if (threat.can_respond == CanRespond::No && threat.time_to_react_s) incoming_ = true;
+            if (threat.can_respond == CanRespond::No && threat.time_to_react_s) {
+                incoming_ = true;
+                burst_in_s_ = std::min(burst_in_s_, std::max(*threat.time_to_react_s, 0.1f));
+            }
         }
         for (const Contact& c : in_.knowledge.contacts) {
             if (is_friend(c) && !out_of_action(c)) friends_ = std::max(friends_, unit(c.confidence));
@@ -532,8 +537,9 @@ private:
 
     // Уйти с места, которое приказано держать.
     void weigh_leaving(Option& option) const {
-        if (in_.order.kind == OrderKind::Hold && !inside_order(option.action.target) && inside_order(self_.pose.position)) {
-            weigh_order(option, -1.0f, "приказано держать место");
+        const bool taken = in_.order.kind == OrderKind::Take;  // занял рубеж: теперь это его место
+        if ((taken || in_.order.kind == OrderKind::Hold) && !inside_order(option.action.target) && inside_order(self_.pose.position)) {
+            weigh_order(option, -1.0f, taken ? "рубеж взят, держит его" : "приказано держать место");
         }
     }
 
@@ -727,10 +733,18 @@ const Tick since = in_.clock.tick - running_ticks();
         float chance = 0.0f;
         for (const Contact& c : in_.knowledge.contacts) {
             if (!may_be_hurt(c) || !in_line(c, target)) continue;
-            const bool lies = c.condition && *c.condition != Condition::Active;  // упавший никуда не ушёл
-            chance = std::max(chance, lies ? 1.0f : (n_.line_friend_m + doubt_m(c)) / (n_.line_friend_m + c.position_error_m));
+            chance = std::max(chance, on_line(c, target));
         }
         return chance;
+    }
+    // Где сосед на самом деле, боец знает с ошибкой. Какая доля мест, где тот может быть, опасно близко к линии.
+    float on_line(const Contact& c, Vec3 target) const {
+        const bool lies = c.condition && *c.condition != Condition::Active;  // упавший никуда не ушёл
+        const float error = std::clamp(lies ? 0.0f : c.position_error_m, 0.1f, 1000.0f);
+        const Vec3 step = target - self_.pose.position, to = c.last_position - self_.pose.position;
+        const float aside = std::abs(to.x * step.y - to.y * step.x) / flat_distance(target, self_.pose.position);
+        const float overlap = std::min(aside + error, n_.line_friend_m) - std::max(aside - error, -n_.line_friend_m);
+        return unit(overlap / (2.0f * error));
     }
     bool friend_probably_in_line(Vec3 target) const { return friend_in_line(target) > 0.5f; }
 
@@ -775,7 +789,7 @@ const Tick since = in_.clock.tick - running_ticks();
         float own = 0.0f;
         for (const Contact& c : in_.knowledge.contacts) {
             if (c.side || &c == target || c.confidence < n_.friend_known_from || out_of_action(c)) continue;
-            if (endangered(c)) own = std::max(own, may_be_own(c) * unit(c.confidence));
+            own = std::max(own, may_be_own(c) * unit(c.confidence) * static_cast<float>(endangered(c)));
         }
         return own;
     }
@@ -798,7 +812,7 @@ const Tick since = in_.clock.tick - running_ticks();
 
     // Там, куда полетит пуля или осколки, может быть свой, которого он не узнал. Саму цель сюда не считает.
     float unknown_in_line(const Contact* target, Vec3 place) const {
-        return unknown_at_risk(target, [&](const Contact& c) { return in_line(c, place); });
+        return unknown_at_risk(target, [&](const Contact& c) { return in_line(c, place) ? on_line(c, place) : 0.0f; });
     }
     float unknown_near(const Contact* target, Vec3 burst) const {
         return unknown_at_risk(target, [&](const Contact& c) { return flat_distance(c.last_position, burst) < n_.grenade_friend_m + doubt_m(c); });
@@ -995,11 +1009,18 @@ const Tick since = in_.clock.tick - running_ticks();
 
     // --- Движение ---
 
+    // Насколько далеко вперёд он думает. Опытный дальше; испуганный видит только ближайшие секунды, и бег кажется ему страшнее.
+    float horizon_s() const {
+        const float far = n_.horizon_s * factor(state_.experience, n_.horizon_experience) * (1.0f - n_.horizon_fear * state_.fear);
+        // Летит мина: всё решится, когда она упадёт. Не успеет добежать, значит, весь этот срок проведёт на открытом.
+        return std::min(far, burst_in_s_);
+    }
+
     // Какую долю ближайшего времени он проведёт в движении. Остальное лежит там, куда добрался: это и есть исход дела,
     // и сравнивать надо его, а не один опасный миг с другим.
     float moving_share(float metres, bool crawl) const {
         const float rise = self_.pose.stance == Stance::Prone && !crawl ? n_.rise_s : 0.0f;
-        return unit((metres * (crawl ? n_.crawl_slow : 1.0f) / n_.run_mps + rise) / n_.horizon_s);
+        return unit((metres * (crawl ? n_.crawl_slow : 1.0f) / n_.run_mps + rise) / horizon_s());
     }
 
     // Бежать metres по открытому и оказаться в позе stance на месте there.
@@ -1302,6 +1323,7 @@ const Tick since = in_.clock.tick - running_ticks();
     float underfoot_ = 0.0f;
     float lit_ = 0.0f;
     bool incoming_ = false;
+    float burst_in_s_ = std::numeric_limits<float>::max();
     bool just_fired_at_ = false;
     float friends_ = 0.0f;  // насколько уверен, что свои рядом
     float care_ = 0.0f;     // сколько весит полная опасность

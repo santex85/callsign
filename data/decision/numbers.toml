@@ -23,6 +23,8 @@ comfort = { value = 0.05, min = 0, max = 0.2, provisional = "ради меньш
 danger_from = { value = 0.05, min = 0.01, max = 0.2, provisional = "слабее этого опасностью не считает" }
 run_full_m = { value = 20, min = 10, max = 40, provisional = "пробежать столько по открытому это полная опасность" }
 horizon_s = { value = 30, min = 10, max = 90, provisional = "на столько вперёд прикидывает, чем кончится дело: сколько из этого времени бежит, а сколько лежит там, куда добежал" }
+horizon_experience = { value = 1.5, min = 1, max = 3, provisional = "опытный думает дальше вперёд, новичок о ближайших секундах" }
+horizon_fear = { value = 0.7, min = 0, max = 0.95, provisional = "какую часть этого срока отнимает полный страх" }
 run_mps = { value = 4.3, min = 2, max = 6, provisional = "так быстро, по его мнению, он бежит; скорость бега из data/actions" }
 rise_s = { value = 1.2, min = 0.5, max = 3, provisional = "столько встаёт лёжа; сумма из data/actions" }
 search_s = { value = 20, min = 5, max = 60, provisional = "врага на прежнем месте нет: столько ищет его вокруг" }
