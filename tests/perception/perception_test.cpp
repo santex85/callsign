@@ -452,6 +452,22 @@ TEST_CASE("за кем следит, того видит почти непрер
     CHECK(lone / 100.0 < following / 2);
 }
 
+TEST_CASE("кто помнит, где враг, находит его быстрее, и тем быстрее, чем ближе тот к этому месту") {
+    // last_noticed давно: следить за ним он уже перестал, осталась только память о месте.
+    const auto notice_s = [](std::optional<float> aside_m, Side side = Side::Theirs) {
+        Stage stage;
+        stage.add({50, 22, 0}, side, Stance::Prone);
+        if (aside_m) stage.remembers({1}, {50 + *aside_m, 22, 0}, -1000000);
+        return stage.mean_notice_s();
+    };
+    const double unaware = notice_s(std::nullopt);
+    CHECK(notice_s(0.0f) < 0.4 * unaware);
+    CHECK(notice_s(6.0f) > 1.5 * notice_s(0.0f));
+    CHECK(notice_s(6.0f) < 0.8 * unaware);
+    CHECK(notice_s(20.0f) == doctest::Approx(unaware).epsilon(0.05));
+    CHECK(notice_s(0.0f, Side::Ours) == doctest::Approx(notice_s(std::nullopt, Side::Ours)).epsilon(0.05));  // своего там не ищет
+}
+
 TEST_CASE("следить сразу за всеми нельзя, чужие важнее своих") {
     Stage stage;
     const int friends = 10;
