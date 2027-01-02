@@ -147,6 +147,14 @@ TEST_CASE("таблица отличает перемену от случая") 
     const std::string changed = compare(before, worse, 60);
     // В каждом бою ровно на двоих больше: в разнице случайности нет, хотя сами бои разные.
     CHECK(has(changed, "| Наших выбыло: убиты или тяжело ранены | 2,00 | 4,00 | +2,00 | 0,00 | да |"));
+    CHECK(has(changed, "Всего попаданий по своим: у наших было 0, стало 30; у чужих было 0, стало 0."));
+    CHECK(has(changed, "Совпали шаг в шаг: 0, совпали по всем числам: 0."));
+    CHECK_FALSE(has(changed, "не доказано"));
+    std::vector<Fight> remembers_more = before;  // в памяти бойца новое поле, а бой тот же
+    for (Fight& fight : remembers_more) ++fight.digest;
+    const std::string alike = compare(before, remembers_more, 60);
+    CHECK(has(alike, "Совпали шаг в шаг: 0, совпали по всем числам: 60."));
+    CHECK(has(alike, "не доказано"));
     // Разницы +2 и -3, по 36 и 24 боя: разброс 2,470, граница 1,96 * 2,470 / sqrt(60) = 0,63.
     CHECK(has(compare(before, same, 60), "| Наших выбыло: убиты или тяжело ранены | 2,00 | 2,00 | +0,00 | 0,63 | нет |"));
     CHECK(has(changed, "| Чужих убито | 0,00 | 0,00 | +0,00 | 0,00 | нет |"));
