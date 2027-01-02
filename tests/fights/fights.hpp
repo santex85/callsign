@@ -56,8 +56,8 @@ private:
     long last_shot_ = 0;
 };
 
-// Полный бой 8 на 12 на карте прототипа, числа из data_dir.
-Fight play(std::uint64_t seed, const std::filesystem::path& data_dir);
+// Полный бой 8 на 12 на карте прототипа, числа из data_dir. Без отделений каждый действует сам по приказу, данному до боя.
+Fight play(std::uint64_t seed, const std::filesystem::path& data_dir, bool squads);
 
 // Итоги в файле: строка на бой. Оборванную строку пропускает: её бой посчитают заново.
 std::vector<Fight> load(const std::filesystem::path& file);

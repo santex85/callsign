@@ -1,7 +1,9 @@
 #include "callsign/app/assemble.hpp"
 
 #include <algorithm>
+#include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "callsign/actions/actions.hpp"
@@ -44,6 +46,21 @@ ParameterTable part_numbers(const AssemblyInput& input, const char* part) {
     return make_data()->load_parameters(input.data_dir / part / "numbers.toml");
 }
 
+// Отделения по списку: squad_size бойцов одной стороны подряд, последнее может быть меньше.
+std::vector<std::vector<FighterId>> squads_in_order(const BattleSetup& setup, std::size_t squad_size) {
+    std::vector<std::vector<FighterId>> squads;
+    if (squad_size == 0) return squads;
+    for (const Side side : {Side::Ours, Side::Theirs}) {
+        std::size_t placed = 0;
+        for (std::uint32_t i = 0; i < setup.fighters.size(); ++i) {
+            if (setup.fighters[i].side != side) continue;
+            if (placed++ % squad_size == 0) squads.emplace_back();
+            squads.back().push_back({i});
+        }
+    }
+    return squads;
+}
+
 }  // namespace
 
 // Приняли часть: заменить её строку на настоящую, остальные не трогать.
@@ -78,24 +95,17 @@ Parts assemble_parts(const AssemblyInput& input) {
 
 void introduce_squads(BattleSetup& setup, std::size_t squad_size) {
     constexpr float place_error_m = 1.0f;  // временное: где стоят, показали до боя, шаг влево, шаг вправо
-    if (squad_size == 0) return;
-    for (const Side side : {Side::Ours, Side::Theirs}) {
-        std::vector<std::uint32_t> people;
-        for (std::uint32_t i = 0; i < setup.fighters.size(); ++i) {
-            if (setup.fighters[i].side == side) people.push_back(i);
-        }
-        for (std::size_t me = 0; me < people.size(); ++me) {
-            Knowledge& known = setup.fighters[people[me]].knowledge;
-            const std::size_t first = me / squad_size * squad_size;
-            for (std::size_t other = first; other < std::min(first + squad_size, people.size()); ++other) {
-                const FighterId id{people[other]};
+    for (const std::vector<FighterId>& squad : squads_in_order(setup, squad_size)) {
+        for (const FighterId me : squad) {
+            Knowledge& known = setup.fighters[me.value].knowledge;
+            for (const FighterId id : squad) {
                 const bool already = std::any_of(known.contacts.begin(), known.contacts.end(), [&](const Contact& c) { return c.subject == id; });
-                if (other == me || already) continue;
+                if (id == me || already) continue;
                 const Pose& pose = setup.fighters[id.value].pose;
                 Contact comrade;
                 comrade.id = known.next_contact_id++;
                 comrade.subject = id;
-                comrade.side = side;
+                comrade.side = setup.fighters[id.value].side;
                 comrade.last_position = pose.position;
                 comrade.position_error_m = place_error_m;
                 comrade.confidence = 1.0f;
@@ -104,6 +114,17 @@ void introduce_squads(BattleSetup& setup, std::size_t squad_size) {
                 known.contacts.push_back(comrade);
             }
         }
+    }
+}
+
+void form_squads(BattleSetup& setup, std::size_t squad_size) {
+    for (std::vector<FighterId>& members : squads_in_order(setup, squad_size)) {
+        const Order task = setup.fighters[members[members.size() / 2].value].order;
+        std::ranges::stable_sort(members, std::ranges::greater{}, [&](FighterId id) {
+            const FighterSpec& fighter = setup.fighters[id.value];
+            return std::pair(fighter.state.experience, fighter.state.trust_in_commander);
+        });
+        setup.squads.push_back({std::move(members), task});
     }
 }
 

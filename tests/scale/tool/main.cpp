@@ -32,6 +32,7 @@ constexpr const char* usage =
     "                    По умолчанию steady, а с --losses yes none\n"
     "  --shots N         для steady: выстрелов в минуту на бойца, по умолчанию 30\n"
     "  --losses no|yes   no: попадания никого не выводят из строя, чтобы до конца думали все; по умолчанию no\n"
+    "  --squads yes|no   отделения с командиром или каждый сам по приказу, данному до боя; по умолчанию yes\n"
     "  --seconds N       секунд боя, по умолчанию 10\n"
     "  --threads A,B,..  по умолчанию 1,4,8,15\n"
     "  --record yes|no   мерить ли размер записи отдельным прогоном, по умолчанию yes\n"
@@ -44,6 +45,7 @@ struct Options {
     bool record = true;
     bool volleys = false;
     bool losses = false;
+    bool squads = true;
     std::filesystem::path keep;
     std::filesystem::path data_dir = "data";
 };
@@ -75,6 +77,7 @@ Options read_options(int argc, char** argv) {
         else if (name == "--light") o.battle.night = !first_of(name, value, "day", "night");
         else if (name == "--fire") fire = value;
         else if (name == "--losses") o.losses = !first_of(name, value, "no", "yes");
+        else if (name == "--squads") o.squads = first_of(name, value, "yes", "no");
         else if (name == "--shots") o.battle.shots_per_minute = number(name, value);
         else if (name == "--seconds") o.battle.seconds = number(name, value);
         else if (name == "--threads") {
@@ -127,7 +130,8 @@ std::string cover_cell(const RunResult& r) {
 
 int run(const Options& o) {
     const Catalog catalog = make_data_loader()->load_catalog(o.data_dir);
-    const BattleSetup setup = make_big_battle(o.battle, catalog, o.data_dir);
+    BattleSetup setup = make_big_battle(o.battle, catalog, o.data_dir);
+    if (o.squads) form_squads(setup);
     const double seconds = o.battle.seconds;
 
     std::vector<RunResult> runs;
@@ -144,7 +148,8 @@ int run(const Options& o) {
               << (o.volleys ? "пуля рядом с каждым в один шаг, раз в две секунды"
                   : o.battle.shots_per_minute == 0 ? "только по решению бойцов"
                                                 : "по расписанию, выстрелов в минуту на бойца " + std::to_string(o.battle.shots_per_minute))
-              << ". Потери: " << (o.losses ? "есть" : "выключены, думают все") << ".\n- Заглушки: ";
+              << ". Потери: " << (o.losses ? "есть" : "выключены, думают все")
+              << ". Отделения с командиром: " << (o.squads ? "есть" : "нет") << ".\n- Заглушки: ";
     if (base.stubs.empty()) std::cout << "нет";
     for (std::size_t i = 0; i < base.stubs.size(); ++i) std::cout << (i ? ", " : "") << base.stubs[i];
     std::cout << ".\n- Решений: " << base.decisions << ", пуль рядом с бойцами: " << base.near_misses
