@@ -429,6 +429,23 @@ TEST_CASE("чем дальше, тем меньше уверен, свой ли 
     }
 }
 
+TEST_CASE("следит издалека: новое замечает не каждый взгляд, а раз в несколько секунд") {
+    Stage stage;
+    stage.map = make_flat_map(100.0f, 400.0f);
+    stage.add({50, 150, 0});
+    stage.remembers(FighterId{1}, {50, 150, 0});
+    int looks = 0, signs = 0;
+    for (std::uint64_t seed = 1; seed <= 1500; ++seed) {
+        stage.seed = seed;
+        for (const SeenFighter& each : stage.all<SeenFighter>(20)) {  // секунда: пока помнит, что следит
+            ++looks;
+            signs += each.looks_own ? 1 : 0;
+        }
+    }
+    CHECK(looks > 3000);
+    CHECK(signs / 1500.0 == doctest::Approx(1.0 / number("side_look_s")).epsilon(0.2));
+}
+
 TEST_CASE("наблюдательный узнаёт своего дальше рассеянного") {
     Stage stage;
     stage.map = make_flat_map(100.0f, 400.0f);

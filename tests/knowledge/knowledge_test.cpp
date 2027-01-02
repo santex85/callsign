@@ -573,33 +573,32 @@ TEST_CASE("свой это не угроза, а непонятный нервн
     CHECK(nervous.known.threats.at(0).danger > calm.known.threats.at(0).danger);
 }
 
-TEST_CASE("первое впечатление держится, пока не разглядит лучше, а опознание его снимает") {
+TEST_CASE("издалека уверенность копится по признакам, а опознание вблизи снимает все догадки") {
     Head head;
     SeenFighter seen = enemy(3, {0, 60, 0});
     seen.side.reset();
-    const auto look = [&](float looks_own) {
+    const auto look = [&](std::optional<float> looks_own) {
         seen.looks_own = looks_own;
         head.feel({seen});
         REQUIRE(head.known.contacts.size() == 1);
         CHECK_FALSE(head.known.contacts[0].side.has_value());
-        return *head.known.contacts[0].looks_own;
+        return head.known.contacts[0].looks_own;
     };
-    CHECK(look(0.7f) == 0.7f);
-    CHECK(look(0.3f) == 0.7f);  // видно не лучше прежнего
-    CHECK(look(0.26f) == 0.7f);  // чуть лучше, этого мало
-    CHECK(look(0.1f) == 0.1f);  // подошёл ближе и передумал
-    seen.looks_own.reset();
-    head.feel({seen});  // отвернулся или скрылся в дымке: прежнее помнит
-    CHECK(head.known.contacts[0].looks_own == 0.1f);
-    seen.side = Side::Ours;
-    head.feel({seen});
-    CHECK(head.known.contacts[0].side == Side::Ours);
-    CHECK_FALSE(head.known.contacts[0].looks_own.has_value());
-    seen.side.reset();
-    seen.looks_own = 0.1f;
-    head.feel({seen});  // знает его в лицо: издалека уже не усомнится
-    CHECK(head.known.contacts[0].side == Side::Ours);
-    CHECK_FALSE(head.known.contacts[0].looks_own.has_value());
+    CHECK_FALSE(look({}).has_value());
+    CHECK(look(0.3f) == doctest::Approx(0.3f));
+    CHECK(look({}) == doctest::Approx(0.3f));  // ничего нового: прежнее помнит
+    CHECK(look(0.3f) == doctest::Approx(0.155f).epsilon(0.01));  // 0,09 против 0,49
+    CHECK(look(0.9f) > 0.5f);  // разглядел повязку и передумал
+    for (int i = 0; i < 50; ++i) look(0.1f);
+    CHECK(*head.known.contacts[0].looks_own > 0.0f);  // наверняка издалека не узнать
+    CHECK(*look(0.99f) > 0.3f);  // и переубедить его ещё можно
+    for (int i = 0; i < 2; ++i) {
+        seen.side = i == 0 ? std::optional(Side::Ours) : std::nullopt;  // потом снова видно плохо, но он знает его в лицо
+        seen.looks_own = i == 0 ? std::nullopt : std::optional(0.1f);
+        head.feel({seen});
+        CHECK(head.known.contacts[0].side == Side::Ours);
+        CHECK_FALSE(head.known.contacts[0].looks_own.has_value());
+    }
 }
 
 TEST_CASE("похожий на врага опаснее непонятного, похожий на своего безопаснее") {

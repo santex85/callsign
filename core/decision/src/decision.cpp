@@ -12,14 +12,10 @@
 #include <utility>
 #include <vector>
 
+#include "callsign/contracts/formulas.hpp"
+
 namespace callsign {
 namespace {
-
-
-float unit(float value) { return std::clamp(value, 0.0f, 1.0f); }
-
-// Во сколько раз черта меняет величину: 1 при средней черте, spread при 1, 1/spread при 0.
-float factor(float trait, float spread) { return std::pow(spread, 2.0f * unit(trait) - 1.0f); }
 
 // Черта от -1 до 1, ноль это «средне».
 float lean(float trait) { return 2.0f * unit(trait) - 1.0f; }
@@ -718,18 +714,18 @@ const Tick since = in_.clock.tick - running_ticks();
     // Стреляет по нему самому: почти наверняка враг, хотя бывает и ошибка.
     float may_be_own(const Contact& c) const {
         if (c.side) return is_friend(c) ? 1.0f : 0.0f;
-        float own = n_.unknown_own, unclear = 1.0f;
-        if (c.looks_own) {  // разглядел, но не до конца: испуганному и нервному чудится враг
-            own = *c.looks_own * (1.0f - n_.unknown_fear * unit(state_.fear) * (1.0f - unit(traits_.composure)));
-            unclear = 1.0f - std::abs(2.0f * *c.looks_own - 1.0f);
-        }
+        float own = n_.unknown_own;
         float friend_m = n_.unknown_near_m, foe_m = n_.unknown_near_m;
         for (const Contact& other : in_.knowledge.contacts) {
             if (!other.side || other.confidence < n_.friend_known_from) continue;
             float& nearest = is_friend(other) ? friend_m : foe_m;
             nearest = std::min(nearest, flat_distance(other.last_position, c.last_position));
         }
-        own = unit(own + n_.unknown_near * unclear * (foe_m - friend_m) / n_.unknown_near_m);
+        own = unit(own + n_.unknown_near * (foe_m - friend_m) / n_.unknown_near_m);
+        if (c.looks_own) {  // разглядел, но не до конца: испуганному и нервному чудится враг
+            const float looks = *c.looks_own * (1.0f - n_.unknown_fear * unit(state_.fear) * (1.0f - unit(traits_.composure)));
+            own = together(own, looks);
+        }
         // Чья была пуля, он мог и ошибиться: уверенность проходит, сначала медленно. Кто с тех пор затих, тот, может быть, уже выбыл.
         if (c.fired_at_me && !c.still_since) {
             const float passed = unit(static_cast<float>(in_.clock.tick - *c.fired_at_me) * in_.clock.dt() / n_.fired_at_me_s);
