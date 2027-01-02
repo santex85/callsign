@@ -3,8 +3,10 @@
 #include <cmath>
 #include <cstdint>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
+#include "callsign/contracts/ids.hpp"
 #include "callsign/contracts/math.hpp"
 
 namespace callsign {
@@ -27,6 +29,15 @@ struct Obstacle {
     Material material = Material::Soil;
 };
 
+// Граната на проволоке поперёк пути. Кто поставил, тот о ней знает.
+struct Tripwire {
+    Vec3 from;  // здесь привязана граната
+    Vec3 to;
+    Side side = Side::Ours;
+
+    friend bool operator==(const Tripwire&, const Tripwire&) = default;
+};
+
 struct MapDesc {
     float cell_m = 0.25f;
     int tile_cells = 100;  // сторона участка в клетках, при клетке 25 см это 25 м
@@ -34,6 +45,8 @@ struct MapDesc {
     int tiles_y = 0;
     std::vector<MapTile> tiles;  // tiles_x * tiles_y штук, построчно по Y
     std::vector<Obstacle> obstacles;
+    std::vector<Tripwire> tripwires = {};
+    std::string tripwire_charge = {};  // какая граната на них стоит, название из каталога
 
     float tile_m() const { return cell_m * static_cast<float>(tile_cells); }
     float width_m() const { return tile_m() * static_cast<float>(tiles_x); }

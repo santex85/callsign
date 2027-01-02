@@ -29,7 +29,7 @@ struct Numbers {
     float side_known_m, condition_known_m, beside_m, elbow_m, elbow_s, range_error, side_error;
     float day_lux, light_power, full_sight_lux, starlight_lux, starlight_sight_m;
     float flash_noticed_day, flash_noticed_night, flash_foliage, flash_sight_m, flash_range_error;
-    float awake_day_factor, fatigue_loss, observation_factor, false_alarms_per_min, false_alarm_near_m, false_alarm_far_m;
+    float awake_day_factor, fatigue_loss, observation_factor, wire_notice_m, wire_notice_s, wire_haste, false_alarms_per_min, false_alarm_near_m, false_alarm_far_m;
     float hear_clear_share, hear_edge_chance;
     float quiet_error, shot_error, crack_error, incoming_error, explosion_error, distance_factor, felt_error;
 
@@ -71,6 +71,9 @@ struct Numbers {
         awake_day_factor = get("awake_day_factor");
         fatigue_loss = get("fatigue_loss");
         observation_factor = get("observation_factor");
+        wire_notice_m = get("wire_notice_m");
+        wire_notice_s = get("wire_notice_s");
+        wire_haste = get("wire_haste");
         false_alarms_per_min = get("false_alarms_per_min");
         false_alarm_near_m = get("false_alarm_near_m");
         false_alarm_far_m = get("false_alarm_far_m");
@@ -153,6 +156,7 @@ public:
         imagine(in, 1.0f - awake, random, result);
         look(in, eye, attention, random, result);
         check_places(in, eye, attention, result);
+        find_wires(in, eye, attention, random, result);
         for (const Flare& flare : in.world.flares) {
             if (!terrain_.visibility({eye, flare.position}).visible) continue;
             const Vec3 way = flare.position - eye;
@@ -174,13 +178,15 @@ private:
                 result.push_back(FeltDanger{hit->weapon, blurred(hit->travel_direction * -1.0f, n_.felt_error, random), n_.felt_error, 0.0f});
             } else if (const auto* told = std::get_if<ReportGiven>(&event)) {
                 result.push_back(listened(*told, in, random));
+            } else if (const auto* tripped = std::get_if<WireTripped>(&event)) {
+                result.push_back(FoundWire{tripped->wire});
             }
         }
     }
 
     // Слова разобрал точно. Где стоит говорящий, знает только на слух.
     HeardReport listened(const ReportGiven& told, const PerceptionInput& in, Random& random) const {
-        HeardReport report{told.speaker, told.kind, told.place, told.place_error_m, told.confidence, told.moved_from, told.about};
+        HeardReport report{told.speaker, told.kind, told.place, told.place_error_m, told.confidence, told.moved_from, told.about, told.wire};
         if (told.kind != ReportKind::Wounded && told.kind != ReportKind::LowAmmo) return report;  // место названо
         const Vec3 here = in.self.pose.position;
         const HeardSound voice = heard(SoundKind::Voice, told.from - here, random);
@@ -434,6 +440,19 @@ private:
             const float missed = area * chance_over(seconds, notice_s(apparent) * n_.still_factor / attention);
             const Vec3 lying{0.0f, 0.0f, shape.top_m * 0.75f};
             if (terrain_.visibility({eye, contact.last_position + lying}).visible) result.push_back(LookedEmpty{contact.id, missed});
+        }
+    }
+
+    // Растяжка под ногами: проволоку видно только вблизи и только тому, кто смотрит вперёд. Бегущий смотрит не туда.
+    void find_wires(const PerceptionInput& in, Vec3 eye, float attention, Random& random, std::vector<Percept>& result) const {
+        for (const Tripwire& wire : in.world.tripwires) {
+            const Vec3 along = wire.to - wire.from, off = eye - wire.from;
+            const float share = std::clamp((off.x * along.x + off.y * along.y) / (along.x * along.x + along.y * along.y), 0.0f, 1.0f);
+            const Vec3 way = wire.from + along * share - eye;
+            if (std::hypot(way.x, way.y) > n_.wire_notice_m || sector(in.self.pose, way) <= 0.0f) continue;
+            if (in.known && std::ranges::find(in.known->tripwires, wire) != in.known->tripwires.end()) continue;
+            const float haste = 1.0f + n_.wire_haste * length(in.self.velocity);
+            if (random.chance(chance_over(in.clock.dt(), n_.wire_notice_s * haste / attention))) result.push_back(FoundWire{wire});
         }
     }
 

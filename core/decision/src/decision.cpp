@@ -1034,7 +1034,7 @@ private:
     void obey() {
         if (!must_go()) return;
         const float metres = flat_distance(in_.order.place, self_.pose.position);
-        Option& option = make(Job::Obey, {ActionKind::MoveTo, in_.order.place, in_danger() ? Stance::Standing : Stance::Crouching});
+        Option& option = make(Job::Obey, {ActionKind::MoveTo, in_.order.place, in_danger() && !(in_.order.quietly && pinned_ <= 1.0f) ? Stance::Standing : Stance::Crouching});
         // Добежит и заляжет: в укрытии, если оно там есть.
         const auto spot = std::find_if(in_.covers.begin(), in_.covers.end(), [&](const CoverSpot& s) { return flat_distance(s.position, in_.order.place) < n_.same_place_m; });
         const bool covered = spot != in_.covers.end();

@@ -246,6 +246,16 @@ Obstacle read_obstacle(const TomlFile& file, const toml::table& record, const Ma
     return {point(min), point(max), file.choice(file.require(record, "material"), "material", materials)};
 }
 
+// Проволоку кладёт на нынешнюю землю, поэтому читать её после полос.
+Tripwire read_tripwire(const TomlFile& file, const toml::table& record, const MapDesc& map) {
+    file.allow_only(record, {"from_m", "to_m"});
+    const auto point = [&](const char* name) {
+        const auto p = file.marked_point<2>(record, name, {0.0, std::min(static_cast<double>(map.width_m()), static_cast<double>(map.depth_m()))});
+        return Vec3{static_cast<float>(p[0]), static_cast<float>(p[1]), 0.0f};
+    };
+    return {point("from_m"), point("to_m")};
+}
+
 class TomlData final : public DataLoader {
 public:
     ParameterTable load_parameters(const fs::path& path) const override {
@@ -284,7 +294,7 @@ public:
     }
 
     MapDesc load_map(const fs::path& path) const override {
-        const TomlFile file(path, {"sources", "marks", "size_m", "base_height_m", "strip", "obstacle"});
+        const TomlFile file(path, {"sources", "marks", "size_m", "base_height_m", "strip", "obstacle", "tripwire_charge", "tripwire"});
         file.check_marks({"size_m", "base_height_m", "from_m", "to_m", "width_m", "height_m", "slope_m", "min_m", "max_m"});
         // Предел: карта 2 на 2 км занимает 256 МБ. Больше пока не нужно, а лишний ноль в файле съел бы всю память.
         const auto size = file.marked_point<2>(file.root(), "size_m", {1.0, 2000.0});
@@ -297,6 +307,8 @@ public:
         // Полосы ложатся по порядку: следующая поверх предыдущей.
         file.for_each("strip", [&](const toml::table& record) { lay_strip(file, record, map); });
         file.for_each("obstacle", [&](const toml::table& record) { map.obstacles.push_back(read_obstacle(file, record, map)); });
+        if (file.root().contains("tripwire")) map.tripwire_charge = file.text(file.root(), "tripwire_charge");
+        file.for_each("tripwire", [&](const toml::table& record) { map.tripwires.push_back(read_tripwire(file, record, map)); });
         return map;
     }
 };

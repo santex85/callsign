@@ -105,6 +105,12 @@ std::string_view word(OrderReason v) {
         case OrderReason::HoldForFlank: return "держать врага огнём, пока свои идут к окопу";
         case OrderReason::BreakIn: return "врываться в окоп";
         case OrderReason::ChangeWay: return "этот подход не вышел, отойти и попробовать другой";
+        case OrderReason::MinedWay: return "на подходе растяжки, отойти и попробовать другой";
+        case OrderReason::JoinTrench: return "свои уже в окопе, идти к ним безопаснее, чем лежать здесь";
+        case OrderReason::MeetThem: return "замысел: к окопу кто-то подходит, собраться там и ждать его";
+        case OrderReason::SealTrench: return "замысел: враг в окопе, перекрыть его с этой стороны";
+        case OrderReason::GatherOwn: return "замысел: не оставаться одному, отойти к своим";
+        case OrderReason::ThrowOut: return "замысел: их мало, нас рядом хватает, выбить из окопа";
     }
     return "?";
 }

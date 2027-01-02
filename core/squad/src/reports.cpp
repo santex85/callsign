@@ -47,6 +47,8 @@ ReportNumbers::ReportNumbers(const ParameterTable& table) {
     read("report_moved_s", moved_s, 0.1f, 3600.0f);
     read("report_again_s", again_s, 0.1f, 3600.0f);
     read("low_ammo_share", low_ammo_share, 0.0f, 1.0f);
+    read("noise_m", noise_m, 0.1f, 1000.0f);
+    read("noise_error_m", noise_error_m, 0.1f, 1000.0f);
 }
 
 namespace {
@@ -63,6 +65,7 @@ public:
         watch_place();
         if (in_.state.fear_stage == FearStage::Apathetic || !may_hear()) return {};
         if (const Contact* fallen = unsaid_fallen()) return {about_fallen(*fallen)};
+        if (const Tripwire* wire = unsaid_wire()) return {about_wire(*wire)};
         // Новый враг важнее всего, потом о себе, потом поправки и повторы.
         if (Spoken::Enemy* enemy = nearest(true)) return {about_enemy(*enemy)};
         if (due(spoken_.wound)) return {about_self(ReportKind::Wounded, spoken_.wound)};
@@ -82,8 +85,21 @@ private:
         return commander && flat_distance(commander->last_position, in_.self.pose.position) <= n_.voice_m;
     }
 
-    // Только то, что видел сам и только что, и только если понял, что это враг.
+    // Шум рядом, и там точно не свой: кто это, не знает, но сказать надо.
+    bool is_noise(const Contact& c) const {
+        if (!in_.squad.radio || c.subject || c.side == in_.self.side || c.condition.value_or(Condition::Active) != Condition::Active) return false;
+        if (c.position_error_m > n_.noise_error_m || flat_distance(c.last_position, in_.self.pose.position) > n_.noise_m) return false;
+        return past_s(c.last_noticed) <= n_.fresh_s && std::ranges::none_of(in_.knowledge.contacts, [&](const Contact& own) {
+            return own.side == in_.self.side && flat_distance(own.last_position, c.last_position) <= own.position_error_m + c.position_error_m;
+        });
+    }
+
+    // Что видел сам и только что, если понял, что это враг, и близкий шум.
     bool worth_telling(const Contact& c) const {
+        return is_noise(c) || is_seen_enemy(c);
+    }
+
+    bool is_seen_enemy(const Contact& c) const {
         return c.subject && c.side && *c.side != in_.self.side && c.condition.value_or(Condition::Active) == Condition::Active &&
                past_s(c.last_noticed) <= n_.fresh_s;
     }
@@ -121,6 +137,13 @@ private:
         const bool there = order.kind != OrderKind::None && order.kind != OrderKind::Cover && flat_distance(order.place, in_.self.pose.position) <= 1.5f * order.radius_m;  // на шаг дальше тоже пришёл
         if (!there) spoken_.in_place = {};
         else if (spoken_.in_place.noticed < 0 || flat_distance(spoken_.place, order.place) > 1.0f) spoken_.in_place = {in_.clock.tick, -1}, spoken_.place = order.place;
+    }
+
+    // Чужая растяжка, о которой ещё никому не сказал.
+    const Tripwire* unsaid_wire() const {
+        const std::vector<Tripwire>& known = in_.knowledge.tripwires;
+        while (in_.squad.radio && spoken_.wires < known.size() && known[spoken_.wires].side == in_.self.side) ++spoken_.wires;
+        return in_.squad.radio && spoken_.wires < known.size() ? &known[spoken_.wires] : nullptr;
     }
 
     // Упавшего видит сам и ещё никому не сказал.
@@ -165,7 +188,7 @@ private:
         const std::optional<Vec3> before = enemy.matter.said >= 0 ? std::optional(enemy.place) : std::nullopt;
         enemy.matter.said = in_.clock.tick;
         enemy.place = c.last_position;
-        return {commander_, in_.self.id, ReportKind::Enemy, c.last_position, c.position_error_m, c.confidence, before, in_.self.pose.position, heard_m()};
+        return {commander_, in_.self.id, is_seen_enemy(c) ? ReportKind::Enemy : ReportKind::Noise, c.last_position, c.position_error_m, c.confidence, before, in_.self.pose.position, heard_m()};
     }
 
     ReportGiven about_self(ReportKind kind, Spoken::Matter& matter) const {
@@ -178,6 +201,11 @@ private:
     ReportGiven about_fallen(const Contact& c) {
         spoken_.fallen.push_back(*c.subject);
         return {commander_, in_.self.id, ReportKind::Fallen, c.last_position, c.position_error_m, 1.0f, std::nullopt, in_.self.pose.position, heard_m(), c.subject};
+    }
+
+    ReportGiven about_wire(const Tripwire& wire) {
+        ++spoken_.wires;
+        return {commander_, in_.self.id, ReportKind::Wire, wire.from, 0.0f, 1.0f, std::nullopt, in_.self.pose.position, heard_m(), std::nullopt, wire};
     }
 
     float heard_m() const { return in_.squad.radio ? radio_m : n_.voice_m; }

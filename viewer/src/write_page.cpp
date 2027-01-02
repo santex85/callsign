@@ -239,6 +239,9 @@ void write_map(Json& json, const MapDesc& map) {
                   static_cast<int>(o.material));
     }
     json.close(']');
+    json.open("tripwires", '[');
+    for (const Tripwire& wire : map.tripwires) json.list(centimeters(wire.from.x), centimeters(wire.from.y), centimeters(wire.to.x), centimeters(wire.to.y));
+    json.close(']');
     json.close('}');
 }
 
@@ -322,7 +325,7 @@ void write_film(Json& json, const Film& film) {
     write_words(json, "condition", Condition::Dead);
     write_words(json, "fear", FearStage::Apathetic);
     write_words(json, "order", OrderKind::Withdraw);
-    write_words(json, "why_order", OrderReason::ChangeWay);
+    write_words(json, "why_order", OrderReason::ThrowOut);
     write_words(json, "risk", RiskLimit::AtAnyCost);
     write_words(json, "region", BodyRegion::Leg);
     write_words(json, "material", Material::Foliage);

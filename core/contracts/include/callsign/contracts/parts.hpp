@@ -100,6 +100,7 @@ struct WorldView {
     std::span<const Flare> flares = {};  // горят сейчас
     // У кого Body::fired, по порядку номеров: вспышку видно далеко, и искать стрелявших среди всех было бы долго.
     std::span<const FighterId> shooters = {};
+    std::span<const Tripwire> tripwires = {};  // ещё не сработали
 };
 
 struct PerceptionInput {
@@ -264,11 +265,20 @@ struct Spoken {
     Matter in_place;
     Vec3 place;                     // о каком месте речь в in_place
     std::vector<FighterId> fallen;  // о ком уже сказал
+    std::uint32_t wires = 0;        // о скольких растяжках из Knowledge::tripwires уже сказал
 };
 
 // План в голове командира. Хранит его цикл, у каждого бойца свой: погиб командир, пропал и план.
 // Условный знак другим отделениям своей стороны, ракетой: его видят все командиры.
 enum class Signal : std::uint8_t { None, Rush, Leave };  // Rush: врываемся, перенесите огонь; Leave: отходим
+
+// Что командир обороны решил делать. Новые добавлять в конец.
+enum class DefenceIdea : std::uint8_t {
+    HoldPlaces,  // каждый держит своё место и смотрит за своим подходом
+    Meet,        // к окопу подходят: собраться там, где войдут
+    Seal,        // ворвались: перекрыть окоп и собрать к этому месту соседей
+    ThrowOut,    // их мало, наших рядом хватает: выбить
+};
 
 struct SquadPlan {
     SquadPhase phase = SquadPhase::Advance;
@@ -306,6 +316,16 @@ struct SquadPlan {
     std::vector<Vec3> own_at;          // где свои и куда сейчас пойдут: говорит другим отделениям
     std::vector<Vec3> wanted;          // какие места врага мешают идти: просит прижать
     std::vector<Vec3> keep_clear;      // где свои по докладам и замыслу: через эти места не стрелять
+    std::vector<Tripwire> wires;       // о каких чужих растяжках знает
+    DefenceIdea idea = DefenceIdea::HoldPlaces;  // замысел обороны и с какого шага
+    Tick idea_since = 0;
+    std::vector<Vec3> home;            // в обороне: чьё место какое, пока всё по-старому
+    std::optional<Vec3> breach;        // где враг ворвался в окоп
+    Tick breach_at = -1;               // когда там в последний раз кого-то замечали
+    std::uint8_t breach_count = 0;     // сколько их там, по его мнению
+    std::uint8_t entry = 0;            // у какого подхода встречают, номер в SquadSpec::ways
+    std::uint32_t wires_weighed = 0;   // о скольких растяжках знал, когда в последний раз сравнивал подходы
+    bool mined = false;                // последний подход бросил из-за растяжек
     Spoken spoken;  // у командира пусто
 };
 

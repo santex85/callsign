@@ -13,6 +13,7 @@
 #include "callsign/contracts/formulas.hpp"
 #include "picture.hpp"
 #include "reports.hpp"
+#include "trench.hpp"
 
 namespace callsign {
 namespace {
@@ -33,6 +34,7 @@ public:
         plan_.told.resize(people_.size());
         plan_.tried.resize(people_.size());
         watch_fire();
+        note_wires();
         keep_clear();
         note_worked();
         const Contact* enemy = nearest_enemy();
@@ -69,12 +71,13 @@ private:
 
     void lead(const Contact* enemy) {
         if (plan_.phase == SquadPhase::Settled) return guard(n_.near_m, OrderReason::Settle);
-        if (!plan_.leaving && is_shocked()) plan_.way >= 0 ? fail_way() : regroup();
+        if (!plan_.leaving && is_shocked()) plan_.way >= 0 ? fail_way(false) : regroup();
         if (!plan_.leaving && must_leave()) {
             plan_.leaving = true;
             plan_.signal = Signal::Leave;
             plan_.half.clear();
             plan_.way = -1;
+            plan_.idea = DefenceIdea::HoldPlaces;
             enter(SquadPhase::Advance);
         }
         if (plan_.leaving) return leave(enemy);
@@ -139,11 +142,11 @@ private:
         // Группа огня уходит последней: сначала прикрывает тех, кто отходит.
         if (goal_.kind == OrderKind::Cover && plan_.attack_since >= 0 && past_s(plan_.attack_since) > n_.cover_leave_s) return true;
         if (goal_.risk == RiskLimit::AtAnyCost || (goal_.kind != OrderKind::Take && is_calm())) return false;
+        if (goal_.kind == OrderKind::Hold && !in_.squad.trench.empty()) return cannot_hold();
         if (is_shocked()) return true;
         const auto lost = count_lost();
         // Уже в окопе: уходить назад по полю хуже, чем держаться.
-        const float held = goal_.kind == OrderKind::Take && is_taken() ? n_.leave_taken : 1.0f;
-        const float limit = held * n_.leave_losses * factor(in_.character.composure, n_.leave_composure) * (1.0f - n_.leave_fear * in_.state.fear);
+        const float limit = bearable_losses() * (goal_.kind == OrderKind::Take && is_taken() ? n_.leave_taken : 1.0f);
         if (goal_.kind == OrderKind::Hold && plan_.attack_since >= 0 && past_s(plan_.attack_since) > n_.regain_s) return true;
         if (static_cast<float>(lost) >= limit * static_cast<float>(people_.size())) return true;
         if (goal_.kind != OrderKind::Take || is_taken()) return false;
@@ -153,6 +156,8 @@ private:
         const auto able = std::ranges::count_if(people_, [](const auto& place) { return place.has_value(); });
         return tried_all_ways() || 2 * dry > able;
     }
+
+    float bearable_losses() const { return n_.leave_losses * factor(in_.character.composure, n_.leave_composure) * (1.0f - n_.leave_fear * in_.state.fear); }
 
     bool is_taken() const {
         return std::ranges::any_of(people_, [&](const auto& place) { return place && flat_distance(*place, goal_.place) <= goal_.radius_m; });
@@ -168,27 +173,37 @@ private:
     const std::vector<Vec3>& way() const { return in_.squad.ways[static_cast<std::size_t>(plan_.way)]; }
     void aim_for_way() { goal_.place = plan_.stops.empty() ? way().back() : plan_.stops.back(), goal_.radius_m = 2.0f * n_.landing_m; }
     bool tried_all_ways() const { return plan_.way < 0 && plan_.failed.size() == in_.squad.ways.size() && std::ranges::all_of(plan_.failed, [](auto f) { return f != 0; }); }
-    bool goes(std::size_t i) const { return plan_.way >= 0 && !plan_.half.empty() && plan_.half[i] != 0; }
+    static constexpr std::uint8_t going = 1, joining = 2;  // plan_.half, когда часть идёт, а часть держит огнём
+    bool goes(std::size_t i) const { return (plan_.way >= 0 || plan_.idea == DefenceIdea::ThrowOut) && !plan_.half.empty() && plan_.half[i] == going; }
+    bool joins(std::size_t i) const { return plan_.way >= 0 && !plan_.half.empty() && plan_.half[i] == joining; }
 
     // Насколько подход опасен, по тому, что командир знает сейчас: сколько метров на виду и у кого. Прижатый и давно молчащий почти не в счёт.
     float cost_of(Vec3 from, const std::vector<Vec3>& way) const {
-        constexpr float step_m = 5.0f;
-        const float patience = factor(in_.character.initiative, 1.0f / n_.pin_initiative);
         float cost = 0.0f;
         for (const Vec3 to : way) {
             const float metres = flat_distance(from, to);
-            for (float at = step_m; at <= metres; at += step_m) {
+            for (const Tripwire& wire : plan_.wires) cost += distance_to_way(wire.from, from, to) < n_.lift_m ? n_.wire_cost : 0.0f;
+            for (float at = check_m; at <= metres; at += check_m) {
                 const Vec3 p = from + (to - from) * (at / metres);
-                cost += n_.way_length_cost * step_m;
-                for (const Picture::Danger& d : pic_.dangers) {
-                    if (!sees(d, p)) continue;
-                    const float doubt = d.known && d.alive_s < n_.lively_s ? 1.0f : d.known ? 0.1f : 0.5f;
-                    cost += step_m * (is_pinned(d, patience) ? 0.2f : doubt) / (1.0f + flat_distance(d.place, p) / n_.near_m);
-                }
+                cost += check_m * (n_.way_length_cost + exposure(p));
             }
             from = to;
         }
         return cost;
+    }
+
+    static constexpr float check_m = 5.0f;  // через столько метров проверяет дорогу
+
+    // Насколько опасно стоять здесь: кто это место видит, жив ли он и далеко ли.
+    float exposure(Vec3 p) const {
+        const float patience = factor(in_.character.initiative, 1.0f / n_.pin_initiative);
+        float sum = 0.0f;
+        for (const Picture::Danger& d : pic_.dangers) {
+            if (!sees(d, p)) continue;
+            const float doubt = d.known && d.alive_s < n_.lively_s ? 1.0f : d.known ? 0.1f : 0.5f;
+            sum += (is_pinned(d, patience) ? 0.2f : doubt) / (1.0f + flat_distance(d.place, p) / n_.near_m);
+        }
+        return sum;
     }
 
     bool sees(const Picture::Danger& d, Vec3 p) const {
@@ -210,6 +225,7 @@ private:
             const float cost = cost_of(plan_.start, in_.squad.ways[k]);
             if (plan_.way < 0 || cost < least) least = cost, plan_.way = static_cast<std::int8_t>(k);
         }
+        plan_.wires_weighed = static_cast<std::uint32_t>(plan_.wires.size());
         if (plan_.way < 0) return;
         plan_.stops.clear();
         aim_for_way();
@@ -246,8 +262,9 @@ private:
     }
 
     // Не вышло: назад, где не видно, и другим подходом. К тому, который не удался, не возвращается.
-    void fail_way() {
+    void fail_way(bool mined) {
         plan_.failed[static_cast<std::size_t>(plan_.way)] = 1;
+        plan_.mined = mined;
         plan_.way = -1;
         plan_.signal = Signal::None;
         plan_.lost_before = plan_.lost;
@@ -259,18 +276,65 @@ private:
         enter(SquadPhase::Approach);
     }
 
+    void note_wires() {
+        plan_.wires.clear();
+        std::ranges::copy_if(in_.knowledge.tripwires, std::back_inserter(plan_.wires), [&](const Tripwire& wire) { return wire.side != in_.self.side; });
+    }
+
+    // Нашли растяжку: стоит ли идти дальше, или другим подходом теперь выйдет дешевле.
+    bool must_change_way() {
+        if (plan_.wires.size() == plan_.wires_weighed || plan_.leg >= plan_.stops.size()) return false;
+        plan_.wires_weighed = static_cast<std::uint32_t>(plan_.wires.size());
+        const Vec3 here = centre_of_goers();
+        const float rest = cost_of(here, {plan_.stops.begin() + plan_.leg, plan_.stops.end()});
+        for (std::size_t k = 0; k < in_.squad.ways.size(); ++k) {
+            if (!plan_.failed[k] && static_cast<std::int8_t>(k) != plan_.way && cost_of(here, in_.squad.ways[k]) < rest) return true;
+        }
+        return false;
+    }
+
+    // Свои уже в окопе: кто держал огнём, идёт к ним той же дорогой, если на ней не опаснее, чем там, где он лежит.
+    void join_trench() {
+        for (std::size_t i = 0; i < people_.size(); ++i) {
+            if (!people_[i] || goes(i)) continue;
+            if (!joins(i) && (pic_.men[i].low_ammo || !is_safer_to_join(*people_[i]))) continue;
+            plan_.half[i] = flat_distance(*people_[i], goal_.place) < n_.lift_m ? going : joining;
+            if (joins(i)) tell(i, {OrderKind::Take, next_on_way(*people_[i]), n_.landing_m, goal_.risk}, OrderReason::JoinTrench);
+            else plan_.told[i] = {{OrderKind::Take, goal_.place, 2.0f * n_.landing_m, goal_.risk}, -1};
+        }
+    }
+
+    bool is_safer_to_join(Vec3 from) const {
+        float metres = 0.0f;
+        Vec3 before = from;
+        for (const Vec3 to : way()) metres += flat_distance(before, to), before = to;
+        return cost_of(from, way()) / metres - n_.way_length_cost <= exposure(from);
+    }
+
+    // Следующий поворот той дороги, по которой прошли первые.
+    Vec3 next_on_way(Vec3 from) const {
+        std::size_t next = 0;
+        float least_m = flat_distance(from, way().front());
+        for (std::size_t k = 1; k < way().size(); ++k) {
+            const float metres = distance_to_way(from, way()[k - 1], way()[k]);
+            if (metres <= least_m) least_m = metres, next = flat_distance(from, way()[k]) < n_.lane_m && k + 1 < way().size() ? k + 1 : k;
+        }
+        return way()[next];
+    }
+
     // Одни идут от места к месту, другие держат огнём всех, кто видит следующую перебежку.
     void storm() {
-        const auto going = std::ranges::count_if(people_, [&](const auto& place) { return place && goes(static_cast<std::size_t>(&place - people_.data())); });
-        if (going < least_going) return fail_way();
+        const auto count = std::ranges::count_if(people_, [&](const auto& place) { return place && goes(static_cast<std::size_t>(&place - people_.data())); });
+        if (count < least_going) return fail_way(false);
+        if (must_change_way()) return fail_way(true);
         if (plan_.leg >= plan_.stops.size()) {
-            if (!is_taken() && past_s(plan_.since) > n_.fire_s) return fail_way();
+            if (!is_taken() && past_s(plan_.since) > n_.fire_s) return fail_way(false);
             if (is_taken() && is_quiet_at(goal_.place, 2.0f * n_.landing_m, n_.press_s)) {
                 if (const auto next = next_trench()) plan_.stops.push_back(*next), plan_.moved_at = in_.clock.tick;
                 else if (is_quiet_at(goal_.place, n_.lift_m, n_.settle_s)) return settle();
             }
         } else if (plan_.phase == SquadPhase::Cover) {
-            if (past_s(plan_.moved_at) > n_.fire_s) return has_entered() ? settle() : fail_way();  // занятый кусок окопа не бросают
+            if (past_s(plan_.moved_at) > n_.fire_s) return has_entered() ? settle() : fail_way(false);  // занятый кусок окопа не бросают
             if (way_is_clear()) start_leg();
         } else if (are_there()) {
             plan_.moved_at = in_.clock.tick;
@@ -279,6 +343,7 @@ private:
         } else if (past_s(plan_.since) > n_.leg_s) {
             enter(SquadPhase::Cover);  // залегли на полпути: ещё раз под огнём
         }
+        if (has_entered()) join_trench();
         for (std::size_t i = 0; i < people_.size(); ++i) {
             if (!goes(i) || !people_[i]) continue;
             if (plan_.phase == SquadPhase::Bound) tell(i, plan_.told[i].order, idea());
@@ -290,6 +355,7 @@ private:
 
     // Замысел словами: с какой стороны от прямой дороги к назначенному месту врываются.
     OrderReason idea() const {
+        if (plan_.idea == DefenceIdea::ThrowOut) return OrderReason::ThrowOut;
         if (plan_.leg + 1u >= plan_.stops.size()) return OrderReason::BreakIn;
         const Vec3 straight = in_.squad.task.place - *in_.squad.rally, ours = way().back() - *in_.squad.rally;
         const float aside = (straight.x * ours.y - straight.y * ours.x) / std::hypot(straight.x, straight.y) * (straight.y < 0.0f ? -1.0f : 1.0f);  // право и лево как на карте
@@ -338,7 +404,7 @@ private:
         std::vector<Vec3> taken;
         for (std::size_t i = 0; i < people_.size(); ++i) {
             if (!goes(i) || !people_[i]) continue;
-            plan_.told[i] = {{OrderKind::Take, spot_near(*people_[i], to, taken, last), n_.landing_m, goal_.risk}, -1};  // последняя на дно окопа, а не к брустверу
+            plan_.told[i] = {{OrderKind::Take, spot_near(*people_[i], to, taken, last), n_.landing_m, goal_.risk, std::nullopt, plan_.wanted.empty() && !last}, -1};  // последняя на дно окопа, а не к брустверу
             taken.push_back(plan_.told[i].order.place);
         }
     }
@@ -367,13 +433,13 @@ private:
 
     // Дошли: больше половины идущих на своих местах, и никто не отстал надолго.
     bool are_there() const {
-        int there = 0, going = 0;
+        int there = 0, all = 0;
         for (std::size_t i = 0; i < people_.size(); ++i) {
             if (!goes(i) || !people_[i]) continue;
-            ++going;
+            ++all;
             there += flat_distance(*people_[i], plan_.told[i].order.place) <= std::max(plan_.told[i].order.radius_m, 2.0f * n_.landing_m) ? 1 : 0;
         }
-        return there == going || (past_s(plan_.since) > n_.bound_s * 2.0f && 2 * there > going);
+        return there == all || (past_s(plan_.since) > n_.bound_s * 2.0f && 2 * there > all);
     }
 
     // --- Где свои ---
@@ -420,7 +486,7 @@ private:
         if (plan_.phase == SquadPhase::Approach) {
             const bool back = plan_.lost > 0 || !plan_.failed.empty();  // отходят под огнём: остановиться на открытом хуже
             if (!is_gathered() && (back || !bullets_near()) && past_s(plan_.since) < n_.approach_s) {
-                for (std::size_t i = 0; i < people_.size(); ++i) tell(i, {back ? OrderKind::Withdraw : OrderKind::Take, plan_.place[i], n_.landing_m, goal_.risk}, !back ? OrderReason::Approach : plan_.failed.empty() ? OrderReason::Leave : OrderReason::ChangeWay);
+                for (std::size_t i = 0; i < people_.size(); ++i) tell(i, {back ? OrderKind::Withdraw : OrderKind::Take, plan_.place[i], n_.landing_m, goal_.risk, std::nullopt, !back}, !back ? OrderReason::Approach : plan_.failed.empty() ? OrderReason::Leave : plan_.mined ? OrderReason::MinedWay : OrderReason::ChangeWay);
                 return;
             }
             enter(SquadPhase::Advance);
@@ -604,7 +670,7 @@ private:
         };
         std::erase_if(targets, is_near_own);
         for (std::size_t i = 0; i < people_.size(); ++i) {
-            if (goes(i)) continue;
+            if (goes(i) || joins(i)) continue;
             const ToldOrder& told = plan_.told[i];
             if (people_[i] && pic_.men[i].low_ammo) {
                 tell(i, {OrderKind::Hold, places[i], n_.landing_m, goal_.risk, target_of(i, targets)}, OrderReason::SaveAmmo);
@@ -769,11 +835,221 @@ private:
         if (plan_.place.empty()) {
             for (const auto& person : people_) plan_.place.push_back(person.value_or(goal_.place));
         }
-        // Враг ворвался и не выбит за regain_s: отходят.
-        const bool inside = !is_quiet_at(goal_.place, n_.lift_m, n_.calm_s);
-        if (!inside) plan_.attack_since = -1;
-        else if (plan_.attack_since < 0) plan_.attack_since = in_.clock.tick;
+        if (!in_.squad.trench.empty()) {
+            if (plan_.home.empty()) plan_.home = plan_.place;
+            find_breach();
+            carry_out(choose_idea());
+        }
         guard(1000.0f, OrderReason::Sector);
+    }
+
+    // --- Замысел обороны: держать места, встретить у входа, перекрыть окоп или выбить ---
+
+    TrenchLine trench() const { return TrenchLine(in_.squad.trench); }
+
+    // Где враг в нашем окопе и сколько их. Помнит, пока там недавно кого-то замечали.
+    void find_breach() {
+        std::optional<Vec3> place;
+        std::uint8_t count = 0;
+        for (const Contact& c : in_.knowledge.contacts) {
+            const bool fresh = pic_.unseen_s(c) < n_.settle_s && c.position_error_m <= n_.aim_error_m;
+            if (!is_known_foe(c) || !fresh || trench().nearest(c.last_position).off_m > std::max(n_.landing_m, c.position_error_m)) continue;
+            const auto apart = [&](Vec3 p) { return plan_.breach ? flat_distance(p, *plan_.breach) : 0.0f; };
+            if (!place || apart(c.last_position) < apart(*place)) place = c.last_position;
+            ++count;
+        }
+        if (place) {
+            if (!plan_.breach) plan_.attack_since = in_.clock.tick;
+            plan_.breach_count = plan_.breach ? std::max(count, plan_.breach_count) : count;
+            plan_.breach = place;
+            plan_.breach_at = in_.clock.tick;
+            return;
+        }
+        if (!plan_.breach) return;
+        const bool seen_empty = std::ranges::any_of(people_, [&](const auto& person) { return person && flat_distance(*person, *plan_.breach) <= 2.0f * n_.landing_m; });
+        if (past_s(plan_.breach_at) > (seen_empty ? n_.settle_s : n_.lively_s)) plan_.breach.reset(), plan_.attack_since = -1;
+    }
+
+    // Сколько признаков, что к окопу идут этим подходом: кого видели или слышали в последних его метрах.
+    std::size_t signs_at(std::size_t entry) const {
+        return static_cast<std::size_t>(std::ranges::count_if(in_.knowledge.contacts, [&](const Contact& c) {
+            if (!is_known_foe(c) && !is_noise(c)) return false;
+            if (pic_.unseen_s(c) > n_.calm_s || c.position_error_m > n_.lift_m || flat_distance(c.last_position, in_.squad.ways[entry].back()) > n_.near_m) return false;
+            return entry_near(c.last_position) == entry;
+        }));
+    }
+
+    // Кто-то шумит, а из своих там никого.
+    bool is_noise(const Contact& c) const {
+        if (c.subject || c.side || c.confidence < n_.enemy_confidence) return false;
+        return std::ranges::none_of(people_, [&](const auto& person) { return person && flat_distance(*person, c.last_position) <= n_.cover_radius_m + c.position_error_m; });
+    }
+
+    std::size_t entry_near(Vec3 place) const {
+        const auto metres = [&](const std::vector<Vec3>& way) {
+            float least = 1e9f;
+            for (std::size_t k = 1; k < way.size(); ++k) least = std::min(least, distance_to_way(place, way[k - 1], way[k]));
+            return least;
+        };
+        return static_cast<std::size_t>(std::ranges::min_element(in_.squad.ways, {}, metres) - in_.squad.ways.begin());
+    }
+
+    // Сколько метров окопа между ним и этим местом.
+    float along_to(Vec3 person, Vec3 place) const { return trench().nearest(person).along_m - trench().nearest(place).along_m; }
+
+    std::size_t count_near(Vec3 place, float metres) const {
+        return static_cast<std::size_t>(std::ranges::count_if(people_, [&](const auto& person) { return person && std::abs(along_to(*person, place)) <= metres; }));
+    }
+
+    std::size_t count_able() const {
+        return static_cast<std::size_t>(std::ranges::count_if(people_, [](const auto& person) { return person.has_value(); }));
+    }
+
+    std::size_t enough_to_throw() const { return static_cast<std::size_t>(std::ceil(n_.throw_share * static_cast<float>(plan_.breach_count))); }
+
+    // Удержать нельзя: ворвавшихся не меньше, чем своих, или потери велики, а выбить некем, или не выбили за regain_s.
+    bool cannot_hold() const {
+        const std::size_t able = count_able();
+        const bool many_lost = static_cast<float>(count_lost()) >= bearable_losses() * static_cast<float>(people_.size());
+        if (plan_.breach) return able <= plan_.breach_count || past_s(plan_.attack_since) > n_.regain_s || (many_lost && able < enough_to_throw());
+        const auto foes_near = std::ranges::count_if(pic_.dangers, [&](const Picture::Danger& d) { return d.known && d.alive_s < n_.calm_s && trench().nearest(d.place).off_m < n_.near_m; });
+        return many_lost && able <= static_cast<std::size_t>(foes_near);
+    }
+
+    DefenceIdea choose_idea() {
+        if (plan_.breach) {
+            if (plan_.idea == DefenceIdea::ThrowOut) return past_s(plan_.idea_since) > n_.fire_s ? DefenceIdea::Seal : DefenceIdea::ThrowOut;
+            const bool ready = plan_.idea == DefenceIdea::Seal && past_s(plan_.idea_since) > n_.repeat_s && count_near(*plan_.breach, 2.0f * n_.lift_m) >= enough_to_throw();
+            return ready ? DefenceIdea::ThrowOut : DefenceIdea::Seal;
+        }
+        std::size_t most = 0;
+        for (std::size_t entry = 0; entry < in_.squad.ways.size(); ++entry) {
+            const std::size_t signs = signs_at(entry);
+            const bool meets = plan_.idea == DefenceIdea::Meet && plan_.entry == entry;
+            if (signs <= most || (!meets && count_near(in_.squad.ways[entry].back(), n_.lift_m) > std::min(signs, most_at_entry))) continue;
+            most = signs;
+            plan_.entry = static_cast<std::uint8_t>(entry);
+        }
+        return most > 0 ? DefenceIdea::Meet : DefenceIdea::HoldPlaces;
+    }
+
+    static constexpr std::size_t most_at_entry = 2;  // у входа не больше троих: остальные смотрят за другими подходами
+
+    void carry_out(DefenceIdea idea) {
+        if (idea != plan_.idea) {
+            plan_.idea = idea;
+            plan_.idea_since = in_.clock.tick;
+            plan_.half.clear();
+            plan_.signal = Signal::None;
+            if (idea == DefenceIdea::HoldPlaces) plan_.place = plan_.home;
+            if (idea == DefenceIdea::ThrowOut) send_to_throw_out();
+        }
+        switch (idea) {
+            case DefenceIdea::HoldPlaces: return;
+            case DefenceIdea::Meet: {
+                const Vec3 entry = in_.squad.ways[plan_.entry].back();
+                gather(entry, n_.landing_m, std::min(signs_at(plan_.entry), most_at_entry) + 1);
+                for (std::size_t i = 0; i < people_.size(); ++i) {
+                    if (is_gathered_at(i, entry) && !plan_.sector.empty()) plan_.sector[i] = plan_.entry;
+                }
+                return;
+            }
+            case DefenceIdea::Seal:
+                pull_lone();
+                return gather(*plan_.breach, 2.0f * n_.lane_m, std::min(enough_to_throw(), count_able() > most_at_entry ? count_able() - most_at_entry : 1));
+            case DefenceIdea::ThrowOut: return throw_out();
+        }
+    }
+
+    bool is_gathered_at(std::size_t i, Vec3 place) const { return people_[i] && std::abs(along_to(plan_.place[i], place)) <= 2.0f * n_.lift_m; }
+
+    // По одному за раз зовёт того, кому сюда ближе и безопаснее, пока у этого места не соберётся сколько нужно.
+    void gather(Vec3 place, float away_m, std::size_t need) {
+        std::optional<std::size_t> nearest;
+        float least = 0.0f;
+        std::size_t here = 0;
+        for (std::size_t i = 0; i < people_.size(); ++i) {
+            if (!people_[i]) continue;
+            if (is_gathered_at(i, place)) { ++here; continue; }
+            if (pic_.men[i].low_ammo || (plan_.patient && plan_.helper == in_.squad.members[i])) continue;
+            const float cost = cost_of(*people_[i], {place});
+            if (!nearest || cost < least) least = cost, nearest = i;
+        }
+        if (here >= need || !nearest) return;
+        if (const auto post = post_near(place, away_m, along_to(*people_[*nearest], place) < 0.0f ? -1.0f : 1.0f)) plan_.place[*nearest] = *post;
+    }
+
+    // Свободное место в окопе с этой стороны, не ближе away_m.
+    std::optional<Vec3> post_near(Vec3 place, float away_m, float side) const {
+        const TrenchLine line = trench();
+        for (float metres = away_m; metres <= 2.0f * n_.lift_m; metres += n_.landing_m) {
+            const float along = line.nearest(place).along_m + side * metres;
+            if (along < 0.0f || along > line.length_m()) return std::nullopt;
+            const Vec3 post = line.at(along);
+            if (std::ranges::none_of(plan_.place, [&](Vec3 other) { return flat_distance(other, post) < 1.5f * n_.landing_m; })) return post;
+        }
+        return std::nullopt;
+    }
+
+    // Кто остался с одной стороны прорыва один, того зовёт к своим, если есть дорога мимо врага.
+    void pull_lone() {
+        std::optional<std::size_t> left, right;
+        std::size_t on_left = 0, on_right = 0;
+        for (std::size_t i = 0; i < people_.size(); ++i) {
+            if (!people_[i]) continue;
+            if (along_to(*people_[i], *plan_.breach) < 0.0f) ++on_left, left = i;
+            else ++on_right, right = i;
+        }
+        const auto lone = on_left == 1 && on_right > 1 ? left : on_right == 1 && on_left > 1 ? right : std::nullopt;
+        if (!lone || along_to(plan_.place[*lone], *plan_.breach) * along_to(*people_[*lone], *plan_.breach) < 0.0f) return;
+        const auto post = post_near(*plan_.breach, 2.0f * n_.lane_m, lone == left ? 1.0f : -1.0f);
+        if (!post) return;
+        const auto path = navigation_.find_path({*people_[*lone], *post});
+        if (path && std::ranges::none_of(*path, [&](Vec3 p) { return flat_distance(p, *plan_.breach) < n_.lane_m; })) plan_.place[*lone] = *post;
+    }
+
+    // Идут ближайшие с той стороны, где своих больше, на одного больше, чем врагов. Остальные держат огнём.
+    void send_to_throw_out() {
+        std::vector<std::size_t> row;
+        const auto right = std::ranges::count_if(people_, [&](const auto& person) { return person && along_to(*person, *plan_.breach) >= 0.0f; });
+        const float side = 2 * right >= static_cast<std::ptrdiff_t>(count_able()) ? 1.0f : -1.0f;
+        for (std::size_t i = 0; i < people_.size(); ++i) {
+            if (people_[i] && i != my_index() && !pic_.men[i].low_ammo && side * along_to(*people_[i], *plan_.breach) >= 0.0f) row.push_back(i);
+        }
+        std::ranges::stable_sort(row, {}, [&](std::size_t i) { return std::abs(along_to(*people_[i], *plan_.breach)); });
+        row.resize(std::min<std::size_t>(row.size(), plan_.breach_count + 1u));
+        plan_.half.assign(people_.size(), 0);
+        plan_.stops.clear();
+        plan_.leg = 0;
+        for (const std::size_t i : row) plan_.half[i] = going;
+        if (row.empty()) return;
+        const float from = trench().nearest(*plan_.breach).along_m;
+        for (float metres = std::abs(along_to(*people_[row.front()], *plan_.breach)) - n_.lane_m; metres > n_.landing_m; metres -= n_.lane_m) plan_.stops.push_back(trench().at(from + side * metres));
+        plan_.stops.push_back(*plan_.breach);
+        enter(SquadPhase::Cover);
+    }
+
+    // От излома к излому, пока там прижаты огнём. Дошли: окоп снова свой, или там снова кого-то заметили.
+    void throw_out() {
+        if (plan_.phase == SquadPhase::Cover && plan_.leg < plan_.stops.size() && way_is_clear()) start_leg();
+        else if (plan_.phase == SquadPhase::Bound && are_there()) ++plan_.leg, enter(SquadPhase::Cover);
+        else if (plan_.phase == SquadPhase::Bound && past_s(plan_.since) > n_.leg_s) enter(SquadPhase::Cover);
+        for (std::size_t i = 0; i < people_.size(); ++i) {
+            if (!goes(i) || !people_[i]) continue;
+            if (plan_.phase == SquadPhase::Bound) tell(i, plan_.told[i].order, OrderReason::ThrowOut);
+            else if (reaches(*people_[i], *plan_.breach)) tell(i, cover(*plan_.breach), OrderReason::ThrowOut);
+            else tell(i, {OrderKind::Hold, *people_[i], 2.0f * n_.landing_m, goal_.risk, *plan_.breach}, OrderReason::ThrowOut);
+            plan_.place[i] = *people_[i];
+        }
+    }
+
+    // Зачем он стоит здесь, а не на своём обычном месте.
+    OrderReason reason_at(std::size_t i, OrderReason calm) const {
+        if (plan_.idea == DefenceIdea::HoldPlaces || goal_.kind != OrderKind::Hold) return calm;
+        const Vec3 focus = plan_.breach ? *plan_.breach : in_.squad.ways[plan_.entry].back();
+        if (!is_gathered_at(i, focus)) return calm;
+        if (!plan_.breach) return OrderReason::MeetThem;
+        return along_to(plan_.place[i], focus) * along_to(*people_[i], focus) < 0.0f ? OrderReason::GatherOwn : OrderReason::SealTrench;
     }
 
     // Бой стих: взяли окоп или отошли. Каждый занимает место, где его не видно, и смотрит за своим подходом.
@@ -818,8 +1094,8 @@ private:
         help_fallen();
         const std::optional<Vec3> threat = main_threat(fire_from_m);
         for (std::size_t i = 0; i < people_.size(); ++i) {
-            if (!people_[i] || (plan_.patient && plan_.helper == in_.squad.members[i])) continue;
-            const bool fires = threat && !pic_.men[i].low_ammo && flat_distance(*people_[i], plan_.place[i]) <= post_m() && !is_last_watcher(i, *threat);
+            if (!people_[i] || goes(i) || (plan_.patient && plan_.helper == in_.squad.members[i])) continue;
+            const bool fires = threat && !pic_.men[i].low_ammo && flat_distance(*people_[i], plan_.place[i]) <= post_m() && (plan_.breach || !is_last_watcher(i, *threat));
             if (fires && plan_.tried[i] == moves_after) {
                 if (const auto better = better_place(i, {*threat}, Stance::Crouching)) {
                     plan_.place[i] = *better;
@@ -830,7 +1106,7 @@ private:
             }
             const bool can = fires && plan_.tried[i] == 0 && !is_on_line(i, *people_[i], *threat, where_all_are()) && reaches(*people_[i], *threat);
             if (can) tell(i, cover(*threat), OrderReason::MainThreat);
-            else tell(i, {OrderKind::Hold, plan_.place[i], post_m(), goal_.risk, watch_of(i)}, pic_.men[i].low_ammo ? OrderReason::SaveAmmo : calm);
+            else tell(i, {OrderKind::Hold, plan_.place[i], reason_at(i, calm) == calm ? post_m() : 1.5f * n_.landing_m, goal_.risk, watch_of(i)}, pic_.men[i].low_ammo ? OrderReason::SaveAmmo : reason_at(i, calm));
         }
     }
 
@@ -877,6 +1153,7 @@ private:
 
     // Куда ему смотреть: на врага в своём секторе, а нет его, на сам подход.
     std::optional<Vec3> watch_of(std::size_t i) const {
+        if (plan_.breach && goal_.kind == OrderKind::Hold && is_gathered_at(i, *plan_.breach)) return plan_.breach;
         if (plan_.sector.empty()) return std::nullopt;
         const Picture::Danger* best = nullptr;
         for (const Picture::Danger& d : pic_.dangers) {
@@ -884,7 +1161,23 @@ private:
         }
         const std::optional<Vec3>& told = plan_.told[i].order.watch;
         if (best && told && flat_distance(*told, best->place) <= 2.0f * n_.aim_keep_m) return told;
-        return best ? best->place : approaches()[plan_.sector[i]];
+        return best ? best->place : watch_point(i).value_or(approaches()[plan_.sector[i]]);
+    }
+
+    // Самое дальнее место подхода, которое с его поста видно: за деревьями смотреть не на что.
+    std::optional<Vec3> watch_point(std::size_t i) const {
+        if (goal_.kind != OrderKind::Hold || plan_.sector[i] >= in_.squad.ways.size()) return std::nullopt;
+        const std::vector<Vec3>& way = in_.squad.ways[plan_.sector[i]];
+        const Vec3 up{0.0f, 0.0f, body_.at(Stance::Standing, true).eye_m};
+        for (std::size_t k = 1; k < way.size(); ++k) {
+            const float metres = flat_distance(way[k - 1], way[k]);
+            for (float at = 0.0f; at < metres; at += check_m) {
+                Vec3 p = way[k - 1] + (way[k] - way[k - 1]) * (at / metres);
+                p.z = terrain_.height_at(ground(p));
+                if (flat_distance(p, plan_.place[i]) <= n_.sight_m && terrain_.visibility({plan_.place[i] + up, p + up}).visible) return p;
+            }
+        }
+        return way.back();
     }
 
     // Слышит, что бьют, а откуда точно, не знает: огонь по подходу, который там рядом. Ни одного рядом нет: стрелять некуда.
@@ -898,6 +1191,7 @@ private:
 
     // Самый опасный: близко к нашим, свежий, и рядом с ним другие. Пока жив прежний, цель не меняет.
     std::optional<Vec3> main_threat(float fire_from_m) {
+        if (plan_.breach && goal_.kind == OrderKind::Hold) return plan_.breach;  // враг в окопе важнее всех остальных
         std::optional<Vec3> best;
         float most = 0.0f;
         for (const Picture::Danger& d : pic_.dangers) {
@@ -960,7 +1254,7 @@ private:
             const auto& lies = pic_.men[i].fallen;
             if (!lies || std::ranges::find(plan_.helped, in_.squad.members[i]) != plan_.helped.end() || !is_safe(*lies)) continue;
             const auto helper = helper_for(*lies);
-            if (!helper) return;
+            if (!helper || !is_safe_way(*people_[*helper], *lies)) continue;
             plan_.patient = in_.squad.members[i];
             plan_.helper = in_.squad.members[*helper];
             plan_.help_since = in_.clock.tick;
@@ -972,13 +1266,30 @@ private:
 
     // Лежащего там не видно ни с одного места, где враг может быть. Окоп, который так и не взяли, опасен, даже если молчит. Заботливый командир ждёт тишины меньше.
     bool is_safe(Vec3 place) const {
+        if (plan_.breach && flat_distance(place, *plan_.breach) < n_.lift_m) return false;
         const float wait_s = n_.settle_s * factor(in_.character.care, 1.0f / n_.pin_initiative);
         const Vec3 top = place + Vec3{0.0f, 0.0f, body_.at(Stance::Crouching, false).top_m};
         return std::ranges::none_of(pic_.dangers, [&](const Picture::Danger& d) {
-            const bool ours = plan_.signal != Signal::Leave && (is_taken() || goal_.kind == OrderKind::Hold);  // отошли: окоп уже не свой
-            const bool quiet = ours && d.alive_s >= wait_s;
+            const bool quiet = is_ours(d) && d.alive_s >= wait_s;
             return !quiet && terrain_.visibility({d.place + Vec3{0.0f, 0.0f, body_.at(Stance::Standing, true).eye_m}, top}).visible;
         });
+    }
+
+    // Свой ли это окоп. Нападавшему только тот кусок, где его люди: остальной может молчать, пока к нему не подойдут.
+    bool is_ours(const Picture::Danger& d) const {
+        if (plan_.signal == Signal::Leave) return false;
+        if (in_.squad.task.kind != OrderKind::Take || d.known) return is_taken() || goal_.kind == OrderKind::Hold;
+        return std::ranges::any_of(people_, [&](const auto& person) { return person && flat_distance(*person, d.place) < n_.lift_m; });
+    }
+
+    bool is_safe_way(Vec3 from, Vec3 to) const {
+        const float metres = flat_distance(from, to);
+        for (float at = check_m; at < metres; at += check_m) {
+            Vec3 p = from + (to - from) * (at / metres);
+            p.z = terrain_.height_at(ground(p));
+            if (!is_safe(p)) return false;
+        }
+        return true;
     }
 
     // Медик, если он близко, иначе ближайший. Командир сам не идёт, и последнего не посылает.

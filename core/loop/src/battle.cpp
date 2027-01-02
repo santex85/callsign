@@ -98,6 +98,18 @@ void check_order(const OrderGiven& given, const SquadSpec& squad) {
     if (!is_finite(given.order.place) || !std::isfinite(given.order.radius_m)) throw std::logic_error("место в приказе бойцу " + target + " не число");
 }
 
+WeaponId weapon_named(const Catalog& catalog, const std::string& name) {
+    const auto found = std::ranges::find(catalog.weapons, name, &WeaponType::name);
+    require(found != catalog.weapons.end() && found->kind == WeaponKind::Grenade, "на растяжке должна быть граната из каталога, а стоит: " + name);
+    return {static_cast<std::uint32_t>(found - catalog.weapons.begin())};
+}
+
+// Пересекаются ли два отрезка на земле.
+bool are_crossing(Vec2 a, Vec2 b, Vec2 c, Vec2 d) {
+    const auto side = [](Vec2 from, Vec2 to, Vec2 p) { return (to.x - from.x) * (p.y - from.y) - (to.y - from.y) * (p.x - from.x); };
+    return side(a, b, c) * side(a, b, d) < 0.0f && side(c, d, a) * side(c, d, b) < 0.0f;
+}
+
 void check_position(const Body& body) {
     if (!is_finite(body.pose.position)) {
         throw std::logic_error("у бойца " + std::to_string(body.id.value) + " положение не число");
@@ -167,12 +179,14 @@ Battle::Battle(BattleSetup setup, Parts parts, const Catalog& catalog, LoopSetti
     std::stable_sort(setup_.scripted_flares.begin(), setup_.scripted_flares.end(),
                      [](const ScriptedFlare& a, const ScriptedFlare& b) { return a.tick < b.tick; });
     nearby_.rebuild(bodies_, settings_.nearby_cell_m);
+    armed_ = setup_.map.tripwires;
+    if (!armed_.empty()) charge_ = weapon_named(catalog, setup_.map.tripwire_charge);
 
     parts_.journal->begin(setup_, catalog);
     record();
 }
 
-WorldView Battle::world() const { return {bodies_, nearby_, setup_.environment, flares_, shooters_}; }
+WorldView Battle::world() const { return {bodies_, nearby_, setup_.environment, flares_, shooters_, armed_}; }
 
 void Battle::step() {
     if (finished_) throw std::logic_error("бой уже закончен");
@@ -624,10 +638,12 @@ void Battle::apply() {
         Body& body = bodies_[i];
         Mind& mind = minds_[i];
         ActionResult& result = moves_[i].result;
+        const Vec3 before = body.pose.position;
         body.velocity = (result.pose.position - body.pose.position) * static_cast<float>(settings_.ticks_per_second);
         body.pose = result.pose;
         body.loadout = result.loadout;
         check_position(body);
+        trip_wires(i, before, launches);
         mind.activity = std::move(result.progress);
         if (mind.activity.phase != ActionPhase::Running) schedules_[i].ended_at = clock_.tick;
         if (!result.launches.empty() && mind.activity.action.kind == ActionKind::Shoot) schedules_[i].shot_at = clock_.tick;
@@ -667,6 +683,24 @@ void Battle::apply() {
     shooters_.clear();
     for (const Body& body : bodies_) {
         if (body.fired) shooters_.push_back(body.id);
+    }
+}
+
+// О какой растяжке боец знает, через ту перешагивает. Незнакомая срабатывает: граната остаётся на месте, горит запал.
+void Battle::trip_wires(std::size_t index, Vec3 before, std::vector<Launch>& launches) {
+    const Vec2 from = ground(before), to = ground(bodies_[index].pose.position);
+    for (std::size_t k = 0; k < armed_.size(); ++k) {
+        const Tripwire wire = armed_[k];
+        const auto knows = [&](const std::vector<Tripwire>& wires) { return std::ranges::find(wires, wire) != wires.end(); };
+        if (!are_crossing(from, to, ground(wire.from), ground(wire.to)) || knows(minds_[index].knowledge.tripwires) || knows(plans_[index].wires)) continue;
+        constexpr float tied_m = 0.3f;  // на такой высоте привязана
+        const Vec2 tied = ground(wire.from);
+        const Vec3 grenade{tied.x, tied.y, parts_.terrain->height_at(tied) + tied_m};
+        launches.push_back({std::nullopt, charge_, grenade, grenade - Vec3{0.0f, 0.0f, tied_m}});
+        events_.push_back({bodies_[index].id, WireTripped{bodies_[index].id, wire}});
+        events_.push_back({std::nullopt, Sound{SoundKind::Incoming, grenade, settings_.fuse_pop_audible_m}});  // хлопнул запал: сейчас рванёт
+        armed_.erase(armed_.begin() + static_cast<std::ptrdiff_t>(k));
+        --k;
     }
 }
 

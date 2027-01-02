@@ -108,6 +108,7 @@
       g.fillRect(sx(x0 / 100), sy(y1 / 100), (x1 - x0) / 100 * view.scale, (y1 - y0) / 100 * view.scale);
     }
     g.globalAlpha = 1;
+    for (const [x0, y0, x1, y1] of film.map.tripwires) line([{ x: x0 / 100, y: y0 / 100 }, { x: x1 / 100, y: y1 / 100 }], '#b3261e', 2);
   }
 
   function line(points, color, width, dash = []) {

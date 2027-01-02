@@ -21,6 +21,7 @@ struct LoopSettings {
     int think_contact_ticks = 7;     // около 3 раз в секунду
     int think_quiet_ticks = 20;      // раз в секунду
     int command_ticks = 20;          // раз в секунду командир решает за отделение (10–40)
+    float fuse_pop_audible_m = 20.0f;  // дальность, на которой слышен хлопок запала: временное, в источниках не нашли
     float under_fire_s = 5.0f;       // сколько после пули рядом боец считается под огнём
 
     float cover_search_m = 30.0f;
@@ -161,6 +162,7 @@ private:
     int think_period(const Schedule& schedule, const Knowledge& knowledge) const;
     WorldView world() const;
     void record();
+    void trip_wires(std::size_t index, Vec3 before, std::vector<Launch>& launches);
 
     BattleSetup setup_;
     Parts parts_;
@@ -184,6 +186,8 @@ private:
     std::size_t next_scripted_ = 0;
     std::size_t next_flare_ = 0;
     std::vector<Flare> flares_;  // в отпечаток не входят: их задают сценарий и время
+    std::vector<Tripwire> armed_;      // растяжки, которые ещё не сработали, и какая на них граната
+    WeaponId charge_;
     std::vector<FighterId> shooters_;  // стреляли на последнем шаге, в отпечаток не входят: есть Body::fired
 
     SpatialIndex nearby_;

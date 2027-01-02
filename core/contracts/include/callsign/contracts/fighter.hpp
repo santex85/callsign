@@ -90,6 +90,7 @@ struct Order {
     float radius_m = 0.0f;
     RiskLimit risk = RiskLimit::Normal;
     std::optional<Vec3> watch = {};  // откуда ждать врага, его сектор. У Cover: бить туда, даже если никого не видно. Пусто: не сказано
+    bool quietly = false;  // враг этой дороги не видит: идти шагом и смотреть под ноги
 };
 
 }  // namespace callsign

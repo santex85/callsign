@@ -42,7 +42,7 @@ Picture::Man Picture::man(FighterId id) const {
 // Враг в показанном окопе это тот же окоп, двое рядом это одно место.
 void Picture::add(const Contact& c) {
     const float shot_s = c.shot_at ? past_s(*c.shot_at) : never;
-    const float seen_s = c.subject && !c.still_since ? past_s(c.last_noticed) : never;
+    const float seen_s = std::min(c.subject && !c.still_since ? past_s(c.last_noticed) : never, c.told_at ? past_s(*c.told_at) : never);
     const float hurt_s = c.fired_at_me ? past_s(*c.fired_at_me) : never;
     const float alive_s = std::min({shot_s, seen_s, hurt_s});
     for (Danger& d : dangers) {
@@ -70,6 +70,8 @@ bool Picture::is_foe(const Contact& c) const {
         return own.side == in_.self.side && flat_distance(own.last_position, c.last_position) < n_.own_near_m + own.position_error_m;
     }) && flat_distance(in_.self.pose.position, c.last_position) >= n_.own_near_m;
 }
+
+float Picture::unseen_s(const Contact& c) const { return past_s(std::max(c.last_noticed, c.told_at.value_or(-1))); }
 
 bool Picture::is_known_foe(const Contact& c) const {
     return is_foe(c) && c.confidence >= n_.enemy_confidence && (!c.condition || *c.condition == Condition::Active);

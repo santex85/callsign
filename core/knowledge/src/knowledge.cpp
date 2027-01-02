@@ -43,7 +43,7 @@ struct Kind {
 
 struct Numbers {
     float half_confidence_s, forget_below, gone_confidence, review_s, spread_mps, spread_max_m, spread_observation_factor;
-    float match_sigma, heard_range_error, turn, flare_error, same_direction, same_danger;
+    float match_sigma, heard_range_error, wire_error_m, turn, flare_error, same_direction, same_danger;
     float sure_seen, sure_flash, sure_heard, sure_felt, sure_told;
     float unknown_share, nerves_factor, sharp_rise, warning_experience, close_m, newcomer_share, familiar_radius_m, lost_m;
     std::size_t enemies, friends, threats;
@@ -59,6 +59,7 @@ struct Numbers {
         spread_observation_factor = get("spread_observation_factor");
         match_sigma = get("match_sigma");
         heard_range_error = get("heard_range_error");
+        wire_error_m = get("wire_error_m");
         turn = get("direction_spread_deg_s") * pi / 180.0f;
         flare_error = get("flare_error_deg") * pi / 180.0f;
         same_direction = get("same_direction_deg") * pi / 180.0f;
@@ -186,6 +187,7 @@ private:
                 if (const auto* flare = std::get_if<SeenFlare>(&percept)) notice(Flash, flare->direction, n_.flare_error, std::nullopt, n_.sure_seen);
                 if (const auto* empty = std::get_if<LookedEmpty>(&percept)) doubt(*empty);
                 if (const auto* report = std::get_if<HeardReport>(&percept)) listen(*report);
+                if (const auto* found = std::get_if<FoundWire>(&percept)) remember(found->wire);
             }
             forget();
             explain();
@@ -375,7 +377,9 @@ private:
                 case SoundKind::Incoming:
                     incoming_ = true;
                     return notice(Incoming, sound.direction, sound.direction_error_rad, sound.distance_m, n_.sure_heard);
-                case SoundKind::Explosion: return notice(Blast, sound.direction, sound.direction_error_rad, sound.distance_m, n_.sure_heard);
+                case SoundKind::Explosion:
+                    if (sound.distance_m) check_wires(sound);
+                    return notice(Blast, sound.direction, sound.direction_error_rad, sound.distance_m, n_.sure_heard);
                 case SoundKind::Shot:
                 case SoundKind::Footsteps:
                 case SoundKind::Reload:
@@ -428,7 +432,8 @@ private:
 
         void listen(const HeardReport& report) {
             const float sure = std::min(report.confidence, n_.sure_told);
-            if (report.kind == ReportKind::Enemy) told_enemy(report, sure);
+            if (report.kind == ReportKind::Enemy || report.kind == ReportKind::Noise) told_enemy(report, sure);
+            else if (report.kind == ReportKind::Wire) remember(report.wire.value());
             else if (report.kind == ReportKind::Fallen) told_fallen(report, sure);
             else told_about_self(report, sure);
         }
@@ -443,9 +448,10 @@ private:
             };
             std::size_t who = stranger_at(report.place, true);
             if (who == nobody && report.moved_from) who = stranger_at(*report.moved_from, false);
-            const Side enemy = in_.side == Side::Ours ? Side::Theirs : Side::Ours;
+            // «Там кто-то есть»: чей, говорящий не знает.
+            const std::optional<Side> enemy = report.kind == ReportKind::Noise ? std::nullopt : std::optional(other_side());
             Remembered& person = who == nobody ? meet({0, std::nullopt, enemy, report.place, report.place_error_m, sure, in_.clock.tick, std::nullopt}) : people_[who];
-            person.contact.side = enemy;
+            if (enemy) person.contact.side = enemy, person.contact.told_at = in_.clock.tick;
             if (!in_sight(person.contact)) {
                 person.contact.last_position = report.place;
                 person.contact.position_error_m = report.place_error_m;
@@ -483,6 +489,32 @@ private:
             contact.last_position = report.place;
             contact.position_error_m = report.place_error_m;
             notice_again(person, sure, false);
+        }
+
+        // --- Растяжки ---
+
+        Side other_side() const { return *in_.side == Side::Ours ? Side::Theirs : Side::Ours; }
+
+        void remember(const Tripwire& wire) {
+            if (std::ranges::find(wires_, wire) == wires_.end()) wires_.push_back(wire);
+        }
+
+        // Рвануло там, где стоят наши растяжки: там враг. Он успел уйти от проволоки, пока горел запал.
+        void check_wires(const HeardSound& sound) {
+            const Vec3 place = here_ + flat(sound.direction) * *sound.distance_m;
+            const float error = *sound.distance_m * std::hypot(sound.direction_error_rad, n_.heard_range_error);
+            const Tripwire* nearest = nullptr;
+            float least = n_.match_sigma;
+            for (const Tripwire& wire : wires_) {
+                const float value = misfit(length(wire.from - place), error, n_.wire_error_m);
+                if (wire.side == *in_.side && value <= least) least = value, nearest = &wire;
+            }
+            if (!nearest) return;
+            const std::size_t who = anyone_at(nearest->from, n_.wire_error_m);
+            if (who != nobody && people_[who].contact.side == in_.side) return;
+            Remembered& person = who == nobody ? meet({0, std::nullopt, other_side(), nearest->from, n_.wire_error_m, n_.sure_heard, in_.clock.tick, std::nullopt}) : people_[who];
+            person.contact.side = other_side();
+            notice_again(person, n_.sure_heard, false);
         }
 
         void alarm(Remembered& person, Cue cue, std::optional<float> distance) const {
@@ -635,6 +667,7 @@ private:
             Knowledge& known = result.knowledge;
             known.next_contact_id = in_.previous.next_contact_id;
             known.familiar = in_.previous.familiar;
+            known.tripwires = std::move(wires_);
             // Кто не попал в полный список угроз, весил не больше последней из них. Его возвращение в список не новость.
             float unlisted = 0.0f;
             if (!in_.previous.threats.empty() && in_.previous.threats.size() >= n_.threats) {
@@ -672,6 +705,7 @@ private:
         std::vector<Remembered> people_;
         std::vector<Loose> loose_;
         bool incoming_ = false;
+        std::vector<Tripwire> wires_ = in_.previous.tripwires;
     };
 
     Numbers n_;

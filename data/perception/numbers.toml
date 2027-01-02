@@ -59,6 +59,9 @@ flash_range_error = { value = 0.3, min = 0.1, max = 0.5, provisional = "ошиб
 awake_day_factor = { value = 0.75, min = 0.65, max = 0.85, source = "nap", comment = "минус 25% умственной работы за каждые сутки без сна" }
 fatigue_loss = { value = 0.3, min = 0, max = 0.6, provisional = "сколько внимания отнимает полная усталость: прикидка" }
 observation_factor = { value = 2, min = 1.2, max = 3, provisional = "во сколько раз быстрее среднего замечает самый наблюдательный и медленнее самый рассеянный: прикидка" }
+wire_notice_m = { value = 5, min = 2, max = 10, provisional = "дальше этого проволоку в траве не разглядеть: прикидка" }
+wire_notice_s = { value = 6, min = 2, max = 30, provisional = "столько в среднем ищет её взглядом тот, кто стоит: прикидка" }
+wire_haste = { value = 0.7, min = 0, max = 5, provisional = "каждый метр в секунду прибавляет столько таких же сроков: шагом вдвое дольше, бегом вчетверо" }
 false_alarms_per_min = { value = 2, min = 0.5, max = 5, provisional = "шаги, которых нет, в темноте при полной потере внимания от бессонницы: прикидка" }
 false_alarm_near_m = { value = 5, min = 2, max = 10, provisional = "где они чудятся: прикидка" }
 false_alarm_far_m = { value = 30, min = 15, max = 50, provisional = "где они чудятся: прикидка" }

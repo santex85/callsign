@@ -62,9 +62,15 @@ struct HeardReport {
     float confidence = 0.0f;
     std::optional<Vec3> moved_from;
     std::optional<FighterId> about = {};  // кто упал
+    std::optional<Tripwire> wire = {};
 };
 
-using Percept = std::variant<SeenFighter, HeardSound, FeltDanger, SeenFlare, HeardReport, LookedEmpty>;
+// Заметил растяжку или задел её.
+struct FoundWire {
+    Tripwire wire;
+};
+
+using Percept = std::variant<SeenFighter, HeardSound, FeltDanger, SeenFlare, HeardReport, LookedEmpty, FoundWire>;
 
 // Что боец помнит о другом человеке.
 struct Contact {
@@ -82,6 +88,7 @@ struct Contact {
     std::optional<Tick> gone_since = {};  // с какого шага знает, что на прежнем месте его нет. Пусто: думает, что он там
     std::optional<Tick> said_wounded = {};   // когда этот свой в последний раз доложил, что ранен
     std::optional<Tick> said_low_ammo = {};  // и что у него мало патронов
+    std::optional<Tick> told_at = {};  // когда свой в последний раз доложил, что видит его сейчас
     std::optional<Tick> shot_at = {};  // когда в последний раз видел или слышал, как он стреляет
 };
 
@@ -97,6 +104,7 @@ struct Knowledge {
     std::vector<Threat> threats;
     std::vector<FamiliarArea> familiar;
     std::uint32_t next_contact_id = 0;
+    std::vector<Tripwire> tripwires = {};  // о каких растяжках знает
 };
 
 }  // namespace callsign

@@ -178,6 +178,8 @@ private:
             } else if constexpr (std::is_same_v<T, ReportGiven>) {
                 mark.kind = Happening::Voice;
                 mark.place = body.from;
+            } else if constexpr (std::is_same_v<T, WireTripped>) {
+                return;  // взрыв придёт отдельным событием
             } else {
                 static_assert(std::is_same_v<T, Sound>, "новое событие: решить, как его показать");
                 mark.place = body.origin;
