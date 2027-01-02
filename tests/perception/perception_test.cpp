@@ -250,6 +250,8 @@ TEST_CASE("без сна, уставший и рассеянный замеча�
     CHECK(mean_notice_at(80, [](Stage& s) { s.state.fatigue = 1; }) > 1.2 * base);
     CHECK(mean_notice_at(80, [](Stage& s) { s.character.observation = 0; }) > 1.5 * base);
     CHECK(mean_notice_at(80, [](Stage& s) { s.character.observation = 1; }) < 0.7 * base);
+    CHECK(mean_notice_at(80, [](Stage& s) { s.state.experience = 0; }) > 1.5 * base);
+    CHECK(mean_notice_at(80, [](Stage& s) { s.state.experience = 1; }) < 0.7 * base);
 }
 
 TEST_CASE("ночью без луны человека видно только вблизи, в полной темноте совсем нет") {

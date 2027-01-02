@@ -717,3 +717,10 @@ TEST_CASE("удача прибавляет смелости, а голос ко�
     CHECK(living().now(born, after(born, 0.5f, {calm, afraid}, 1)).composure < born.composure);
     CHECK(living().now(born, FighterState{}).composure == born.composure);
 }
+
+TEST_CASE("упал товарищ: страшно всем, новичку сильнее") {
+    const LivedThrough fell{{}, MomentKind::FriendFell};
+    const auto fear = [&](float experience) { return after({}, experience, {fell}, 1).fear; };
+    CHECK(fear(1.0f) > 0.0f);
+    CHECK(fear(0.0f) > 1.5f * fear(1.0f));
+}
