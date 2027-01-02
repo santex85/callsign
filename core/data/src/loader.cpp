@@ -41,6 +41,12 @@ constexpr Words<CanRespond, 4> responses{{
 
 constexpr Words<Side, 2> sides{{{"ours", Side::Ours}, {"theirs", Side::Theirs}}};
 
+constexpr Words<PersonalFear, 3> personal_fears{{
+    {"close_blast", PersonalFear::CloseBlast},
+    {"being_alone", PersonalFear::BeingAlone},
+    {"being_late", PersonalFear::BeingLate},
+}};
+
 constexpr Words<Material, 6> materials{{
     {"soil", Material::Soil},
     {"wood", Material::Wood},
@@ -160,9 +166,11 @@ float trait(const TomlFile& file, const toml::table& record, std::string_view fi
 FighterSpec read_fighter(const TomlFile& file, const toml::table& record, const Catalog& catalog) {
     file.allow_only(record, {"name", "side", "weapon", "rounds_loaded", "rounds_spare", "grenade", "grenades", "bandages",
                              "composure", "discipline", "initiative", "care", "observation", "endurance", "experience",
-                             "stress", "trust_in_commander", "fatigue", "hours_awake"});
+                             "stress", "trust_in_commander", "fatigue", "hours_awake", "friend", "personal_fear"});
     FighterSpec fighter;
     fighter.name = file.text(record, "name");
+    fighter.person = fighter.name;
+    if (record.contains("friend")) fighter.friend_name = file.text(record, "friend");
     fighter.side = file.choice(file.require(record, "side"), "side", sides);
 
     Loadout& loadout = fighter.loadout;
@@ -183,6 +191,9 @@ FighterSpec read_fighter(const TomlFile& file, const toml::table& record, const 
         .observation = trait(file, record, "observation"),
         .endurance = trait(file, record, "endurance"),
     };
+    if (const toml::node* fear = record.get("personal_fear")) {
+        fighter.character.personal_fear = file.choice(*fear, "personal_fear", personal_fears);
+    }
 
     FighterState& state = fighter.state;
     state.experience = static_cast<float>(file.marked_number(record, "experience", unit));
@@ -279,6 +290,14 @@ public:
             FighterSpec fighter = read_fighter(file, record, catalog);
             if (find(fighters, fighter.name)) file.fail(record, fighter.name + ": такой боец уже есть");
             fighters.push_back(std::move(fighter));
+        });
+        // Друг может стоять в файле ниже, поэтому сверяем, когда прочитаны все.
+        file.for_each("fighter", [&](const toml::table& record) {
+            const toml::node* node = record.get("friend");
+            if (!node) return;
+            const std::string name = file.text(*node, "friend");
+            if (!find(fighters, name)) file.fail(*node, "friend: нет бойца " + name);
+            if (name == file.text(record, "name")) file.fail(*node, "friend: боец не может быть другом самому себе");
         });
         return fighters;
     }

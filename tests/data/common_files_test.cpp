@@ -75,6 +75,17 @@ TEST_CASE("восемь бойцов прототипа") {
     CHECK(fighters[7].state.experience == 0.0f);
 }
 
+TEST_CASE("у каждого из восьми есть друг, и дружба взаимна") {
+    const auto data = make_data();
+    const auto fighters = data->load_fighters(data_dir / "common/fighters.toml", data->load_catalog(data_dir));
+    for (const FighterSpec& fighter : fighters) {
+        INFO(fighter.name);
+        const auto buddy = std::find_if(fighters.begin(), fighters.end(), [&](const FighterSpec& f) { return f.name == fighter.friend_name; });
+        REQUIRE(buddy != fighters.end());
+        CHECK(buddy->friend_name == fighter.name);
+    }
+}
+
 TEST_CASE("осветительная мина: есть все числа, которые нужны циклу") {
     const Catalog catalog = make_data()->load_catalog(data_dir);
     REQUIRE_FALSE(catalog.flares.empty());

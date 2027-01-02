@@ -21,6 +21,10 @@ struct FighterSpec {
     FighterState state;
     Order order;
     Knowledge knowledge;  // что боец уже знает к началу боя
+    // Кто это и кто его друг, именами из fighters.toml. Сам name в бою может быть другим.
+    // Кто из бойцов боя этот друг, лежит в Character::buddy: его находит introduce_squads.
+    std::string person = {};
+    std::string friend_name = {};
 };
 
 struct Environment {

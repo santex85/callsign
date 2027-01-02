@@ -285,7 +285,7 @@ Battle::Thought Battle::notice(std::size_t index) const {
     }
 
     thought.state = parts_.state->update({clock_, random.stream(RandomUse::State, body.id), mind.character, mind.state,
-                                          thought.knowledge, mind.activity, inbox.own_events, body.side});
+                                          thought.knowledge, mind.activity, inbox.own_events, body.side, body.pose.position});
     if (thought.state.condition != Condition::Active) return thought;
 
     thought.command = command(index, thought);

@@ -398,6 +398,27 @@ TEST_CASE("бойцы: ошибки") {
     check_fighter_error(good + fighter, 37, "такой боец уже есть");
 }
 
+TEST_CASE("бойцы: друг и личный страх") {
+    const TempDir dir;
+    const auto load = [&](const std::string& text) { return make_data()->load_fighters(dir.write("fighters.toml", fighter_marks + text), small_catalog()); };
+    const auto with = [](const std::string& name, const std::string& lines) {
+        return replaced(fighter, "name = \"Первый\"\n", "name = \"" + name + "\"\n" + lines);
+    };
+    const auto pair = load(with("Первый", "friend = \"Второй\"\npersonal_fear = \"close_blast\"\n") + with("Второй", ""));
+    CHECK(pair[0].person == "Первый");
+    CHECK(pair[0].friend_name == "Второй");
+    CHECK(pair[0].character.personal_fear == PersonalFear::CloseBlast);
+    CHECK(pair[1].friend_name.empty());
+    CHECK(pair[1].character.personal_fear == PersonalFear::None);
+    CHECK_FALSE(pair[0].character.buddy.has_value());  // кто это в бою, решает расстановка
+
+    const std::string good = fighter_marks + fighter;
+    const std::string name = "name = \"Первый\"\n";
+    check_fighter_error(replaced(good, name, name + "friend = \"Никто\"\n"), 19, "нет бойца Никто");
+    check_fighter_error(replaced(good, name, name + "friend = \"Первый\"\n"), 19, "самому себе");
+    check_fighter_error(replaced(good, name, name + "personal_fear = \"spiders\"\n"), 19, "незнакомое слово spiders");
+}
+
 TEST_CASE("карта: полоса, склон и порядок") {
     const MapDesc map = read_map(map_head + R"(
 [[strip]] # бруствер

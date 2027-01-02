@@ -85,10 +85,13 @@ void introduce_squads(BattleSetup& setup, std::size_t squad_size) {
             if (setup.fighters[i].side == side) people.push_back(i);
         }
         for (std::size_t me = 0; me < people.size(); ++me) {
-            Knowledge& known = setup.fighters[people[me]].knowledge;
+            FighterSpec& self = setup.fighters[people[me]];
+            Knowledge& known = self.knowledge;
             const std::size_t first = me / squad_size * squad_size;
             for (std::size_t other = first; other < std::min(first + squad_size, people.size()); ++other) {
                 const FighterId id{people[other]};
+                const bool is_friend = !self.friend_name.empty() && setup.fighters[id.value].person == self.friend_name;
+                if (is_friend && other != me && !self.character.buddy) self.character.buddy = id;
                 const bool already = std::any_of(known.contacts.begin(), known.contacts.end(), [&](const Contact& c) { return c.subject == id; });
                 if (other == me || already) continue;
                 const Pose& pose = setup.fighters[id.value].pose;

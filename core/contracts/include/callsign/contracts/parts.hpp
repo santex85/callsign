@@ -157,6 +157,8 @@ struct StateInput {
     const ActionProgress& activity;  // дело снижает страх
     std::span<const EventBody> own_events;
     std::optional<Side> side = {};  // за кого сам боец, правило то же, что в KnowledgeInput
+    // Где он сам. Цикл передаёт всегда. Пусто: расстояний не знает и каждого, кого помнит, считает рядом.
+    std::optional<Vec3> position = {};
 };
 
 class StatePart {
