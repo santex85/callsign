@@ -5,6 +5,7 @@ const MARK = {shot: 0, nearMiss: 1, hit: 2, explosion: 3, incoming: 4, voice: 5,
 const OUT = {active: 0, down: 1, dead: 2};
 const ORDER = {take: 1, hold: 2, cover: 3};
 const REASON = {none: 0, enemyQuiet: 3};
+const MOVE = 1;  // ActionKind::MoveTo
 const RUSH = 'рывок';
 const ACTION_WITH_TARGET = [1, 3, 4, 6];  // перейти, выглянуть, стрелять, бросить гранату
 
@@ -63,6 +64,7 @@ function openBattle(film) {
   const listAt = (list, tick) => list[lastAt(list.length, i => list[i][0], tick)];
   const marks = [], flights = [];
   const lastShot = new Map();
+  let shooters = {tick: null, who: null};
 
   // Дописывает в конец кусок боя: всю запись сразу или очередное продолжение.
   function take(part) {
@@ -184,8 +186,26 @@ function openBattle(film) {
       const {kind} = battle.order(i, tick);
       return kind === ORDER.cover ? 'cover' : kind === 0 || kind === ORDER.hold ? null : 'go';
     },
+    // Кто стрелял за последние пять секунд.
+    shooters(tick) {
+      if (shooters.tick !== tick) {
+        const shots = between(marks, tick - 5 * perSecond, tick).filter(m => m.kind === MARK.shot);
+        shooters = {tick, who: new Set(shots.map(m => m.cause))};
+      }
+      return shooters.who;
+    },
+    // Делает ли боец то, что велено, насколько это видно из записи. Прикрывать: стрелял. Идти: на месте или
+    // бежит туда, где до места ближе. Почему не делает, объясняет его решение, а отказ это или помеха, запись не говорит.
+    obeys(i, tick) {
+      const o = battle.order(i, tick);
+      if (o.kind === ORDER.cover) return battle.shooters(tick).has(i);
+      const pose = battle.pose(i, tick), a = battle.activity(i, tick);
+      const left = p => Math.hypot(p.x - o.x, p.y - o.y);
+      if (a === null || a.kind !== MOVE || a.phase !== 0) return left(pose) <= o.radius;
+      return left(a) <= o.radius || (o.kind !== ORDER.hold && left(a) < left(pose));  // уходящий с места уже не на месте
+    },
     whyOrder: reason => (reason === REASON.none ? 'не названа' : words.why_order[reason]),
-    // Кому что велено, одинаковые приказы вместе. deaf: последнего приказа не услышал. out: выбыли.
+    // Кому что велено, одинаковые приказы вместе. done: делают, not: нет. deaf: последнего приказа не услышал. out: выбыли.
     groups(squad, tick) {
       const groups = new Map(), out = [], deaf = [];
       for (const i of film.squads[squad].members) {
@@ -194,12 +214,24 @@ function openBattle(film) {
           continue;
         }
         const o = battle.order(i, tick), word = battle.orderWord(o), key = word + o.reason;
-        if (!groups.has(key)) groups.set(key, {word, role: battle.role(i, tick), reason: o.from < 0 ? null : battle.whyOrder(o.reason), who: []});
-        groups.get(key).who.push(i);
+        if (!groups.has(key)) groups.set(key, {word, role: battle.role(i, tick), reason: o.from < 0 ? null : battle.whyOrder(o.reason), who: [], done: [], not: []});
+        const group = groups.get(key);
+        group.who.push(i);
+        if (o.kind !== 0) group[battle.obeys(i, tick) ? 'done' : 'not'].push(i);
         // Неуслышанное командир повторяет раз в десять секунд: старше двенадцати уже не новость.
         if (between(marks, tick - 12 * perSecond, tick).some(m => m.kind === MARK.unheard && m.target === i && m.tick >= o.since)) deaf.push(i);
       }
       return {groups: [...groups.values()], out, deaf};
+    },
+    // Чем заняты те, кто приказа не делает, их же словами. Одинаковое вместе.
+    insteadText(who, tick) {
+      const reasons = new Map();
+      for (const i of who) {
+        const choice = battle.choice(i, battle.choiceIndex(i, tick));
+        const text = !choice ? 'ещё ничего не решал' : choice.chosen.text || 'причина не записана';
+        reasons.set(text, [...(reasons.get(text) || []), i]);
+      }
+      return [...reasons].map(([text, same]) => battle.names(same) + ' «' + text + '»').join('; ');
     },
     // Приказы, услышанные позже after, по времени: одно и то же нескольким бойцам это один приказ.
     spoken(squad, after) {

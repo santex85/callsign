@@ -222,6 +222,21 @@ assert.equal(battle.names(battle.groups(theirs, second(84)).out), 'Против�
 assert.ok(battle.events(number('Противник 3')).some(e => e.text === 'Не услышал приказ: отойти, не в строю'));
 assert.ok(battle.events(number('Б')).some(e => e.text.startsWith('Услышал приказ: рывок. Командир А')));
 assert.ok(battle.events(number('А')).some(e => e.text.startsWith('Приказал: рывок. Кому: Б.')));
+// Делает ли то, что велено: прикрывает тот, кто стреляет, идёт тот, кто на месте или бежит ближе к месту.
+const doing = (squad, s) => battle.groups(squad, second(s)).groups.map(g => [g.word, battle.names(g.done), battle.names(g.not)]);
+assert.deepEqual(doing(theirs, 30), [['разведать', '', 'Противник 1'], ['прикрывать', 'Противник 2, Противник 4', ''], ['рывок', 'Противник 3', '']]);
+assert.deepEqual(doing(ours, 62)[2], ['прикрывать', '', 'Г']);
+assert.ok(battle.obeys(number('А'), second(5)) && !battle.obeys(number('Б'), second(50)));
+// На месте приказа стоит, потом уходит с него: уже не выполняет.
+{
+  const at = f => f.fighters[number('Б')];
+  const leaving = phase => changed(f => {
+    at(f).order = [0, 1, 9600, 1500, 800, 1, -1, 0];  // там, где Б стоит в начале боя
+    at(f).activity = [[0, 1, 5000, 1500, 0, phase, []]];
+  }).obeys(number('Б'), 1);
+  assert.deepEqual([leaving(0), leaving(1)], [false, true]);
+}
+assert.equal(battle.insteadText([number('Б'), number('Г')], second(62)), 'Б «Слежу за полем поверх края»; Г «Сейчас взорвётся, прячусь»');
 const orders = list => list.filter(h => /^(Приказал|Теперь командует)/.test(h.text)).map(h => [battle.clock(h.tick), battle.fighters[h.who].name, h.start]);
 assert.deepEqual(orders(important), [['0:24', 'Противник 1', 'Приказал: прикрывать'], ['0:26', 'Противник 1', 'Приказал: рывок'],
   ['0:28', 'А', 'Приказал: прикрывать'], ['1:01', 'А', 'Приказал: рывок'], ['1:22', 'Противник 1', 'Приказал: отойти'], ['1:30', 'А', 'Приказал: идти к месту']]);

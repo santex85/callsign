@@ -187,12 +187,14 @@
       line([pose, {x: a.x, y: a.y}], COLOR.side[fighters[i].side] + '90', 1.5, [3, 5]);
     }
   }
-  // Кому что велено: кольцо у бойца, черта к месту приказа. Черты в большом бою только у отделения выбранного бойца.
+  // Толпа на общем виде мельче, чтобы не слипалась.
+  const sizeOf = () => Math.max(crowd ? 5 : 8, Math.min(14, view.scale * 0.8));
+  // Кому что велено: кольцо у бойца, прерывистое, пока он этого не делает; черта к месту приказа. Черты в большом бою только у отделения выбранного бойца.
   function drawOrders(tick) {
     fighters.forEach((f, i) => {
       const role = battle.role(i, tick);
       if (!role || (only !== null && f.side !== only)) return;
-      const p = battle.pose(i, time), color = COLOR.role[role], r = crowd ? 9 : 15;
+      const p = battle.pose(i, time), color = COLOR.role[role], r = sizeOf() + (crowd ? 4 : 7);
       if (!crowd || (chosen !== null && fighters[chosen].squad === f.squad)) {
         const o = battle.order(i, tick);
         g.globalAlpha = 0.7;
@@ -201,7 +203,7 @@
         if (role === 'go') ring(o.x, o.y, 4, color, 3);
       }
       ring(p.x, p.y, r, '#fff', crowd ? 5 : 7);
-      ring(p.x, p.y, r, color, crowd ? 3 : 4);
+      ring(p.x, p.y, r, color, crowd ? 3 : 4, battle.obeys(i, tick) ? [] : crowd ? [3, 3] : [6, 5]);
     });
   }
   function drawCommanders(tick) {
@@ -296,13 +298,13 @@
     const pose = battle.pose(i, time);
     const x = sx(pose.x), y = sy(pose.y);
     const side = fighters[i].side;
-    const size = Math.max(crowd ? 5 : 8, Math.min(14, view.scale * 0.8));  // толпа на общем виде мельче, чтобы не слипалась
+    const size = sizeOf();
     g.save();
     g.translate(x, y);
     if (only !== null && side !== only && i !== chosen) g.globalAlpha = 0.25;
     if (i === chosen) {
       g.beginPath();
-      g.arc(0, 0, size + 7, 0, 7);
+      g.arc(0, 0, size + (battle.role(i, Math.floor(time)) ? 13 : 7), 0, 7);  // снаружи кольца приказа
       g.strokeStyle = '#ffd400';
       g.lineWidth = 4;
       g.stroke();
@@ -539,17 +541,21 @@
     return items;
   }
 
+  const DOING = {cover: 'Стреляли за последние 5 с', go: 'На месте или идут туда', null: 'На месте'};
   // Отделение словами: кто командует, кому что велено и почему.
   function squadPiece(n, tick) {
     const leader = battle.commander(n, tick), {groups, out, deaf} = battle.groups(n, tick);
     const down = battle.pose(leader, tick).condition;
     const {task} = film.squads[n];
-    piece('squad' + n, keyOf([leader, down, groups, out, deaf]), () => [
+    piece('squad' + n, keyOf([leader, down, groups, groups.map(x => battle.insteadText(x.not, tick)), out, deaf]), () => [
       make('h3', {class: 'squad ' + (sideOf(n) ? 'theirs' : 'ours')}, squadName(n)),
       make('p', {}, '★ Командир ' + fighters[leader].name + (down === OUT.active ? '' : ', ' + words.condition[down] + ', новых приказов нет') +
         '. Задача: ' + words.order[task[0]]),
-      ...groups.map(({word, role, reason, who}) => make('p', {class: 'group', style: {borderColor: COLOR.role[role] || '#b9beb4'}},
-        make('b', {}, capital(word) + ': '), battle.names(who), make('span', {class: 'soft'}, reason === null ? '. Дан до боя' : '. Причина: ' + reason))),
+      ...groups.flatMap(({word, role, reason, who, done, not}) => [
+        make('p', {class: 'group', style: {borderColor: COLOR.role[role] || '#b9beb4'}},
+        make('b', {}, capital(word) + ': '), battle.names(who), make('span', {class: 'soft'}, reason === null ? '. Дан до боя' : '. Причина: ' + reason)),
+        done.length + not.length ? make('p', {class: 'doing'}, DOING[role] + ': ' + done.length + ' из ' + who.length +
+          (not.length ? '. Остальные: ' + battle.insteadText(not, tick) : '')) : null]),
       deaf.length ? make('p', {class: 'soft'}, 'Не услышали нового приказа: ' + battle.names(deaf)) : null,
       out.length ? make('p', {class: 'soft'}, 'Выбыли: ' + battle.names(out)) : null,
     ]);
@@ -599,7 +605,7 @@
         make('p', {}, o.text || 'Причина не записана'), weights(o.arguments)))
         : [make('p', {}, 'Других вариантов не записано.')]),
     ]);
-    piece('order', order + given, () => [make('h3', {}, 'Приказ'), make('p', {}, order), make('p', {class: 'soft'}, given)]);
+    piece('order', order + given, () => [make('h3', {}, 'Приказ'), make('p', {}, order), f.squad < 0 ? null : make('p', {class: 'soft'}, given)]);
     if (f.squad >= 0) squadPiece(f.squad, tick);
     const s = battle.state(i, tick);
     piece('state', keyOf(s), () => [
@@ -636,7 +642,7 @@
   // Сначала отделения стороны, потом те, кто ни в одном.
   const titles = [0, 1].flatMap(side => [...film.squads.keys(), -1].map(n => {
     const members = (n < 0 ? [...fighters.keys()] : film.squads[n].members).filter(i => fighters[i].side === side && fighters[i].squad === n);
-    const head = make('h2', {}, n < 0 ? SIDES[side] : squadName(n));
+    const head = make('h2', {class: film.squads.length ? 'squad' : ''}, n < 0 ? SIDES[side] : squadName(n));
     if (members.length) $('roster').append(head, ...members.map(i => buttons[i]));
     return {head, members};
   }));
