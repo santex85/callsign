@@ -238,8 +238,8 @@ void Battle::give_orders(std::size_t index) {
 }
 
 std::optional<CommandResult> Battle::command(std::size_t index, const Thought& thought) const {
-    // Сдвиг на номер бойца, чтобы командиры думали вразнобой.
-    if (!squad_of_[index] || (clock_.tick + static_cast<Tick>(index)) % settings_.command_ticks != 0) return std::nullopt;
+    // Сдвиг на номер отделения, чтобы командиры думали вразнобой: отделения стоят подряд, и номера командиров кратны восьми.
+    if (!squad_of_[index] || (clock_.tick + static_cast<Tick>(*squad_of_[index])) % settings_.command_ticks != 0) return std::nullopt;
     const Body& body = bodies_[index];
     return parts_.squad->command({clock_, RandomSource(setup_.seed, clock_.tick).stream(RandomUse::Squad, body.id), body,
                                   minds_[index].character, thought.state, thought.knowledge, setup_.squads[*squad_of_[index]], plans_[index]});

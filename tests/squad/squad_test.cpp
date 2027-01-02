@@ -29,6 +29,7 @@ struct Drill {
     std::vector<Threat> threats;
     std::set<std::size_t> deaf;
     std::size_t commander = 0;
+    float mate_error_m = 0.0f;  // насколько неточно он помнит, где свои
     Character character;
     FighterState state;
     SquadPlan plan;
@@ -60,6 +61,7 @@ struct Drill {
             mate.side = self.side;
             mate.last_position = places[i];
             mate.confidence = 1.0f;
+            mate.position_error_m = mate_error_m;
             mate.condition = known[i];
             knowledge.contacts.push_back(mate);
         }
@@ -217,6 +219,48 @@ TEST_CASE("непонятно чья пуля: рядом свои, значит
     CHECK_FALSE(starts_to_cover({50, 20, 0}, std::nullopt));
     CHECK(starts_to_cover({50, 20, 0}, Side::Theirs));
     CHECK_FALSE(starts_to_cover({50, 60, 0}, Side::Ours));
+}
+
+TEST_CASE("непонятно чья пуля, а свой, которого давно не видели, мог туда дойти: не враг") {
+    Drill drill;
+    drill.enemy_at({50, 60, 0});
+    drill.enemies[0].subject.reset();
+    drill.enemies[0].side.reset();
+    drill.enemies[0].fired_at_me = 0;
+    drill.mate_error_m = 40.0f;
+    for (int s = 0; s < 5; ++s) drill.second();
+    CHECK(drill.running().size() == 8);
+}
+
+TEST_CASE("врагов двое и место каждого прыгает: точку для огня командир без нужды не меняет") {
+    Drill drill;
+    drill.enemy_at({35, 95, 0});
+    drill.enemies.push_back(drill.enemies[0]);
+    drill.enemies[1].subject = FighterId{101};
+    Random random(1, 1);
+    const auto jump = [&](Vec3 place) { return place + Vec3{random.between(-8.0f, 8.0f), random.between(-8.0f, 8.0f), 0}; };
+    int changes = 0;
+    Vec3 aim;
+    for (int s = 0; s < 60; ++s) {
+        drill.enemies[0].last_position = jump({35, 85, 0});
+        drill.enemies[1].last_position = jump({65, 85, 0});
+        drill.enemies[0].position_error_m = drill.enemies[1].position_error_m = 8.0f;
+        drill.enemies[0].fired_at_me = drill.tick;  // под огнём рывков нет, вся смена приказов только из-за точки
+        drill.second();
+        for (const OrderGiven& given : drill.said) {
+            if (given.order.kind != OrderKind::Cover || given.order.place == aim) continue;
+            aim = given.order.place;
+            ++changes;
+        }
+    }
+    CHECK(changes >= 1);
+    CHECK(changes <= 2);
+
+    // Врагов там больше нет, есть в другом месте: меняет, но не сразу.
+    drill.enemies.pop_back();
+    drill.enemies[0].last_position = {80, 60, 0};
+    for (int s = 0; s <= static_cast<int>(number("repeat_s")); ++s) drill.second();
+    CHECK(drill.orders[7].place == Vec3{80, 60, 0});
 }
 
 TEST_CASE("свои пули рядом с командиром рывку не мешают") {
