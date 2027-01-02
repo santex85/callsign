@@ -21,12 +21,16 @@ enum class ActionKind : std::uint8_t {
     BandageSelf,
 };
 
+// Чем боец занят. Дело держится, пока не случится важное, а шаги внутри него меняются.
+enum class Job : std::uint8_t { None, Shelter, Watch, Search, Fight, Suppress, Reload, Grenade, Bandage, TakeCover, Obey, Retreat };
+
 struct Action {
     ActionKind kind = ActionKind::Wait;
     Vec3 target;  // куда бежать, смотреть, стрелять. Это мнение бойца, а не правда
     Stance stance = Stance::Crouching;
     std::optional<Stance> target_stance;  // в какой позе боец видел того, в кого стреляет. Пусто: не знает
     std::uint32_t rounds = 0;  // сколько пуль выпустить по этому месту. Ноль: сколько выйдет
+    Job job = Job::None;  // ради какого дела
 };
 
 enum class ActionPhase : std::uint8_t { Running, Done, Failed, Interrupted };

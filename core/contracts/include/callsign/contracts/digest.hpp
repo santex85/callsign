@@ -81,7 +81,7 @@ CALLSIGN_DIGEST(Contact, id, subject, side, position, error, confidence, noticed
                 wounded, low_ammo, gone_since)
 CALLSIGN_DIGEST(FamiliarArea, center, radius)
 CALLSIGN_DIGEST(Knowledge, contacts, threats, familiar, next_id)
-CALLSIGN_DIGEST(Action, kind, target, stance, target_stance, rounds)
+CALLSIGN_DIGEST(Action, kind, target, stance, target_stance, rounds, job)
 CALLSIGN_DIGEST(ActionProgress, action, phase, elapsed, route, step, blocked, grenade)
 CALLSIGN_DIGEST(WeighedArgument, argument, weight)
 CALLSIGN_DIGEST(Reason, text, arguments)
@@ -104,7 +104,7 @@ CALLSIGN_DIGEST(ToldOrder, order, at)
 CALLSIGN_DIGEST(Spoken::Matter, noticed, said)
 CALLSIGN_DIGEST(Spoken::Enemy, contact, matter, place)
 CALLSIGN_DIGEST(Spoken, enemies, wound, wounds, ammo, rounds)
-CALLSIGN_DIGEST(SquadPlan, phase, since, enemy_known, moving, start, aim, aimed, half, lane, told, post, attack_since, leaving, spoken)
+CALLSIGN_DIGEST(SquadPlan, phase, since, enemy_known, moving, start, aim, aimed, half, lane, told, post, line, attack_since, leaving, signal, spoken)
 CALLSIGN_DIGEST(Event, cause, body)
 
 #undef CALLSIGN_DIGEST

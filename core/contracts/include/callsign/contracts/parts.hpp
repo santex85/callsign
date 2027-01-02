@@ -262,6 +262,9 @@ struct Spoken {
 };
 
 // План в голове командира. Хранит его цикл, у каждого бойца свой: погиб командир, пропал и план.
+// Условный знак другим отделениям своей стороны, ракетой: его видят все командиры.
+enum class Signal : std::uint8_t { None, Rush, Leave };  // Rush: врываемся, перенесите огонь; Leave: отходим
+
 struct SquadPlan {
     SquadPhase phase = SquadPhase::Advance;
     Tick since = 0;          // с какого шага длится phase
@@ -274,8 +277,10 @@ struct SquadPlan {
     std::vector<float> lane_m;       // его полоса: насколько правее прямой от start к цели
     std::vector<ToldOrder> told;
     std::vector<Vec3> place;       // место каждого: в обороне его пост, в атаке где собраться перед рывком
+    std::vector<Vec3> line;        // откуда атака ведёт огонь до первого рывка: край скрытого места
     Tick attack_since = -1;        // когда кончился скрытый подход
     bool leaving = false;          // решил отходить и уже не передумает
+    Signal signal = Signal::None;  // какой знак подал последним
     Spoken spoken;  // у командира пусто
 };
 
@@ -289,6 +294,7 @@ struct CommandInput {
     const Knowledge& knowledge;
     const SquadSpec& squad;
     const SquadPlan& plan;  // каким он вернул его в прошлый раз
+    Signal signal = Signal::None;  // какой знак подало другое отделение его стороны
 };
 
 struct CommandResult {

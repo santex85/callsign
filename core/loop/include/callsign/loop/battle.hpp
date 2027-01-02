@@ -143,6 +143,7 @@ private:
     bool hears(FighterId listener, Vec3 from, float radius_m) const;
     void hear_order(const OrderGiven& given);
     void take_words(std::size_t index);
+    Signal signal_for(std::size_t index) const;
     std::optional<CommandResult> command(std::size_t index, const Thought& thought) const;
     Thought notice(std::size_t index) const;
     CoverNeed cover_need(const CoverMemory& memory, const Thought& thought, Vec3 position) const;
