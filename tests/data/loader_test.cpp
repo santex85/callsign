@@ -1,7 +1,6 @@
 #include "callsign/data/loader.hpp"
 
 #include <cmath>
-#include <fstream>
 #include <string>
 
 #include "doctest/doctest.h"

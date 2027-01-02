@@ -1,11 +1,18 @@
+#include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <map>
+#include <memory>
+#include <mutex>
 #include <set>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "big_battle.hpp"
+#include "bridge_clock.hpp"
 #include "callsign/app/assemble.hpp"
 #include "callsign/loop/battle.hpp"
 #include "callsign/terrain/terrain.hpp"
@@ -19,8 +26,23 @@ namespace {
 
 const callsign_bridge& bridge = *callsign_get_bridge();
 
+// Часы без настоящего времени: ждать не заставляют, а каждый взгляд на них стоит миллисекунду.
+// Если задано число шагов, после них бой стоит, пока его не остановят.
+struct FakeClock final : BridgeClock {
+    explicit FakeClock(int steps = -1) : steps_left(steps) {}
+    Time::time_point now() override { return Time::time_point(std::chrono::milliseconds(++ms)); }
+    bool wait(std::condition_variable& wake, std::unique_lock<std::mutex>& lock, Time::time_point due, const bool& stop) override {
+        if (steps_left-- == 0) wake.wait(lock, [&stop] { return stop; });
+        ms = std::max(ms.load(), std::chrono::ceil<std::chrono::milliseconds>(due.time_since_epoch()).count());
+        return stop;
+    }
+    int steps_left;
+    std::atomic<std::chrono::milliseconds::rep> ms = 0;
+};
+
 struct Opened {
     explicit Opened(const callsign_wish& wish) : battle(bridge.open(&wish)) {}
+    Opened(const callsign_wish& wish, std::unique_ptr<BridgeClock> clock) : battle(open_battle(wish, std::move(clock))) {}
     ~Opened() { bridge.close(battle); }
     Opened(const Opened&) = delete;
     Opened& operator=(const Opened&) = delete;
@@ -74,7 +96,7 @@ TEST_CASE("бой через границу тот же, что и без неё
 }
 
 TEST_CASE("бой идёт по часам, а не так быстро, как может") {
-    const Opened opened(small(1.0));
+    const Opened opened(small(1.0), std::make_unique<FakeClock>());
     REQUIRE(opened.battle != nullptr);
     const auto steps = wait_for_end(opened.battle);
     REQUIRE(steps.size() == 20);
@@ -116,11 +138,24 @@ TEST_CASE("залпы те же, что в замере ядра, и без па
     }
 }
 
+TEST_CASE("настоящие часы ждут своего времени, а остановки слушаются сразу") {
+    BridgeClock clock;
+    std::mutex mutex;
+    std::condition_variable wake;
+    std::unique_lock lock(mutex);
+    bool stop = false;
+    const auto due = clock.now() + std::chrono::milliseconds(20);
+    CHECK_FALSE(clock.wait(wake, lock, due, stop));
+    CHECK(clock.now() >= due);
+    stop = true;
+    CHECK(clock.wait(wake, lock, clock.now() + std::chrono::hours(1), stop));
+}
+
 TEST_CASE("без пауз бой не ждёт часов") {
     callsign_wish wish = small(3.0);
     wish.per_side = 2;
     wish.no_pauses = 1;
-    const Opened opened(wish);
+    const Opened opened(wish, std::make_unique<FakeClock>());
     REQUIRE(opened.battle != nullptr);
     const auto steps = wait_for_end(opened.battle);
     REQUIRE(steps.size() == 60);
@@ -128,12 +163,14 @@ TEST_CASE("без пауз бой не ждёт часов") {
 }
 
 TEST_CASE("закрыть можно и посреди боя") {
-    const Opened opened(small(60.0));
+    const Opened opened(small(60.0), std::make_unique<FakeClock>(3));
     REQUIRE(opened.battle != nullptr);
     bridge.start(opened.battle);
-    std::this_thread::sleep_for(std::chrono::milliseconds(120));
     callsign_view view{};
-    bridge.look(opened.battle, &view);
+    while (view.tick < 3 && bridge.finished(opened.battle) == 0) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        bridge.look(opened.battle, &view);
+    }
     CHECK(view.fighters == 40);
     CHECK(bridge.finished(opened.battle) == 0);
 }

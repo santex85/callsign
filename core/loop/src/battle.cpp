@@ -510,7 +510,7 @@ void Battle::apply() {
             launch.shooter = body.id;
             launches.push_back(launch);
         }
-        for (EventBody& event : result.events) events_.push_back({body.id, std::move(event)});
+        for (const EventBody& event : result.events) events_.push_back({body.id, event});
     }
 
     for (; next_scripted_ < setup_.scripted_launches.size(); ++next_scripted_) {
@@ -529,7 +529,7 @@ void Battle::apply() {
     nearby_.rebuild(bodies_, settings_.nearby_cell_m);
     BallisticsResult flight = parts_.ballistics->advance({clock_, random, world(), projectiles_, launches});
     projectiles_ = std::move(flight.projectiles);
-    for (Event& event : flight.events) events_.push_back(std::move(event));
+    for (const Event& event : flight.events) events_.push_back(event);
     for (const Event& event : events_) {
         if (event.cause && std::holds_alternative<ShotFired>(event.body)) bodies_.at(event.cause->value).fired = true;
     }

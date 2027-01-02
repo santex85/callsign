@@ -78,17 +78,40 @@ bool knows_truth(const Moment& m) {
 // Очередное «продолжаю» не в счёт: дело должно смениться или перейти на другое место.
 bool reacts(const Run& run, double noticed) {
     const Action before = run.at(noticed - 1.0 / kTicksPerSecond).mind.activity.action;
-    const auto looks_at_him = [](const Moment& m) {
+    const auto towards_him = [](const Moment& m, Vec3 way) {
         const Vec3 to = m.puppets.front().pose.position - m.self.pose.position;
-        const float facing = m.self.pose.facing_rad;
-        return to.x * std::cos(facing) + to.y * std::sin(facing) > 0.94f * std::hypot(to.x, to.y);  // 20 градусов; временное
+        return to.x * way.x + to.y * way.y > 0.94f * std::hypot(to.x, to.y) * std::hypot(way.x, way.y);  // 20 градусов; временное
+    };
+    const auto looks_at_him = [&](const Moment& m) {
+        return towards_him(m, {std::cos(m.self.pose.facing_rad), std::sin(m.self.pose.facing_rad), 0.0f});
     };
     const bool turned_before = looks_at_him(run.at(kAppears));
-    return run.any(noticed, noticed + kSurprisedWithin, [&](const Moment& m) {
+    // С пустым магазином отвечать нечем: пусть сначала дозарядит, время считаем с конца перезарядки.
+    const auto helpless = [](const Moment& m) { return m.under_way(ActionKind::Reload) && m.self.loadout.rounds_loaded == 0; };
+    const double ready = run.first(noticed, [&](const Moment& m) { return !helpless(m); }).value_or(run.end());
+    return run.any(noticed, ready + kSurprisedWithin, [&](const Moment& m) {
         const bool new_task = m.decision && !m.decision->keep_current &&
                               (m.decision->action.kind != before.kind || length(m.decision->action.target - before.target) > 3.0f);
-        return new_task || (!turned_before && looks_at_him(m));
+        // После перезарядки новое дело берут всегда, поэтому оно должно быть направлено на врага.
+        const bool surprised = new_task && (ready <= noticed || towards_him(m, m.decision->action.target - m.self.pose.position));
+        return surprised || (!turned_before && looks_at_him(m));
     });
+}
+
+// Видна ли хоть часть тела: 8 высот по 3 точки поперёк взгляда, так же смотрит зрение игры. Одной макушки мало: бок выходит раньше.
+bool in_sight_of(const MapDesc& map, Vec3 eye, const Pose& pose) {
+    const BodyShape& shape = game_catalog().body.at(pose);
+    const Vec3 way = pose.position - eye;
+    const float flat = std::hypot(way.x, way.y), turned = std::atan2(way.y, way.x) - pose.facing_rad;
+    const float half_width = std::hypot(shape.half_width_m * std::cos(turned), shape.half_length_m * std::sin(turned));
+    const Vec3 side = flat > 0.0f ? Vec3{-way.y / flat, way.x / flat, 0.0f} * half_width : Vec3{};
+    for (const float across : {0.0f, -0.8f, 0.8f}) {
+        for (int row = 0; row < 8; ++row) {
+            const Vec3 up{0.0f, 0.0f, shape.top_m * (static_cast<float>(row) + 0.5f) / 8.0f};
+            if (clear_line(map, eye, pose.position + side * across + up, true)) return true;
+        }
+    }
+    return false;
 }
 
 // Когда врага впервые стало видно с места бойца. Пока никто не сдвинулся, ответ не меняется.
@@ -99,7 +122,7 @@ std::optional<double> first_in_sight(const Run& run) {
         if (m.clock.tick > 0 && eye == last_eye && top == last_top) continue;
         last_eye = eye;
         last_top = top;
-        if (clear_line(run.scene.setup.map, eye, top, true)) return m.t();
+        if (in_sight_of(run.scene.setup.map, eye, m.puppets.front().pose)) return m.t();
     }
     return std::nullopt;
 }

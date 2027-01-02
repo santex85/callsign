@@ -9,7 +9,6 @@
 #include <mutex>
 #include <set>
 #include <stdexcept>
-#include <string>
 
 #include "doctest/doctest.h"
 #include "lively_parts.hpp"

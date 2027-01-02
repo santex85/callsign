@@ -5,13 +5,13 @@
 #include <fstream>
 #include <iterator>
 #include <limits>
-#include <random>
 #include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "../loop/lively_parts.hpp"
+#include "../support/temp_folder.hpp"
 #include "callsign/contracts/digest.hpp"
 #include "callsign/loop/battle.hpp"
 #include "doctest/doctest.h"
@@ -21,21 +21,8 @@ using namespace callsign;
 namespace {
 
 // Файл в собственной временной папке, которая убирается за собой.
-// Папка у каждого запуска своя: наборы проверок могут идти на одном компьютере одновременно.
 struct TempFile {
-    explicit TempFile(const std::string& name) {
-        std::random_device random;
-        do {
-            folder = std::filesystem::temp_directory_path() / ("callsign_journal_" + std::to_string(random()));
-        } while (!std::filesystem::create_directory(folder));  // false: такая уже есть
-        path = folder / name;
-    }
-    ~TempFile() {
-        std::error_code ignored;
-        std::filesystem::remove_all(folder, ignored);
-    }
-    TempFile(const TempFile&) = delete;
-    TempFile& operator=(const TempFile&) = delete;
+    explicit TempFile(const std::string& name) : path(folder.path / name) {}
 
     std::string bytes() const {
         std::ifstream in(path, std::ios::binary);
@@ -45,7 +32,7 @@ struct TempFile {
         std::ofstream(path, std::ios::binary | std::ios::trunc) << bytes;
     }
 
-    std::filesystem::path folder;
+    support::TempFolder folder;
     std::filesystem::path path;
 };
 

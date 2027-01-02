@@ -6,6 +6,8 @@
 #include <utility>
 #include <vector>
 
+#include "../support/catalog.hpp"
+#include "../support/ground.hpp"
 #include "callsign/ballistics/ballistics.hpp"
 #include "callsign/contracts/digest.hpp"
 #include "callsign/data/loader.hpp"
@@ -20,21 +22,13 @@ using namespace callsign;
 inline constexpr float kToEast = 0.0f;
 inline constexpr float kToWest = 3.14159265f;
 
-inline const Catalog& catalog() {
-    static const Catalog all = make_data()->load_catalog(CALLSIGN_DATA_DIR);
-    return all;
-}
+using support::catalog;
+using support::set_height;
+using support::weapon;
 
 inline const ParameterTable& numbers() {
     static const ParameterTable all = make_data()->load_parameters(std::filesystem::path(CALLSIGN_DATA_DIR) / "ballistics" / "numbers.toml");
     return all;
-}
-
-inline WeaponId weapon(const std::string& name) {
-    for (std::uint32_t i = 0; i < catalog().weapons.size(); ++i) {
-        if (catalog().weapons[i].name == name) return {i};
-    }
-    throw std::invalid_argument("нет оружия " + name);
 }
 
 inline double number(const std::string& name, const char* what) { return catalog().weapons[weapon(name).value].numbers.at(what).value; }
@@ -44,16 +38,6 @@ inline Catalog exact() {
     Catalog all = catalog();
     for (WeaponType& each : all.weapons) each.numbers.set("spread_mrad", {});
     return all;
-}
-
-inline void set_height(MapDesc& map, float x0, float y0, float x1, float y1, float height) {
-    for (MapTile& tile : map.tiles) {
-        for (int i = 0; i < map.tile_cells * map.tile_cells; ++i) {
-            const float x = (static_cast<float>(tile.x * map.tile_cells + i % map.tile_cells) + 0.5f) * map.cell_m;
-            const float y = (static_cast<float>(tile.y * map.tile_cells + i / map.tile_cells) + 0.5f) * map.cell_m;
-            if (x > x0 && x < x1 && y > y0 && y < y1) tile.heights[static_cast<std::size_t>(i)] = height;
-        }
-    }
 }
 
 // Окоп с севера на юг: бруствер x 48,5-49, ров 49-50 глубиной 1,1 м. Боец стоит в (49,5; 50).

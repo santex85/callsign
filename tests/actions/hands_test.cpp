@@ -106,6 +106,29 @@ TEST_CASE("перевязывать нечего: не удалось, бинт 
     CHECK(y.events.empty());
 }
 
+TEST_CASE("велено лечь с бинтом: ложится и бинтует дальше, сделанное не пропадает") {
+    const auto time = [](float lies_down_at) {
+        Yard y;
+        y.state.wounds = {cut()};
+        y.order({ActionKind::BandageSelf, {}, Stance::Standing});
+        y.wait_for(lies_down_at);
+        const float rest = y.run({ActionKind::BandageSelf, {}, Stance::Prone});
+        CHECK(y.body.pose.stance == Stance::Prone);
+        CHECK(y.progress.phase == ActionPhase::Done);
+        CHECK(y.body.loadout.bandages == 1);
+        return lies_down_at + rest;
+    };
+    CHECK(time(20.0f) == doctest::Approx(time(5.0f)).epsilon(0.01));
+}
+
+TEST_CASE("лежащий ради перевязки не поднимается") {
+    Yard y;
+    y.state.wounds = {cut()};
+    y.body.pose.stance = Stance::Prone;
+    y.run({ActionKind::BandageSelf, {}, Stance::Standing});
+    CHECK(y.body.pose.stance == Stance::Prone);
+}
+
 TEST_CASE("выглядывает: поднимается, смотрит и возвращается в прежнюю позу") {
     for (const Stance before : {Stance::Standing, Stance::Crouching, Stance::Prone}) {
         InTrench y;

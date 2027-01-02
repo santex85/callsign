@@ -3,17 +3,15 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <numbers>
 #include <optional>
 
+#include "callsign/contracts/formulas.hpp"
 #include "crowd.hpp"
 #include "numbers.hpp"
 
 namespace callsign {
 namespace {
 
-constexpr float pi = std::numbers::pi_v<float>;
-constexpr float gravity_mps2 = 9.80665f;
 constexpr float probe_m = 0.125f;       // на столько вперёд смотрим под ноги: половина клетки земли
 constexpr float graze_m = 0.03f;        // так мелко ищем на пути углы стенок: срезанный угол это уже подъём
 constexpr float around_m = 10.0f;       // на столько вперёд смотрим, есть ли на пути стенки
@@ -27,7 +25,7 @@ constexpr float run_cone_rad = pi / 3;  // бежать начинает, не �
 struct Stage {
     enum Name : std::uint32_t { Prepare, Main, After };
     std::uint32_t name = Prepare;
-    std::uint32_t count = 0;  // сделано выстрелов; у выглядывания исходная поза
+    std::uint32_t count = 0;  // сделано выстрелов; у выглядывания исходная поза; у перевязки сделанные шаги
     std::uint32_t since = 0;  // шаг от начала действия, на котором этап начался
 
     static constexpr std::uint32_t max_count = 0xFFF, max_since = 0xFFFF;
@@ -38,7 +36,7 @@ struct Stage {
 float angle_between(float from, float to) { return std::remainder(to - from, 2.0f * pi); }
 
 // Черта или опыт: в factor раз больше на нижнем краю шкалы и во столько же меньше на верхнем, у среднего 1.
-float by_trait(float factor, float trait) { return std::pow(factor, 1.0f - 2.0f * std::clamp(trait, 0.0f, 1.0f)); }
+float by_trait(float factor, float trait) { return std::pow(factor, 1.0f - 2.0f * unit(trait)); }
 
 bool same_pose(const Pose& a, const Pose& b) { return a.stance == b.stance && a.exposed == b.exposed; }
 
@@ -147,7 +145,7 @@ private:
         }
         return std::min(sum, 1.0f);
     }
-    static float stress(const FighterState& state) { return std::clamp(std::max(state.suppression, state.fear), 0.0f, 1.0f); }
+    static float stress(const FighterState& state) { return unit(std::max(state.suppression, state.fear)); }
 
     // Во сколько раз медленнее работают руки.
     float slowdown(const ActionInput& in) const {
@@ -157,14 +155,14 @@ private:
 
     float aim_error(const ActionInput& in, const ActionWeapon& weapon) const {
         const FighterState& s = in.state;
-        return weapon.aim_error_rad * std::pow(n_.under_fire_error, std::clamp(s.suppression, 0.0f, 1.0f)) *
-               std::pow(n_.fear_error, std::clamp(s.fear, 0.0f, 1.0f)) * std::pow(n_.fatigue_error, std::clamp(s.fatigue, 0.0f, 1.0f)) *
+        return weapon.aim_error_rad * std::pow(n_.under_fire_error, unit(s.suppression)) *
+               std::pow(n_.fear_error, unit(s.fear)) * std::pow(n_.fatigue_error, unit(s.fatigue)) *
                by_trait(n_.novice_error, s.experience) * (1.0f + n_.arm_wound_error * wound_burden(s, BodyRegion::Arm));
     }
 
     float speed(const ActionInput& in, Stance stance) const {
         const float fresh = stance == Stance::Standing ? n_.run_mps : stance == Stance::Crouching ? n_.crouch_mps : n_.crawl_mps;
-        return fresh * (1.0f - n_.fatigue_speed_loss * std::clamp(in.state.fatigue, 0.0f, 1.0f)) *
+        return fresh * (1.0f - n_.fatigue_speed_loss * unit(in.state.fatigue)) *
                (1.0f - n_.leg_wound_speed_loss * wound_burden(in.state, BodyRegion::Leg));
     }
 
@@ -284,6 +282,7 @@ private:
         const Action& action = out.progress.action;
         Pose wanted = out.pose;
         if (action.kind == ActionKind::ChangeStance) wanted.stance = action.stance;
+        if (action.kind == ActionKind::BandageSelf) wanted.stance = bandage_stance(out);
         if (out.progress.blocked_s > 0.0f) {  // не мог повернуться
             wanted.facing_rad = std::atan2(action.target.y - wanted.position.y, action.target.x - wanted.position.x);
         }
@@ -578,10 +577,10 @@ private:
 
     float burst_length(const ActionInput& in, const ActionWeapon& weapon) const {
         float mean = weapon.burst_mean * by_trait(n_.undisciplined_burst, in.character.discipline) *
-                     std::pow(n_.fear_burst, std::clamp(in.state.fear, 0.0f, 1.0f));
+                     std::pow(n_.fear_burst, unit(in.state.fear));
         const auto rounds = static_cast<float>(in.self.loadout.rounds_loaded + in.self.loadout.rounds_spare);
         // Дисциплинированный начинает беречь раньше. Сорвавшийся не бережёт.
-        const float saves_from = n_.thrifty_magazines * static_cast<float>(weapon.magazine) * (0.5f + std::clamp(in.character.discipline, 0.0f, 1.0f));
+        const float saves_from = n_.thrifty_magazines * static_cast<float>(weapon.magazine) * (0.5f + unit(in.character.discipline));
         if (rounds <= saves_from && in.state.fear_stage != FearStage::Apathetic) mean *= n_.thrifty_burst;
         return std::max(mean, 1.0f);
     }
@@ -627,9 +626,11 @@ private:
     // --- Руки: перезарядка и перевязка ---
 
     // Работа в укрытии: спрятался, потом seconds работает. true: закончил.
-    bool work(float seconds, const ActionInput& in, ActionResult& out, Stage& stage) const {
+    bool work(float seconds, Stance stance, const ActionInput& in, ActionResult& out, Stage& stage) const {
         if (stage.name == Stage::Prepare) {
-            if (assume(with(out.pose, out.pose.stance, false), in, out, stage)) next_stage(in, out, stage, Stage::Main);
+            if (!assume(with(out.pose, stance, false), in, out, stage)) return false;
+            next_stage(in, out, stage, Stage::Main);
+            stage.since -= stage.count;  // столько шагов уже сделал, пока не сменил позу
             return false;
         }
         return reached(in_stage(in, out, stage), seconds * slowdown(in));
@@ -646,7 +647,7 @@ private:
         if (missing <= 0) return finish(out);
         if (out.loadout.rounds_spare <= 0) return fail(out);
         const bool hiding = stage.name == Stage::Prepare;
-        const bool ready = work(weapon->reload_s, in, out, stage);
+        const bool ready = work(weapon->reload_s, out.pose.stance, in, out, stage);
         if (hiding && stage.name == Stage::Main) out.events.push_back(Sound{SoundKind::Reload, out.pose.position, n_.reload_audible_m});
         if (!ready) return;
         if (fumbles(in)) return fail(out);
@@ -656,11 +657,20 @@ private:
         finish(out);
     }
 
+    // Ради перевязки ложится, но не поднимается.
+    static Stance bandage_stance(const ActionResult& out) { return std::max(out.pose.stance, out.progress.action.stance); }
+
     void bandage(const ActionInput& in, ActionResult& out, Stage& stage) const {
         const auto& wounds = in.state.wounds;
         const auto worst = std::max_element(wounds.begin(), wounds.end(), [](const Wound& a, const Wound& b) { return a.bleeding < b.bleeding; });
         if (out.loadout.bandages <= 0 || worst == wounds.end() || worst->bleeding <= 0.0f) return fail(out);
-        if (!work(n_.bandage_s, in, out, stage)) return;
+        // Ложится вместе с бинтом. Пока ложится, руки заняты, но сделанное не пропадает.
+        const Stance stance = bandage_stance(out);
+        if (stage.name == Stage::Main && out.pose.stance != stance) {
+            stage.count = ticks(in, out) - stage.since;
+            next_stage(in, out, stage, Stage::Prepare);
+        }
+        if (!work(n_.bandage_s, stance, in, out, stage)) return;
         --out.loadout.bandages;
         if (fumbles(in)) return fail(out);
         out.events.push_back(SelfAid{in.self.id, static_cast<std::uint32_t>(worst - wounds.begin()), std::min(worst->bleeding, n_.bandage_power)});

@@ -12,14 +12,10 @@
 #include <utility>
 #include <vector>
 
+#include "callsign/contracts/formulas.hpp"
+
 namespace callsign {
 namespace {
-
-
-float unit(float value) { return std::clamp(value, 0.0f, 1.0f); }
-
-// Во сколько раз черта меняет величину: 1 при средней черте, spread при 1, 1/spread при 0.
-float factor(float trait, float spread) { return std::pow(spread, 2.0f * unit(trait) - 1.0f); }
 
 // Черта от -1 до 1, ноль это «средне».
 float lean(float trait) { return 2.0f * unit(trait) - 1.0f; }
@@ -509,7 +505,7 @@ private:
 
     void weigh_order(Option& option, float share, const char* note) const {
         option.add(Argument::Order, order_ * share, note);
-// Кто не верит, того этот довод толкает против приказа, что бы он ни решал.
+        // Кто не верит, того этот довод толкает против приказа, что бы он ни решал.
         option.add(Argument::Trust, trust_ * share, trust_ > 0.0f ? "командиру верит" : "командиру не верит");
     }
 
@@ -576,13 +572,20 @@ const Tick since = in_.clock.tick - running_ticks();
         return options_.back();
     }
 
-    void hide() {
+    // В какой позе здесь безопаснее всего. Без нужды не ложится.
+    Stance safest_stance() const {
         Stance best = self_.pose.stance;
         float least = risk(best, false, here_);
         for (const Stance stance : {Stance::Crouching, Stance::Prone}) {
             const float r = risk(stance, false, here_);
-            if (r < least - n_.comfort) best = stance, least = r;  // без нужды не ложится
+            if (r < least - n_.comfort) best = stance, least = r;
         }
+        return best;
+    }
+
+    void hide() {
+        Stance best = safest_stance();
+        const float least = risk(best, false, here_);
         // Граната уже улетела: дело ещё идёт, но осталось только спрятаться.
         const bool thrown = in_.activity.action.kind == ActionKind::ThrowGrenade &&
                             (in_.activity.phase == ActionPhase::Done || (running_ && in_.activity.grenade == GrenadeIn::Air));
@@ -861,18 +864,19 @@ const Tick since = in_.clock.tick - running_ticks();
     }
 
     // На виду под огнём первым делом в ближнее укрытие, остальное потом.
-    void weigh_near_cover(Option& option) const {
+    void weigh_near_cover(Option& option, bool urgent = false) const {
         if (!in_danger()) return;
         float near = 0.0f;
         for (const CoverSpot& spot : in_.covers) {
             if (!spot.is_current && saves(spot.gives, *worst_)) near = std::max(near, 1.0f - unit(spot.path_length_m / n_.near_cover_m));
         }
-        if (near > 0.0f) option.add(Argument::Cover, -n_.unsafe_weight * near, "сначала в укрытие, оно рядом");
+        // До взрыва считаные секунды: близкое укрытие важнее любого дела на виду.
+        if (near > 0.0f) option.add(Argument::Cover, -(urgent ? n_.forbid_weight : n_.unsafe_weight) * near, "сначала в укрытие, оно рядом");
     }
 
     // Возиться с чем-то, сидя здесь.
     void weigh_staying_busy(Option& option) const {
-        weigh_risk(option, risk(self_.pose.stance, false, here_), "здесь опасно");
+        weigh_risk(option, risk(option.action.stance, false, here_), "здесь опасно");
         option.add(Argument::State, -n_.suppression_busy * state_.suppression * (is_covered() ? n_.busy_covered : 1.0f), "прижат огнём");
     }
 
@@ -939,7 +943,8 @@ const Tick since = in_.clock.tick - running_ticks();
         float bleeding = 0.0f;
         for (const Wound& wound : state_.wounds) bleeding = std::max(bleeding, unit(wound.bleeding));
         if (bleeding <= 0.0f) return;
-        Option& option = make(Intent::Bandage, {ActionKind::BandageSelf, {}, self_.pose.stance});
+        // Летит мина: бинтовать можно и лёжа.
+        Option& option = make(Intent::Bandage, {ActionKind::BandageSelf, {}, incoming_ ? safest_stance() : self_.pose.stance});
         weigh_staying_busy(option);
         option.add(Argument::State, n_.bandage_base + n_.bandage_weight * bleeding, "идёт кровь");
         option.add(Argument::Character, -n_.bandage_endurance * lean(traits_.endurance), traits_.endurance > 0.5f ? "потерпит" : "боль терпит плохо");
@@ -948,7 +953,8 @@ const Tick since = in_.clock.tick - running_ticks();
         if (!in_danger() || is_covered()) return;
         // На виду не начинает. А начатое бросает, только если рядом есть место лучше: худшая угроза то и дело другая,
         // не от каждой это место закрывает, но лежать с бинтом не опаснее, чем лежать тут же без дела.
-        if (doing(ActionKind::BandageSelf)) weigh_near_cover(option);
+        // Под миной ради бинта надо ещё лечь: тогда лучше добежать до окопа рядом. Кто уже лежит, остаётся с бинтом.
+        if (doing(ActionKind::BandageSelf)) weigh_near_cover(option, option.action.stance > self_.pose.stance);
         else option.add(Argument::Cover, -n_.forbid_weight, "сначала в укрытие");
     }
 
@@ -1216,8 +1222,10 @@ const Tick since = in_.clock.tick - running_ticks();
         const Option& second = **other;
 
         Decision decision;
-        decision.keep_current = chosen.current;
-        decision.action = chosen.current ? in_.activity.action : chosen.action;
+        // Перевязку продолжает, но ложится: это уже другое поручение телу, сделанное при этом не пропадает.
+        const bool lower = chosen.action.kind == ActionKind::BandageSelf && chosen.action.stance > std::max(self_.pose.stance, in_.activity.action.stance);
+        decision.keep_current = chosen.current && !lower;
+        decision.action = decision.keep_current ? in_.activity.action : chosen.action;
         decision.score = chosen.score();
         decision.reason = {text(phrases(chosen.intent, chosen.action).chosen, advantage(chosen, second)), chosen.arguments()};
         for (std::size_t i = 1; i < order.size() && decision.rejected.size() < n_.rejected_max; ++i) {

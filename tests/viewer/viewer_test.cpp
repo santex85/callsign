@@ -5,12 +5,12 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
-#include <random>
 #include <sstream>
 #include <string>
 #include <utility>
 
 #include "../loop/lively_parts.hpp"
+#include "../support/temp_folder.hpp"
 #include "callsign/loop/battle.hpp"
 #include "doctest/doctest.h"
 #include "sample_battle.hpp"
@@ -21,23 +21,10 @@ using viewer::Happening;
 
 namespace {
 
-// Папка у каждого запуска своя и убирается за собой.
+// Файл в собственной временной папке, которая убирается за собой.
 struct TempFile {
-    TempFile() {
-        std::random_device random;
-        do {
-            folder = std::filesystem::temp_directory_path() / ("callsign_viewer_" + std::to_string(random()));
-        } while (!std::filesystem::create_directory(folder));
-        path = folder / "battle";
-    }
-    ~TempFile() {
-        std::error_code ignored;
-        std::filesystem::remove_all(folder, ignored);
-    }
-    TempFile(const TempFile&) = delete;
-    TempFile& operator=(const TempFile&) = delete;
-    std::filesystem::path folder;
-    std::filesystem::path path;
+    support::TempFolder folder;
+    std::filesystem::path path = folder.path / "battle";
 };
 
 void record_lively(const std::filesystem::path& file, double seconds) {

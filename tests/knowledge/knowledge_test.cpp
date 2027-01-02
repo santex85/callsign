@@ -3,13 +3,12 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
-#include <functional>
 #include <map>
 #include <stdexcept>
 #include <utility>
 #include <vector>
 
-#include "callsign/actions/stub.hpp"
+#include "../support/catalog.hpp"
 #include "callsign/ballistics/stub.hpp"
 #include "callsign/contracts/digest.hpp"
 #include "callsign/data/loader.hpp"
@@ -17,7 +16,6 @@
 #include "callsign/journal/stub.hpp"
 #include "callsign/loop/battle.hpp"
 #include "callsign/navigation/stub.hpp"
-#include "callsign/perception/stub.hpp"
 #include "callsign/state/stub.hpp"
 #include "callsign/terrain/stub.hpp"
 #include "doctest/doctest.h"
@@ -29,10 +27,7 @@ namespace {
 const std::filesystem::path data_dir = CALLSIGN_DATA_DIR;
 constexpr int tps = 20;
 
-const Catalog& catalog() {
-    static const Catalog loaded = make_data()->load_catalog(data_dir);
-    return loaded;
-}
+using support::catalog;
 const ParameterTable& numbers() {
     static const ParameterTable loaded = make_data()->load_parameters(data_dir / "knowledge/numbers.toml");
     return loaded;
@@ -43,12 +38,7 @@ ThreatTypeId threat_id(const char* name, const Catalog& from = catalog()) {
     }
     throw std::out_of_range(name);
 }
-WeaponId weapon_id(const char* name) {
-    for (std::uint32_t i = 0; i < catalog().weapons.size(); ++i) {
-        if (catalog().weapons[i].name == name) return {i};
-    }
-    throw std::out_of_range(name);
-}
+WeaponId weapon_id(const char* name) { return support::weapon(name); }
 
 std::uint64_t fingerprint(const Knowledge& known) {
     Digest d;

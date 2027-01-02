@@ -13,6 +13,7 @@
 #include <variant>
 #include <vector>
 
+#include "../support/catalog.hpp"
 #include "callsign/data/loader.hpp"
 #include "callsign/terrain/terrain.hpp"
 #include "doctest/doctest.h"
@@ -26,10 +27,7 @@ constexpr float north = pi / 2;
 constexpr float night = 0.05f;
 constexpr float worst = 2.5f;  // ошибка не больше обычной, умноженной на это
 
-const Catalog& catalog() {
-    static const Catalog all = make_data()->load_catalog(CALLSIGN_DATA_DIR);
-    return all;
-}
+using support::catalog;
 const ParameterTable& numbers() {
     static const ParameterTable table =
         make_data()->load_parameters(std::filesystem::path(CALLSIGN_DATA_DIR) / "perception/numbers.toml");
