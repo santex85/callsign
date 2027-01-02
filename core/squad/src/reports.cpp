@@ -165,6 +165,7 @@ private:
     }
 
     bool due(const Spoken::Enemy& enemy, const Contact& c) const {
+        if (enemy.matter.said >= 0 && c.still_since) return false;  // уже сказал, а тот с тех пор лежит и не шевелится: ничего нового
         if (due(enemy.matter)) return true;
         return enemy.matter.said >= 0 && past_s(enemy.matter.said) >= n_.moved_s && flat_distance(c.last_position, enemy.place) >= n_.moved_m;
     }

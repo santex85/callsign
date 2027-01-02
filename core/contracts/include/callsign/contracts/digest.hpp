@@ -111,7 +111,7 @@ CALLSIGN_DIGEST(Spoken::Matter, noticed, said)
 CALLSIGN_DIGEST(Spoken::Enemy, contact, matter, place)
 CALLSIGN_DIGEST(Spoken, enemies, wound, wounds, ammo, rounds, in_place, place, fallen, wires)
 CALLSIGN_DIGEST(SquadPlan, phase, since, enemy_known, moving, start, aim, aimed, half, lane, told, post, line, attack_since, lost, lost_before, lost_at, leaving, signal, sector, sector_lost, tried,
-                helped, patient, helper, help_since, way, stops, leg, moved_at, failed, worked, worked_at, own_at, wanted, keep_clear, wires, idea, idea_since, home, breach, breach_at, breach_count, entry, wires_weighed, mined, why, spoken)
+                helped, patient, helper, help_since, way, stops, leg, moved_at, failed, worked, worked_at, own_at, wanted, keep_clear, wires, idea, idea_since, home, breach, breach_at, pressed_at, breach_count, entry, wires_weighed, mined, why, spoken)
 CALLSIGN_DIGEST(Event, cause, body)
 
 #undef CALLSIGN_DIGEST

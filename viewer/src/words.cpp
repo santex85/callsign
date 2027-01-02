@@ -135,7 +135,7 @@ std::string_view word(MomentKind v) {
         case MomentKind::EnemyFell: return "видел, как упал враг";
         case MomentKind::BoundWorked: return "перебежка удалась";
         case MomentKind::WayFailed: return "атака сорвалась";
-        case MomentKind::TookPlace: return "взяли место";
+        case MomentKind::TookPlace: return "взяли место или отбили врага";
         case MomentKind::EnemyBrokeIn: return "враг в нашем окопе";
         case MomentKind::Voice: return "голос командира";
     }

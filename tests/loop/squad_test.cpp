@@ -219,3 +219,33 @@ TEST_CASE("приказ чужому, несуществующему бойцу 
     CHECK_THROWS_AS(run({7}, {1, 2, 0}), std::logic_error);
     CHECK_THROWS_AS(run({1}, {std::nanf(""), 2, 0}), std::logic_error);
 }
+
+TEST_CASE("врага у окопа больше нет: оборона запоминает, что отбила его, а если ушла сама, то нет") {
+    struct Pressed final : SquadPart {
+        bool leaves;
+        explicit Pressed(bool l) : leaves(l) {}
+        CommandResult command(const CommandInput& in) const override {
+            SquadPlan plan = in.plan;
+            if (in.self.id != in.squad.members.front()) return {plan, {}};
+            plan.pressed_at = in.clock.tick < 40 ? in.clock.tick : -1;
+            plan.leaving = leaves && plan.pressed_at < 0;
+            return {plan, {}};
+        }
+    };
+    const auto beaten = [](bool leaves) {
+        Parts parts = parts_with(order_once);
+        parts.squad = std::make_unique<Pressed>(leaves);
+        Battle battle = battle_of(squad_of({at(0, stay), at(5, stay)}), std::move(parts));
+        int count = 0;
+        for (int i = 0; i < 100; ++i) {
+            battle.step();
+            for (const Event& event : battle.events()) {
+                const auto* moment = std::get_if<LivedThrough>(&event.body);
+                count += moment && moment->kind == MomentKind::TookPlace ? 1 : 0;
+            }
+        }
+        return count;
+    };
+    CHECK(beaten(false) == 2);  // по разу на каждого
+    CHECK(beaten(true) == 0);
+}

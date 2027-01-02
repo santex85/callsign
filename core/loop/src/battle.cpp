@@ -306,9 +306,9 @@ void Battle::notice_turns(std::size_t index, const SquadPlan& next) {
     if (next.leg > before.leg && next.way == before.way && next.breach.has_value() == before.breach.has_value()) tell(MomentKind::BoundWorked, went);
     if (gave_up || (next.leaving && !before.leaving)) tell(MomentKind::WayFailed, all);
     if (next.breach && !before.breach) tell(MomentKind::EnemyBrokeIn, all);
-    const bool threw_out = before.idea == DefenceIdea::ThrowOut && before.breach && !next.breach && !next.leaving;
+    const bool beat_off = before.pressed_at >= 0 && next.pressed_at < 0 && !next.leaving;
     const bool took = squad.task.kind == OrderKind::Take && next.phase == SquadPhase::Settled && before.phase != SquadPhase::Settled && !before.leaving;
-    if (threw_out || took) tell(MomentKind::TookPlace, all);
+    if (beat_off || took) tell(MomentKind::TookPlace, all);
 }
 
 // Чьё падение он сейчас заметил или о чьём услышал.

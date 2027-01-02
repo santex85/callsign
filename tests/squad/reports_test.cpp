@@ -202,3 +202,14 @@ TEST_CASE("командир погиб: докладывают следующе�
     heir.sees(7, {60, 80, 0});
     CHECK(heir.listen(10).empty());
 }
+
+TEST_CASE("враг упал и больше не шевелится: бойцы не докладывают о нём снова и снова, пока он не оживёт") {
+    Talker talker;
+    talker.sees(7, {60, 80, 0});
+    REQUIRE(talker.listen(10).size() == 1);
+    talker.known.contacts[1].still_since = talker.tick;
+    const int minutes = static_cast<int>(3.0f * number("report_again_s"));
+    CHECK(talker.listen(minutes).empty());
+    talker.known.contacts[1].still_since.reset();
+    CHECK(talker.listen(10).size() == 1);
+}

@@ -908,6 +908,8 @@ private:
         if (!in_.squad.trench.empty()) {
             if (plan_.home.empty()) plan_.home = plan_.place;
             find_breach();
+            if (plan_.breach || count_near_trench() > 0) plan_.pressed_at = in_.clock.tick;
+            else if (plan_.pressed_at >= 0 && past_s(plan_.pressed_at) > n_.lively_s) plan_.pressed_at = -1;
             const DefenceIdea idea = choose_idea(me_);
             if (idea != plan_.idea) plan_.why = why([&](const Outlook& who) { return choose_idea(who); });
             carry_out(idea);
@@ -985,8 +987,12 @@ private:
         const std::size_t able = count_able();
         const bool many_lost = static_cast<float>(count_lost()) >= bearable_losses(who) * static_cast<float>(people_.size());
         if (plan_.breach) return able <= plan_.breach_count || past_s(plan_.attack_since) > n_.regain_s || (many_lost && able < enough_to_throw(who));
-        const auto foes_near = std::ranges::count_if(pic_.dangers, [&](const Picture::Danger& d) { return d.known && d.alive_s < n_.calm_s && trench().nearest(d.place).off_m < n_.near_m; });
-        return many_lost && able <= static_cast<std::size_t>(foes_near);
+        return many_lost && able <= count_near_trench();
+    }
+
+    // Сколько врагов недавно замечали у нашего окопа.
+    std::size_t count_near_trench() const {
+        return static_cast<std::size_t>(std::ranges::count_if(pic_.dangers, [&](const Picture::Danger& d) { return d.known && d.alive_s < n_.calm_s && trench().nearest(d.place).off_m < n_.near_m; }));
     }
 
     // Не додумался до замысла: держит места. Перекрыть окоп догадается почти любой, встретить у входа и выбить уже не каждый.

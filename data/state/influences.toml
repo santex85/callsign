@@ -17,7 +17,7 @@ commander_fell_discipline = { value = -0.2, min = -0.5, max = 0, provisional = "
 enemy_fell_initiative = { value = 0.1, min = 0, max = 0.5, provisional = "видел, как враг упал: смелее" }
 bound_worked_initiative = { value = 0.15, min = 0, max = 0.5, provisional = "перебежка удалась: смелее" }
 way_failed_initiative = { value = -0.25, min = -0.5, max = 0, provisional = "атака сорвалась: осторожнее" }
-took_place_initiative = { value = 0.25, min = 0, max = 0.5, provisional = "взяли место или выбили врага: смелее" }
+took_place_initiative = { value = 0.25, min = 0, max = 0.5, provisional = "взяли место или отбили врага: смелее" }
 took_place_composure = { value = 0.15, min = 0, max = 0.5, provisional = "и увереннее" }
 enemy_broke_in_composure = { value = -0.15, min = -0.5, max = 0, provisional = "враг в нашем окопе: тревожно" }
 voice_composure = { value = 0.2, min = 0, max = 0.5, provisional = "спокойный голос командира держит, испуганный заражает страхом" }
