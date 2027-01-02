@@ -1,6 +1,5 @@
 // Когда бойцы ищут укрытия: прежний список до секунды, срочный поиск сразу, очередь в больших боях.
 #include <algorithm>
-#include <array>
 #include <functional>
 #include <map>
 #include <memory>
@@ -44,6 +43,7 @@ struct Script {
     std::mutex lock;
     std::vector<std::uint32_t> saves_from;  // что ответит поиск про дальнее место
     std::vector<Protection> gives;
+    std::function<std::vector<CoverSpot>(const CoverQuery&)> cover;  // если задано, отвечает вместо двух обычных мест
 
     Tick now = 0;
     std::vector<Search> searches;
@@ -94,6 +94,7 @@ struct RecordingNavigation final : callsign::Navigation {
     std::vector<CoverSpot> find_cover(const CoverQuery& query) const override {
         const std::lock_guard guard(script->lock);
         script->searches.push_back({script->now, who(query.from)});
+        if (script->cover) return script->cover(query);
         CoverSpot here, there;
         here.position = query.from;
         here.is_current = true;
@@ -441,4 +442,67 @@ TEST_CASE("плохие настройки поиска укрытий отве�
     CHECK_THROWS_AS(with([](LoopSettings& s) { s.cover_searches_per_tick = 0; }), std::invalid_argument);
     CHECK_THROWS_AS(with([](LoopSettings& s) { s.cover_wait_ticks = 0; }), std::invalid_argument);
     CHECK_THROWS_AS(with([](LoopSettings& s) { s.cover_moved_m = -1.0f; }), std::invalid_argument);
+    CHECK_THROWS_AS(with([](LoopSettings& s) { s.cover_near_m = -1.0f; }), std::invalid_argument);
+    CHECK_THROWS_AS(with([](LoopSettings& s) { s.cover_exact_rad = -1.0f; }), std::invalid_argument);
+}
+
+TEST_CASE("из-за неясного звука сбоку окоп в двух шагах не пропадает из списка") {
+    const float far_m = 19.0f, near_m = 2.0f;
+    Threat sound = bullets(1.5f);
+    sound.direction_error_rad = 0.5f;
+    const Threat seen = bullets(0.0f);
+    const auto at = [](float path_m, std::vector<std::uint32_t> saves_from) {
+        CoverSpot spot;
+        spot.position = {0, -path_m, 0};
+        spot.path_length_m = path_m;
+        spot.saves_from = std::move(saves_from);
+        return spot;
+    };
+    Script script;
+    float full_m = far_m;
+    std::vector<CoverQuery> queries;
+    std::vector<std::vector<Threat>> asked;  // в запросе только ссылка на угрозы
+    script.cover = [&](const CoverQuery& query) -> std::vector<CoverSpot> {
+        queries.push_back(query);
+        asked.emplace_back(query.threats.begin(), query.threats.end());
+        return query.threats.size() == 2 ? std::vector{at(full_m, {0, 1})} : std::vector{at(near_m, {0})};
+    };
+    script.threats = [&](Tick) { return std::vector{sound, seen}; };
+    SUBCASE("закрытое от всех далеко: есть и ближнее, от кого оно, сказано верно") {
+        play(script, 1, 1);
+        REQUIRE(asked.size() == 2);
+        REQUIRE(asked[1].size() == 1);
+        CHECK(asked[1][0].direction_error_rad == seen.direction_error_rad);
+        REQUIRE(script.choices.front().covers.size() == 2);
+        CHECK(script.choices.front().covers[0].path_length_m == far_m);
+        CHECK(script.choices.front().covers[1].path_length_m == near_m);
+        CHECK(script.choices.front().covers[1].saves_from == std::vector<std::uint32_t>{1});
+    }
+    SUBCASE("закрытое от всех близко: дальше него не ищет") {
+        full_m = 3.0f;
+        play(script, 1, 1);
+        REQUIRE(queries.size() == 2);
+        CHECK(queries[1].max_distance_m == full_m);
+    }
+    SUBCASE("уже сидит в закрытом от всех: второй раз не ищет") {
+        full_m = 0.0f;
+        play(script, 1, 1);
+        CHECK(queries.size() == 1);
+    }
+    SUBCASE("обе стороны известны точно: укрытие нужно от обеих") {
+        script.threats = [&](Tick) { return std::vector{bullets(1.5f), seen}; };
+        play(script, 1, 1);
+        CHECK(queries.size() == 1);
+    }
+    SUBCASE("предел поисков на шаг общий: второму месту в нём не хватило") {
+        LoopSettings settings;
+        settings.cover_searches_per_tick = 1;
+        play(script, 1, 1, settings);
+        CHECK(queries.size() == 1);
+    }
+    SUBCASE("обе неясны: выбрать главную нельзя, ищет от обеих") {
+        script.threats = [&](Tick) { return std::vector{sound, sound}; };
+        play(script, 1, 1);
+        CHECK(queries.size() == 1);
+    }
 }

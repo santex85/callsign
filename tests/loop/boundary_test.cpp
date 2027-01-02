@@ -1,5 +1,4 @@
 // Что цикл передаёт частям.
-#include <atomic>
 #include <vector>
 
 #include "callsign/loop/battle.hpp"

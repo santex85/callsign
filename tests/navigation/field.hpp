@@ -9,6 +9,8 @@
 #include <utility>
 #include <vector>
 
+#include "../support/catalog.hpp"
+#include "../support/ground.hpp"
 #include "callsign/contracts/random.hpp"
 #include "callsign/data/loader.hpp"
 #include "callsign/navigation/navigation.hpp"
@@ -20,10 +22,7 @@ namespace field {
 
 using namespace callsign;
 
-inline const BodyShapes& body() {
-    static const BodyShapes shapes = make_data()->load_catalog(CALLSIGN_DATA_DIR).body;
-    return shapes;
-}
+inline const BodyShapes& body() { return support::catalog().body; }
 
 inline const ParameterTable& numbers() {
     static const ParameterTable table = make_data()->load_parameters(std::filesystem::path(CALLSIGN_DATA_DIR) / "navigation/numbers.toml");
@@ -39,15 +38,7 @@ struct Field {
 
     explicit Field(MapDesc desc) : map(std::move(desc)) {}
 
-    void dig(Vec2 low, Vec2 high, float height) {
-        for (MapTile& tile : map.tiles) {
-            for (int i = 0; i < map.tile_cells * map.tile_cells; ++i) {
-                const float x = (static_cast<float>(tile.x * map.tile_cells + i % map.tile_cells) + 0.5f) * map.cell_m;
-                const float y = (static_cast<float>(tile.y * map.tile_cells + i / map.tile_cells) + 0.5f) * map.cell_m;
-                if (x > low.x && x < high.x && y > low.y && y < high.y) tile.heights[static_cast<std::size_t>(i)] = height;
-            }
-        }
-    }
+    void dig(Vec2 low, Vec2 high, float height) { support::set_height(map, low.x, low.y, high.x, high.y, height); }
     void put(Vec3 min, Vec3 max, Material material = Material::Concrete) { map.obstacles.push_back({min, max, material}); }
     void build() {
         terrain = make_terrain(map);

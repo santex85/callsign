@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <cstring>
 #include <exception>
@@ -17,12 +18,13 @@
 #include <vector>
 
 #include "big_battle.hpp"
+#include "bridge_clock.hpp"
 #include "callsign/app/assemble.hpp"
 #include "callsign/loop/battle.hpp"
 #include "timed_parts.hpp"
 
 using namespace callsign;
-using Time = std::chrono::steady_clock;
+using Time = BridgeClock::Time;
 
 namespace {
 
@@ -50,6 +52,7 @@ struct callsign_battle {
     Catalog catalog;
     BattleSetup setup;
     std::unique_ptr<Battle> battle;
+    std::unique_ptr<BridgeClock> clock;
     Tick last_tick = 0;
 
     // Общее для двух потоков, под mutex.
@@ -112,16 +115,16 @@ struct callsign_battle {
     void run() {
         try {
             const auto tick_length = std::chrono::duration_cast<Time::duration>(std::chrono::duration<double>(battle->clock().dt()));
-            const auto began = Time::now();
+            const auto began = clock->now();
             for (Tick tick = 1; tick <= last_tick; ++tick) {
                 {
                     std::unique_lock lock(mutex);
                     const auto due = no_pauses ? began : began + tick_length * (tick - 1);
-                    if (wake.wait_until(lock, due, [this] { return stop; })) break;
+                    if (clock->wait(wake, lock, due, stop)) break;
                 }
-                const auto started = Time::now();
+                const auto started = clock->now();
                 battle->step();
-                const auto ended = Time::now();
+                const auto ended = clock->now();
 
                 // Всё ниже в время шага не входит.
                 callsign_step step{};
@@ -136,7 +139,7 @@ struct callsign_battle {
 
                 const std::lock_guard lock(mutex);
                 fresh.tick = tick;
-                fresh.ready = Time::now();
+                fresh.ready = clock->now();
                 fresh.before = std::exchange(fresh.now, std::move(now));
                 fresh.flying = std::move(flying);
                 steps.push_back(step);
@@ -149,31 +152,30 @@ struct callsign_battle {
     }
 };
 
-namespace {
-
-callsign_battle* open(const callsign_wish* wish) {
+callsign_battle* open_battle(const callsign_wish& wish, std::unique_ptr<BridgeClock> clock) {
     try {
-        if (wish->seconds < 1.0) throw std::invalid_argument("бой должен длиться хотя бы секунду");
+        if (wish.seconds < 1.0) throw std::invalid_argument("бой должен длиться хотя бы секунду");
         auto b = std::make_unique<callsign_battle>();
-        const std::filesystem::path data_dir = wish->data_dir;
+        b->clock = std::move(clock);
+        const std::filesystem::path data_dir = wish.data_dir;
         b->catalog = make_data_loader()->load_catalog(data_dir);
-        if (wish->kind > 2) throw std::invalid_argument("неизвестный вид боя");
-        const bool heavy = wish->kind == 1, volleys = wish->kind == 2;
+        if (wish.kind > 2) throw std::invalid_argument("неизвестный вид боя");
+        const bool heavy = wish.kind == 1, volleys = wish.kind == 2;
         scale::BigBattle big;  // тот же бой, что у callsign_measure, поэтому отпечатки можно сверять
-        big.per_side = wish->per_side;
+        big.per_side = wish.per_side;
         big.ground = scale::Ground::Copies;
-        big.seconds = wish->seconds;
+        big.seconds = wish.seconds;
         if (!heavy) big.shots_per_minute = 0;
         b->setup = scale::make_big_battle(big, b->catalog, data_dir);
         Parts parts = assemble_parts({b->setup.map, b->catalog, data_dir, {}});
         if (volleys) parts = scale::with_volleys(std::move(parts), b->setup.fighters.front().loadout.weapon);
         if (heavy || volleys) parts = scale::without_losses(std::move(parts));
-        b->no_pauses = wish->no_pauses != 0;
+        b->no_pauses = wish.no_pauses != 0;
         LoopSettings settings;
-        settings.threads = wish->threads;
+        settings.threads = wish.threads;
         b->battle = std::make_unique<Battle>(b->setup, std::move(parts), b->catalog, settings);
-        b->last_tick = static_cast<Tick>(wish->seconds * settings.ticks_per_second + 0.5);
-        b->fresh.ready = Time::now();
+        b->last_tick = std::llround(wish.seconds * settings.ticks_per_second);
+        b->fresh.ready = b->clock->now();
         b->fresh.now = b->fighters();
         b->fresh.before = b->fresh.now;
         b->shown = b->fresh;
@@ -183,6 +185,10 @@ callsign_battle* open(const callsign_wish* wish) {
         return nullptr;
     }
 }
+
+namespace {
+
+callsign_battle* open(const callsign_wish* wish) { return open_battle(*wish, std::make_unique<BridgeClock>()); }
 
 void close(callsign_battle* battle) { delete battle; }
 
@@ -287,7 +293,7 @@ void look(callsign_battle* b, callsign_view* out) {
     }
     *out = {};
     out->tick = s.tick;
-    out->age_s = seconds_between(s.ready, Time::now());
+    out->age_s = seconds_between(s.ready, b->clock->now());
     out->fighters = static_cast<std::uint32_t>(s.now.size());
     out->bullets = static_cast<std::uint32_t>(s.flying.size());
     out->before = s.before.data();

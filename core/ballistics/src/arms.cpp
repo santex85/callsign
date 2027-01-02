@@ -1,9 +1,10 @@
 #include "arms.hpp"
 
 #include <cmath>
-#include <numbers>
 #include <stdexcept>
 #include <string>
+
+#include "callsign/contracts/formulas.hpp"
 
 namespace callsign {
 namespace {
@@ -27,14 +28,14 @@ Arm read_arm(const WeaponType& weapon, const BodyShapes& shapes, float casualty_
         return arm;
     }
 
-    arm.elevation_rad = read("elevation_deg") * std::numbers::pi_v<float> / 180.0f;
+    arm.elevation_rad = read("elevation_deg") * pi / 180.0f;
     arm.explosion_audible_m = read("explosion_audible_m");
     arm.fragment_range_m = read("fragment_range_m");
     // Осколки летят поровну во все стороны. Их столько, чтобы стоящего во весь рост лицом к взрыву
     // на радиусе поражения задело с вероятностью casualty_probability.
     const BodyShape& standing = shapes.at(Stance::Standing, false);
     const float radius = read("casualty_radius_standing_m");
-    arm.fragments = -std::log(1.0f - casualty_probability) * 4.0f * std::numbers::pi_v<float> * radius * radius /
+    arm.fragments = -std::log(1.0f - casualty_probability) * 4.0f * pi * radius * radius /
                     (2.0f * standing.half_width_m * standing.top_m);
     if (weapon.kind == WeaponKind::Grenade) {
         arm.max_speed_mps = std::sqrt(gravity_mps2 * read("throw_distance_m"));  // под 45 градусов на ровном месте

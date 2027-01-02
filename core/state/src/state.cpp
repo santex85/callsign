@@ -6,6 +6,8 @@
 #include <string>
 #include <utility>
 
+#include "callsign/contracts/formulas.hpp"
+
 namespace callsign {
 namespace {
 
@@ -13,13 +15,8 @@ namespace {
 constexpr int slow_step_s = 10;
 constexpr float seconds_per_day = 86400.0f;
 
-float unit(float value) { return std::clamp(value, 0.0f, 1.0f); }
-
 // Доля пути, пройденная за dt, если за tau остаётся 1/e.
 float share(float dt, float tau) { return 1.0f - std::exp(-dt / tau); }
-
-// Во сколько раз черта меняет величину: 1 при средней черте, spread при 1, 1/spread при 0.
-float factor(float trait, float spread) { return std::pow(spread, 2.0f * unit(trait) - 1.0f); }
 
 struct Numbers {
     float suppression_step, suppression_jitter, suppression_fall_s, suppression_composure, suppression_experience;

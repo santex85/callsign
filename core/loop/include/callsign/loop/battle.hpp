@@ -20,6 +20,7 @@ struct LoopSettings {
     int think_under_fire_ticks = 4;  // 5 раз в секунду
     int think_contact_ticks = 7;     // около 3 раз в секунду
     int think_quiet_ticks = 20;      // раз в секунду
+    int command_ticks = 20;          // раз в секунду командир решает за отделение (10–40)
     float under_fire_s = 5.0f;       // сколько после пули рядом боец считается под огнём
 
     float cover_search_m = 30.0f;
@@ -34,6 +35,8 @@ struct LoopSettings {
     float cover_same_place_m = 0.3f;       // ближе этого к месту боец уже на нём (0,1–0,5)
     std::uint32_t cover_searches_per_tick = 40;  // столько поисков за шаг, пока никто не ждёт слишком долго (20–80)
     int cover_wait_ticks = 6;              // дольше этого боец под резкой опасностью поиска не ждёт (2–10)
+    float cover_near_m = 10.0f;            // закрытое от всех угроз дальше: искать и ближнее, закрытое от точных (5–15)
+    float cover_exact_rad = 0.35f;         // точная угроза: ошибка стороны не больше этой (0,2–0,5)
     float nearby_cell_m = 10.0f;
 
     // Больше путей за один шаг не ищем, остальные бойцы ждут следующих шагов. Поиск занимает около миллисекунды
@@ -117,7 +120,9 @@ private:
         CoverNeed need = CoverNeed::None;
         bool under_fire = false;  // пуля рядом или попадание на этом шаге, а если ждёт поиска, то и раньше
         bool search = false;
+        bool search_near = false;  // хватило ли места в шаге и на второй, ближний поиск
         std::vector<CoverSpot> found;
+        std::vector<OrderGiven> orders;  // что сказал, если командует
     };
 
     // Кто на этом шаге действует.
@@ -130,9 +135,12 @@ private:
     };
 
     void deliver_events();
+    void hear_order(const OrderGiven& given);
+    std::vector<OrderGiven> command(std::size_t index, const Thought& thought) const;
     Thought notice(std::size_t index) const;
     CoverNeed cover_need(const CoverMemory& memory, const Thought& thought, Vec3 position) const;
     void share_cover_searches();
+    std::vector<CoverSpot> find_covers(const Pose& pose, const Knowledge& knowledge, bool near) const;
     void decide(std::size_t index);
     std::vector<CoverSpot> remembered_covers(const CoverMemory& memory, Vec3 position, std::span<const Threat> threats) const;
     void accept_thoughts();
@@ -156,6 +164,7 @@ private:
     std::vector<Body> bodies_;
     std::vector<Mind> minds_;
     std::vector<Schedule> schedules_;
+    std::vector<std::optional<std::size_t>> squad_of_;  // номер отделения каждого бойца
     std::vector<CoverMemory> cover_memory_;
     Projectiles projectiles_;
     std::vector<Event> events_;

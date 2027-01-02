@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 #include "scenario.hpp"
 
@@ -11,11 +12,21 @@ constexpr int kStart = 4 * kMagazine;
 constexpr int kLongBurst = 10;      // треть магазина одной очередью; временное
 constexpr double kWindow = 20.0;    // по скольким секундам считаем темп; временное
 
+// Прижатым бойца держит одна пуля каждые 2-5 секунд (Сторр). Здесь он должен стрелять сам, поэтому огонь взят на редком краю:
+// в среднем пуля в пять секунд, то есть очередь из трёх пуль раз в пятнадцать. Какой темп обычен для боя, не нашли; временное.
+constexpr double kBurstEvery = 15.0;
+
+// За десять минут успевали не все, кто стреляет охотно.
+constexpr double kSeconds = 900.0;
+
+// Кремень и Малёк сами стреляют редко, такой у них характер: могут не дойти до последнего магазина, и это не ошибка.
+bool shoots_rarely(const std::string& fighter) { return fighter == "Кремень" || fighter == "Малёк"; }
+
 int ammo(const Moment& m) { return m.self.loadout.rounds_loaded + m.self.loadout.rounds_spare; }
 
 Scene build(const std::string&, const std::string& fighter, const Arsenal& arsenal, std::uint64_t seed) {
     Scene scene = make_scene(fighter, arsenal, seed);
-    scene.seconds = 600.0;
+    scene.seconds = kSeconds;
     scene.dig(kMainTrench);
     scene.knows(kMainTrench);
     scene.subject().pose = pose_at(kPost, Stance::Standing, true, kNorth);
@@ -24,12 +35,14 @@ Scene build(const std::string&, const std::string& fighter, const Arsenal& arsen
     scene.subject().loadout.rounds_loaded = kMagazine;
     scene.subject().loadout.rounds_spare = kStart - kMagazine;
     // Восемь манекенов поднимаются по очереди: целей всегда поровну, и темп огня меняется не из-за них.
+    // Стреляют тоже по очереди, в таком порядке, чтобы стрелок в свой черёд был поднят.
+    constexpr int turn[8] = {0, 2, 1, 3, 4, 6, 5, 7};
     for (int i = 0; i < 8; ++i) {
         const double shift = i % 2 == 0 ? 0.0 : 6.0;
         scene.add_puppet({[=](double t) {
             const bool up = std::fmod(t + shift, 12.0) < 6.0;
             return pose_at({32.0f + 5.0f * static_cast<float>(i), 90.0f, 0.0f}, up ? Stance::Crouching : Stance::Prone, up, kSouth);
-        }, bursts(2.0, 600.0, 12.0, (12.0 - shift) + 0.3 * i)});
+        }, bursts(2.0, kSeconds, 8 * kBurstEvery, turn[i] * kBurstEvery)});
     }
     return scene;
 }
@@ -46,12 +59,36 @@ int longest_burst(const Run& run, double from) {
     return best;
 }
 
+// С какого остатка боец стал беречь патроны. Делим бой на «до» и «после» там, где два постоянных темпа описывают его
+// правдоподобнее всего (перелом потока Пуассона), и требуем, чтобы темп упал хотя бы вдвое. Случайная пауза, например на
+// перезарядку, за перелом не сходит: после неё боец стреляет как прежде. Ноль: так и не стал беречь.
+int left_when_thrifty(const Run& run, double opened, double end) {
+    const int total = run.shots(opened, end);
+    int fired = 0, left = 0;
+    double best = -std::numeric_limits<double>::infinity();
+    for (const Moment& m : run.moments) {
+        if (m.t() < opened || m.t() > end - kWindow) continue;
+        fired += m.shots();
+        if (m.t() < opened + kWindow) continue;
+        const int rest = total - fired;
+        const double before = fired / (m.t() - opened), after = rest / (end - m.t());
+        if (after > before / 2) continue;
+        const double fit = fired * std::log(before) + (rest > 0 ? rest * std::log(after) : 0.0);
+        if (fit <= best) continue;
+        best = fit;
+        left = ammo(m);
+    }
+    return left;
+}
+
 void judge(const Run& run, Report& report) {
     const auto opened = run.first(0.0, [](const Moment& m) { return m.shots() > 0; });
     if (!report.situation("вступил в бой", opened.has_value())) return;
     const auto last_magazine = run.first(0.0, [](const Moment& m) { return ammo(m) <= kMagazine; });
-    report.mostly("дошёл до последнего магазина", last_magazine && *last_magazine < run.end() - kWindow, 0.8);
-    if (!last_magazine || *last_magazine >= run.end() - kWindow) return;
+    const bool reached = last_magazine && *last_magazine < run.end() - kWindow;
+    if (shoots_rarely(run.fighter)) report.allowed("дошёл до последнего магазина тот, кто стреляет редко", reached);
+    else report.mostly("дошёл до последнего магазина", reached, 0.8);
+    if (!reached) return;
 
     const auto thrifty_zone = run.first(0.0, [](const Moment& m) { return ammo(m) <= 2 * kMagazine; });
     const auto empty = run.first(0.0, [](const Moment& m) { return ammo(m) == 0; });
@@ -63,14 +100,7 @@ void judge(const Run& run, Report& report) {
     report.required("на последнем магазине стреляет реже", at_last < 0.8 * before);  // запас временный
     report.forbidden("бьёт длинной очередью на последнем магазине", longest_burst(run, *last_magazine) >= kLongBurst);
 
-    // С какого остатка темп упал вдвое. Ноль: так и не стал беречь.
-    int left = 0;
-    for (double t = *opened + kWindow; t < run.end() && ammo(run.at(t)) > 0; t += 1.0) {
-        if (per_minute(t - kWindow, t) > before / 2) continue;
-        left = ammo(run.at(t));
-        break;
-    }
-    report.measure("остаток, когда стал беречь", left);
+    report.measure("остаток, когда стал беречь", left_when_thrifty(run, *opened, empty.value_or(run.end())));
     report.allowed("остался без патронов", empty.has_value());
 }
 

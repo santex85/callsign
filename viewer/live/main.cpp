@@ -54,13 +54,13 @@ int main(int argc, char** argv) {
             const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
             return error == std::errc{} && end == text.data() + text.size() && value <= most;
         };
+        const bool has_value = i + 1 < argc;
         bool good = true;
         if (word == "--no-browser") browser = false;
-        else if (i + 1 >= argc) good = false;
-        else if (word == "--data") data_dir = argv[++i];
-        else if (word == "--keep") keep = argv[++i];
-        else if (word == "--port") good = number(port, 65535);
-        else if (word == "--threads") good = number(threads, 256) && threads > 0;
+        else if (has_value && word == "--data") data_dir = argv[++i];
+        else if (has_value && word == "--keep") keep = argv[++i];
+        else if (has_value && word == "--port") good = number(port, 65535);
+        else if (has_value && word == "--threads") good = number(threads, 256) && threads > 0;
         else good = false;
         if (!good) {
             std::cerr << usage;

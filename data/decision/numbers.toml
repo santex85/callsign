@@ -31,10 +31,13 @@ crawl_max_m = { value = 15, min = 5, max = 40, provisional = "дальше по�
 incoming_weight = { value = 4, min = 2, max = 8, provisional = "слышит подлёт: подниматься нельзя" }
 
 # --- Состояние ---
+rush_weight = { value = 1.5, min = 0, max = 4, provisional = "враг рядом и может ворваться: лежать и не смотреть опаснее" }
+rush_m = { value = 40, min = 20, max = 80, provisional = "такое расстояние пробегают секунд за десять" }
 suppression_weight = { value = 1.5, min = 0.5, max = 3, provisional = "насколько подавление мешает подняться" }
-fresh_weight = { value = 1.5, min = 0, max = 4, provisional = "пуля прошла рядом только что, подавление почти полное" }
+fresh_weight = { value = 0.5, min = 0, max = 4, provisional = "пуля прошла рядом только что, подавление почти полное" }
 fresh_s = { value = 1, min = 0.3, max = 3, provisional = "сколько после услышанного выстрела не поднимается" }
 fresh_from = { value = 0.9, min = 0.7, max = 0.95, provisional = "с такого подавления считает, что пуля прошла только что" }
+head_known_from = { value = 0.5, min = 0.2, max = 1, provisional = "с такого опыта под пулями помнит, что из укрытия видна только голова: обстрелянный знает, новичок в первом бою нет" }
 suppression_move = { value = 0.7, min = 0, max = 2, provisional = "насколько подавление мешает сдвинуться с места" }
 suppression_busy = { value = 0.75, min = 0.2, max = 2, provisional = "насколько подавление мешает возиться с магазином или бинтом" }
 busy_covered = { value = 0.3, min = 0, max = 1, provisional = "то же в укрытии, доля" }
@@ -148,6 +151,7 @@ bandage_weight = { value = 1, min = 0.3, max = 3, provisional = "желание 
 bandage_base = { value = 0.4, min = 0.1, max = 1, provisional = "желание перевязать любую кровоточащую рану" }
 bandage_later = { value = 1.2, min = 0, max = 3, provisional = "слабую кровь под огнём не лечат: сначала огонь и укрытие" }
 bandage_started = { value = 0.3, min = 0, max = 1, provisional = "начатую перевязку огонь прерывает реже, доля" }
+bandage_quiet = { value = 0.5, min = 0.2, max = 0.9, provisional = "подавлен меньше этого: вокруг тихо, начатую перевязку зря не бросает" }
 bandage_endurance = { value = 0.15, min = 0, max = 0.5, provisional = "выносливый откладывает перевязку" }
 
 # --- Начатое дело ---

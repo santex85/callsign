@@ -5,13 +5,13 @@
 #include <fstream>
 #include <iterator>
 #include <limits>
-#include <random>
 #include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "../loop/lively_parts.hpp"
+#include "../support/temp_folder.hpp"
 #include "callsign/contracts/digest.hpp"
 #include "callsign/loop/battle.hpp"
 #include "doctest/doctest.h"
@@ -21,21 +21,8 @@ using namespace callsign;
 namespace {
 
 // Файл в собственной временной папке, которая убирается за собой.
-// Папка у каждого запуска своя: наборы проверок могут идти на одном компьютере одновременно.
 struct TempFile {
-    explicit TempFile(const std::string& name) {
-        std::random_device random;
-        do {
-            folder = std::filesystem::temp_directory_path() / ("callsign_journal_" + std::to_string(random()));
-        } while (!std::filesystem::create_directory(folder));  // false: такая уже есть
-        path = folder / name;
-    }
-    ~TempFile() {
-        std::error_code ignored;
-        std::filesystem::remove_all(folder, ignored);
-    }
-    TempFile(const TempFile&) = delete;
-    TempFile& operator=(const TempFile&) = delete;
+    explicit TempFile(const std::string& name) : path(folder.path / name) {}
 
     std::string bytes() const {
         std::ifstream in(path, std::ios::binary);
@@ -45,7 +32,7 @@ struct TempFile {
         std::ofstream(path, std::ios::binary | std::ios::trunc) << bytes;
     }
 
-    std::filesystem::path folder;
+    support::TempFolder folder;
     std::filesystem::path path;
 };
 
@@ -300,6 +287,24 @@ TEST_CASE("запись: дымка и то, что боец понял о со�
     CHECK_FALSE(contacts[0].condition.has_value());
     CHECK(contacts[1].condition == Condition::Active);
     CHECK(contacts[2].condition == Condition::Dead);
+}
+
+TEST_CASE("запись: отделения и приказ голосом читаются как были") {
+    BattleSetup setup = OneFighter::setup();
+    setup.squads.push_back({{FighterId{0}}, {OrderKind::Take, {7, 8, 9}, 5.0f, RiskLimit::AtAnyCost}});
+    OneFighter world;
+    world.events.push_back({FighterId{0}, OrderGiven{FighterId{0}, {OrderKind::Withdraw, {1, 2, 3}, 4.0f}, {5, 6, 7}, 50.0f}});
+    const TempFile file("order");
+    const auto journal = make_journal(file.path);
+    journal->begin(setup, lively::make_catalog());
+    journal->record(world.frame(0));
+    journal->finish();
+
+    const auto record = open_record(file.path);
+    REQUIRE(record->setup().squads.size() == 1);
+    CHECK(record->setup().squads[0].members == std::vector{FighterId{0}});
+    CHECK(record->setup().squads[0].task.place == Vec3{7, 8, 9});
+    CHECK(digest(record->read(0)) == digest(world.frame(0)));
 }
 
 TEST_CASE("запись: решение, причина, доводы и отвергнутые варианты читаются как были") {

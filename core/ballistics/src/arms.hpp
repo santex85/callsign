@@ -29,8 +29,6 @@ struct Arm {
     float incoming_audible_m = 0.0f;
 };
 
-inline constexpr float gravity_mps2 = 9.80665f;
-
 std::vector<Arm> read_arms(const Catalog& catalog, float casualty_probability);
 
 }  // namespace callsign

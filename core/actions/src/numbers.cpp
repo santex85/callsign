@@ -2,9 +2,10 @@
 
 #include <algorithm>
 #include <cmath>
-#include <numbers>
 #include <stdexcept>
 #include <string>
+
+#include "callsign/contracts/formulas.hpp"
 
 namespace callsign {
 
@@ -81,7 +82,7 @@ std::vector<ActionWeapon> read_weapons(const Catalog& catalog) {
             w.reload_s = read("reload_s");
         } else if (type.kind == WeaponKind::Grenade) {
             w.throw_distance_m = read("throw_distance_m");
-            w.throw_elevation_rad = read("elevation_deg") * std::numbers::pi_v<float> / 180.0f;
+            w.throw_elevation_rad = read("elevation_deg") * pi / 180.0f;
         }
         all.push_back(w);
     }

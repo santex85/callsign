@@ -1,7 +1,6 @@
 #include "callsign/terrain/terrain.hpp"
 
 #include <cmath>
-#include <cstdint>
 #include <limits>
 #include <random>
 #include <stdexcept>

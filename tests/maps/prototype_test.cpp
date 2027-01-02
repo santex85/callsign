@@ -5,7 +5,6 @@
 #include <filesystem>
 #include <initializer_list>
 #include <memory>
-#include <string>
 
 #include "callsign/contracts/body_shape.hpp"
 #include "callsign/data/loader.hpp"

@@ -13,6 +13,7 @@
 #include <variant>
 #include <vector>
 
+#include "../support/catalog.hpp"
 #include "callsign/data/loader.hpp"
 #include "callsign/terrain/terrain.hpp"
 #include "doctest/doctest.h"
@@ -26,10 +27,7 @@ constexpr float north = pi / 2;
 constexpr float night = 0.05f;
 constexpr float worst = 2.5f;  // ошибка не больше обычной, умноженной на это
 
-const Catalog& catalog() {
-    static const Catalog all = make_data()->load_catalog(CALLSIGN_DATA_DIR);
-    return all;
-}
+using support::catalog;
 const ParameterTable& numbers() {
     static const ParameterTable table =
         make_data()->load_parameters(std::filesystem::path(CALLSIGN_DATA_DIR) / "perception/numbers.toml");
@@ -167,6 +165,25 @@ TEST_CASE("за спиной не видно") {
     CHECK(stage.all<SeenFighter>(4000).empty());
     stage.bodies[0].pose.facing_rad = -north;
     CHECK_FALSE(stage.all<SeenFighter>(4000).empty());
+}
+
+TEST_CASE("соседа вплотную знает, даже лёжа к нему спиной; через стену и в двух шагах уже нет") {
+    const auto behind = [](float metres, bool wall) {
+        Stage stage;
+        stage.bodies[0].pose.stance = Stance::Prone;
+        stage.add({50, 10 - metres, 0}, Side::Ours, Stance::Prone);
+        if (wall) stage.wall(8.7f, Material::Brick);
+        return stage.all<SeenFighter>(20);
+    };
+    const auto close = behind(1.0f, false);
+    REQUIRE(close.size() == 20);  // на каждом шаге
+    CHECK(close[0].subject == FighterId{1});
+    CHECK(close[0].side == Side::Ours);
+    CHECK(close[0].position_error_m < 0.2f);
+    CHECK(close[0].condition == Condition::Active);
+    CHECK_FALSE(behind(1.4f, false).empty());
+    CHECK(behind(3.0f, false).empty());
+    CHECK(behind(1.4f, true).empty());
 }
 
 TEST_CASE("догадка не становится увиденным") {

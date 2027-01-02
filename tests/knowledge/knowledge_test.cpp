@@ -3,13 +3,12 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
-#include <functional>
 #include <map>
 #include <stdexcept>
 #include <utility>
 #include <vector>
 
-#include "callsign/actions/stub.hpp"
+#include "../support/catalog.hpp"
 #include "callsign/ballistics/stub.hpp"
 #include "callsign/contracts/digest.hpp"
 #include "callsign/data/loader.hpp"
@@ -17,7 +16,6 @@
 #include "callsign/journal/stub.hpp"
 #include "callsign/loop/battle.hpp"
 #include "callsign/navigation/stub.hpp"
-#include "callsign/perception/stub.hpp"
 #include "callsign/state/stub.hpp"
 #include "callsign/terrain/stub.hpp"
 #include "doctest/doctest.h"
@@ -29,10 +27,7 @@ namespace {
 const std::filesystem::path data_dir = CALLSIGN_DATA_DIR;
 constexpr int tps = 20;
 
-const Catalog& catalog() {
-    static const Catalog loaded = make_data()->load_catalog(data_dir);
-    return loaded;
-}
+using support::catalog;
 const ParameterTable& numbers() {
     static const ParameterTable loaded = make_data()->load_parameters(data_dir / "knowledge/numbers.toml");
     return loaded;
@@ -43,12 +38,7 @@ ThreatTypeId threat_id(const char* name, const Catalog& from = catalog()) {
     }
     throw std::out_of_range(name);
 }
-WeaponId weapon_id(const char* name) {
-    for (std::uint32_t i = 0; i < catalog().weapons.size(); ++i) {
-        if (catalog().weapons[i].name == name) return {i};
-    }
-    throw std::out_of_range(name);
-}
+WeaponId weapon_id(const char* name) { return support::weapon(name); }
 
 std::uint64_t fingerprint(const Knowledge& known) {
     Digest d;
@@ -432,6 +422,28 @@ TEST_CASE("пуля со стороны известного врага дела
     // Пуля с другой стороны это кто-то ещё.
     head.feel({bullet(south, 0.5f)});
     CHECK(head.threats(shooter).size() == 2);
+}
+
+TEST_CASE("помнит, с каких пор враг лежит без движения; выстрел или движение это сбрасывает") {
+    Head head;
+    SeenFighter seen = enemy(7, {0, 60, 0});
+    head.feel({seen});
+    REQUIRE(head.known.contacts.size() == 1);
+    CHECK_FALSE(head.known.contacts[0].still_since.has_value());
+    seen.condition.reset();  // залёг, жив ли, не понять
+    head.feel({seen});
+    const Tick since = head.tick;
+    CHECK(head.known.contacts[0].still_since == since);
+    head.wait(3.0);
+    head.feel({seen});
+    CHECK(head.known.contacts[0].still_since == since);  // счёт идёт с начала
+    head.feel({sound(SoundKind::Shot, north, 60.0f)});
+    CHECK_FALSE(head.known.contacts[0].still_since.has_value());
+    head.feel({seen});
+    CHECK(head.known.contacts[0].still_since == head.tick);
+    seen.condition = Condition::Active;
+    head.feel({seen});
+    CHECK_FALSE(head.known.contacts[0].still_since.has_value());
 }
 
 TEST_CASE("помнит, с чьей стороны пуля прошла вплотную; чужой выстрел сам по себе этого не значит") {

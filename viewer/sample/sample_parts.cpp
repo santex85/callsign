@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
 #include <utility>
 
 #include "callsign/navigation/stub.hpp"
@@ -129,6 +130,7 @@ struct Prompter final : DecisionPart {
         for (const Cue& cue : script->cues.at(in.self.id.value)) {
             if (static_cast<double>(cue.at_s) <= in.clock.seconds()) now = &cue;
         }
+        if (!now) throw std::logic_error("у бойца учебного боя нет указания на начало боя");
         Decision d;
         d.action = now->action;
         d.keep_current = same_action(in.activity.action, now->action);
@@ -269,7 +271,7 @@ struct Flight final : Ballistics {
     BallisticsResult advance(const BallisticsInput& in) const override {
         BallisticsResult r;
         r.projectiles.next_id = in.previous.next_id;
-        for (Projectile p : in.previous.flying) fly(in, std::move(p), r);
+        for (const Projectile& p : in.previous.flying) fly(in, p, r);
         for (const Launch& launch : in.launches) {
             Projectile p;
             p.id = r.projectiles.next_id++;
@@ -292,7 +294,7 @@ struct Flight final : Ballistics {
                     r.events.push_back({p.shooter, Sound{SoundKind::Incoming, launch.aim_point, 150.0f}});
                 }
             }
-            fly(in, std::move(p), r);
+            fly(in, p, r);
         }
         for (const ScriptedWound& wound : script->wounds) {
             if (std::llround(wound.at_s * static_cast<float>(in.clock.ticks_per_second)) != in.clock.tick) continue;
@@ -354,7 +356,7 @@ Parts make_sample_parts(const MapDesc& map, const Catalog& catalog, std::shared_
     parts.state = std::make_unique<Nerves>();
     parts.decision = std::make_unique<Prompter>(script);
     parts.actions = std::make_unique<Hands>(land, catalog, script);
-    parts.ballistics = std::make_unique<Flight>(land, catalog, script);
+    parts.ballistics = std::make_unique<Flight>(land, catalog, std::move(script));
     return parts;
 }
 
