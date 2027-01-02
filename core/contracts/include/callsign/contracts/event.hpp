@@ -78,6 +78,12 @@ enum class OrderReason : std::uint8_t {
     SaveAmmo,      // патронов мало, только смотреть
     Aid,           // помочь раненому
     Settle,        // бой стих: закрепиться и наблюдать
+    GoStraight,    // замысел: идти прямо
+    FlankLeft,     // замысел: обойти слева, как на карте
+    FlankRight,    // и справа
+    HoldForFlank,  // держать огнём тех, кто мешает идущим
+    BreakIn,       // врываться в окоп
+    ChangeWay,     // этот подход не вышел, назад и другим
 };
 
 // Приказ голосом одному бойцу. Услышит ли он, решает цикл: дальше audible_radius_m от говорящего слов не разобрать.
@@ -94,6 +100,8 @@ enum class ReportKind : std::uint8_t {
     Enemy,    // «враг там»
     Wounded,  // «я ранен»
     LowAmmo,  // «мало патронов»
+    InPlace,  // «я на месте»
+    Fallen,   // «он упал»
 };
 
 // Доклад голосом одному бойцу, командиру. Это мнение говорящего, в нём те же ошибки, что у него в голове.
@@ -108,6 +116,7 @@ struct ReportGiven {
     std::optional<Vec3> moved_from;  // где говорящий называл этого же врага раньше
     Vec3 from;                       // где стоял говорящий
     float audible_radius_m = 0.0f;
+    std::optional<FighterId> about = {};  // кто упал
 };
 
 using EventBody = std::variant<ShotFired, NearMiss, Hit, Explosion, Sound, SelfAid, FlareLit, OrderGiven, ReportGiven>;

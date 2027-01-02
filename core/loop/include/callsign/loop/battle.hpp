@@ -142,6 +142,7 @@ private:
     void deliver_events();
     bool hears(FighterId listener, Vec3 from, float radius_m) const;
     void hear_order(const OrderGiven& given, FighterId from);
+    std::vector<const SquadPlan*> friends_of(std::size_t index) const;
     void take_words(std::size_t index);
     Signal signal_for(std::size_t index) const;
     std::optional<CommandResult> command(std::size_t index, const Thought& thought) const;

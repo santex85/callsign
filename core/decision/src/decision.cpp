@@ -559,6 +559,15 @@ private:
         for (const Contact& c : in_.knowledge.contacts) {
             if (may_be_hurt(c)) chance = std::max(chance, struck_share(c, target));
         }
+        // Своих в поле он может и не видеть: о них сказал командир. Тех, кто под боком, видит сам.
+        constexpr float beside_m = 3.0f;
+        for (const Vec3 place : in_.own_at) {
+            if (flat_distance(place, self_.pose.position) < beside_m) continue;
+            Contact own;
+            own.last_position = place;
+            own.position_error_m = n_.line_friend_m;
+            chance = std::max(chance, struck_share(own, target));
+        }
         return chance;
     }
 
@@ -973,8 +982,9 @@ private:
         const auto patient = std::ranges::find_if(in_.knowledge.contacts, [&](const Contact& c) {
             return is_friend(c) && c.condition == Condition::Incapacitated && inside_order(c.last_position);
         });
-        if (patient == in_.knowledge.contacts.end()) return;
-        Option& option = make(Job::Aid, {ActionKind::BandageOther, patient->last_position, self_.pose.stance});
+        // Сам ещё не разглядел, кто здесь лежит: верит приказу.
+        const Vec3 lies = patient == in_.knowledge.contacts.end() ? in_.order.place : patient->last_position;
+        Option& option = make(Job::Aid, {ActionKind::BandageOther, lies, self_.pose.stance});
         weigh_danger(option, n_.bandage_s, rate(option.action.stance, false, here_), resting_rate(), "здесь опасно");
         weigh_order(option, 1.0f, "приказано помочь");
         option.add(Argument::Character, n_.aid_care * (0.5f + unit(traits_.care)), "не бросит своего");

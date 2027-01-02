@@ -429,6 +429,7 @@ private:
         void listen(const HeardReport& report) {
             const float sure = std::min(report.confidence, n_.sure_told);
             if (report.kind == ReportKind::Enemy) told_enemy(report, sure);
+            else if (report.kind == ReportKind::Fallen) told_fallen(report, sure);
             else told_about_self(report, sure);
         }
 
@@ -454,7 +455,7 @@ private:
 
         // Говорящий жив и в сознании. Место его слышно только по голосу, точную память голос не заменит.
         void told_about_self(const HeardReport& report, float sure) {
-            const float error = std::hypot(report.place_error_m, length(report.place - here_) * n_.heard_range_error);
+            const float error = report.kind == ReportKind::InPlace ? report.place_error_m : std::hypot(report.place_error_m, length(report.place - here_) * n_.heard_range_error);
             const auto found = std::ranges::find_if(people_, [&](const Remembered& p) { return p.contact.subject == report.speaker; });
             Remembered& person = found != people_.end() ? *found : meet({0, report.speaker, in_.side, report.place, error, sure, in_.clock.tick, std::nullopt});
             Contact& contact = person.contact;
@@ -465,7 +466,22 @@ private:
                 contact.last_position = report.place;
                 contact.position_error_m = error;
             }
-            (report.kind == ReportKind::Wounded ? contact.said_wounded : contact.said_low_ammo) = in_.clock.tick;
+            if (report.kind == ReportKind::Wounded) contact.said_wounded = in_.clock.tick;
+            if (report.kind == ReportKind::LowAmmo) contact.said_low_ammo = in_.clock.tick;
+            notice_again(person, sure, false);
+        }
+
+        // Упавшего увидел другой. Кто и сам знает, что с ним, останется при своём.
+        void told_fallen(const HeardReport& report, float sure) {
+            if (!report.about) return;
+            const auto found = std::ranges::find_if(people_, [&](const Remembered& p) { return p.contact.subject == report.about; });
+            Remembered& person = found != people_.end() ? *found : meet({0, report.about, in_.side, report.place, report.place_error_m, sure, in_.clock.tick, std::nullopt});
+            Contact& contact = person.contact;
+            if (in_sight(contact) || (contact.condition && *contact.condition != Condition::Active)) return;
+            contact.side = in_.side;
+            contact.condition = Condition::Incapacitated;
+            contact.last_position = report.place;
+            contact.position_error_m = report.place_error_m;
             notice_again(person, sure, false);
         }
 

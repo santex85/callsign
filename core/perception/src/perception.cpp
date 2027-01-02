@@ -180,8 +180,8 @@ private:
 
     // Слова разобрал точно. Где стоит говорящий, знает только на слух.
     HeardReport listened(const ReportGiven& told, const PerceptionInput& in, Random& random) const {
-        HeardReport report{told.speaker, told.kind, told.place, told.place_error_m, told.confidence, told.moved_from};
-        if (told.kind == ReportKind::Enemy) return report;
+        HeardReport report{told.speaker, told.kind, told.place, told.place_error_m, told.confidence, told.moved_from, told.about};
+        if (told.kind != ReportKind::Wounded && told.kind != ReportKind::LowAmmo) return report;  // место названо
         const Vec3 here = in.self.pose.position;
         const HeardSound voice = heard(SoundKind::Voice, told.from - here, random);
         report.place = here + voice.direction * *voice.distance_m;

@@ -31,6 +31,8 @@ constexpr Vec2 attack_goal{49, 34};
 constexpr Vec2 trenches[] = {{18, 35}, {26, 31}, {35, 35}, {41, 31}, {49, 34}, {57, 31}, {66, 34}, {74, 31}, {84, 35}};
 // Подходы к нашему окопу из принятой сцены: посадкой, лощиной, полем.
 constexpr Vec2 approaches[] = {{14, 62}, {52, 68}, {82, 70}};
+// Они же для нападающих, от лощины до места, где врываться: посадкой к левому краю, прямо к недорытому ходу, полем к правому краю.
+const std::vector<std::vector<Vec2>> attack_ways = {{{58, 84}, {60, 96}, {40, 97}, {16, 97}, {10, 82}, {10, 62}, {11, 45}, {18, 35}}, {{54, 72}, {52, 60}, {49, 34}}, {{70, 84}, {80, 76}, {88, 62}, {88, 46}, {84, 35}}};
 constexpr Vec2 our_rally{66, 24}, their_rally{60, 86}, fire_rally{12, 95};
 
 // Отделения с задачей и местом отхода. Командирам нападающих до боя показали, где окопы: кто в них, они не знают.
@@ -56,10 +58,15 @@ void form_squads(BattleSetup& setup, OnGround on_ground) {
     for (const Vec2 place : approaches) defence.approaches.push_back(on_ground(place));
     const auto doctor = std::ranges::find_if(ours, [&](FighterId id) { return setup.fighters[id.value].name == "Док"; });
     if (doctor != ours.end()) defence.medic = *doctor;
+    defence.radio = true;
     setup.squads.push_back(std::move(defence));
     const auto helpers = fire.empty() ? std::nullopt : std::optional(setup.fighters[fire.front().value].pose.position);
-    setup.squads.push_back({assault, {OrderKind::Take, on_ground(attack_goal), 6.0f, RiskLimit::Normal}, on_ground(their_rally), std::nullopt, helpers, {}, std::nullopt, shown});
-    if (!fire.empty()) setup.squads.push_back({fire, {OrderKind::Cover, on_ground(attack_goal), 6.0f, RiskLimit::Normal}, on_ground(fire_rally), on_ground(their_rally), std::nullopt, {}, std::nullopt, shown});
+    setup.squads.push_back({assault, {OrderKind::Take, on_ground(attack_goal), 6.0f, RiskLimit::Normal}, on_ground(their_rally), std::nullopt, helpers, {}, std::nullopt, true, {}, shown});
+    for (const auto& way : attack_ways) {
+        std::vector<Vec3>& known = setup.squads.back().ways.emplace_back();
+        for (const Vec2 place : way) known.push_back(on_ground(place));
+    }
+    if (!fire.empty()) setup.squads.push_back({fire, {OrderKind::Cover, on_ground(attack_goal), 6.0f, RiskLimit::Normal}, on_ground(fire_rally), on_ground(their_rally), std::nullopt, {}, std::nullopt, true, {}, shown});
 }
 
 BattleSetup prototype(const Wish& wish, const Catalog& catalog, const std::filesystem::path& data_dir) {

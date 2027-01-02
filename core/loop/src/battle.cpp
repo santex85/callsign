@@ -277,11 +277,20 @@ void Battle::take_words(std::size_t index) {
 // Последний знак, который подали другие отделения той же стороны.
 Signal Battle::signal_for(std::size_t index) const {
     Signal last = Signal::None;
-    for (std::size_t other = 0; other < bodies_.size(); ++other) {
-        if (bodies_[other].side != bodies_[index].side || !squad_of_[other] || squad_of_[other] == squad_of_[index]) continue;
-        last = std::max(last, plans_[other].signal);
-    }
+    for (const SquadPlan* plan : friends_of(index)) last = std::max(last, plan->signal);
     return last;
+}
+
+// Планы других отделений той же стороны, какими их знает старший из тех, кто в строю.
+std::vector<const SquadPlan*> Battle::friends_of(std::size_t index) const {
+    std::vector<const SquadPlan*> plans;
+    for (std::size_t squad = 0; squad < setup_.squads.size(); ++squad) {
+        const std::vector<FighterId>& members = setup_.squads[squad].members;
+        if (squad == *squad_of_[index] || members.empty() || bodies_[members.front().value].side != bodies_[index].side) continue;
+        const auto senior = std::ranges::find_if(members, [&](FighterId id) { return bodies_[id.value].condition == Condition::Active; });
+        if (senior != members.end()) plans.push_back(&plans_[senior->value]);
+    }
+    return plans;
 }
 
 std::optional<CommandResult> Battle::command(std::size_t index, const Thought& thought) const {
@@ -292,7 +301,7 @@ std::optional<CommandResult> Battle::command(std::size_t index, const Thought& t
     const auto since_shot_s = shot_at < 0 ? std::nullopt : std::optional(static_cast<float>(clock_.tick - shot_at) * clock_.dt());
     return parts_.squad->command({clock_, RandomSource(setup_.seed, clock_.tick).stream(RandomUse::Squad, body.id), body,
                                   minds_[index].character, thought.state, thought.knowledge, setup_.squads[*squad_of_[index]], plans_[index], voice_at_[index], signal_for(index),
-                                  since_shot_s});
+                                  since_shot_s, setup_.squads[*squad_of_[index]].radio ? friends_of(index) : std::vector<const SquadPlan*>{}});
 }
 
 // Закончил дело: решает, что дальше, не дожидаясь своей очереди. Три ограничения, чтобы не думать каждый шаг:
@@ -499,7 +508,7 @@ void Battle::decide(std::size_t index) {
     thought.decision = parts_.decision->decide({clock_, random.stream(RandomUse::Decision, body.id), body, mind.character,
                                                 thought.state, thought.knowledge, mind.order, mind.activity,
                                                 thought.search ? thought.found : remembered,
-                                                RandomSource(setup_.seed, 0).stream(RandomUse::Decision, body.id), since_shot_s, blocked_here});
+                                                RandomSource(setup_.seed, 0).stream(RandomUse::Decision, body.id), since_shot_s, blocked_here, plans_[index].keep_clear});
     thought.sharp = thought.sharp && clock_.tick < thought.schedule.next_think;
     // Сдвиг на номер бойца: иначе все думали бы в один и тот же шаг, и он был бы самым долгим.
     const Tick period = think_period(thought.schedule, thought.knowledge);

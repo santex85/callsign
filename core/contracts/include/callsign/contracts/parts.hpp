@@ -225,6 +225,7 @@ struct DecisionInput {
     Random steady{0, 0};
     std::optional<float> since_shot_s = {};  // сколько прошло с последней своей пули. Пусто: в этом бою не стрелял
     std::span<const Vec3> blocked_shots = {};  // куда отсюда уже целился и пулю что-то заслонило
+    std::span<const Vec3> own_at = {};         // где, по словам командира, свои: идут, лежат или сейчас пойдут
 };
 
 class DecisionPart {
@@ -260,6 +261,9 @@ struct Spoken {
     std::uint32_t wounds = 0;  // о скольких ранах речь в wound
     Matter ammo;
     std::optional<int> rounds_at_first;  // с чем начал. Пусто: докладывать ещё не спрашивали
+    Matter in_place;
+    Vec3 place;                     // о каком месте речь в in_place
+    std::vector<FighterId> fallen;  // о ком уже сказал
 };
 
 // План в голове командира. Хранит его цикл, у каждого бойца свой: погиб командир, пропал и план.
@@ -292,6 +296,16 @@ struct SquadPlan {
     std::optional<FighterId> patient;  // к кому послан helper
     FighterId helper;
     Tick help_since = -1;
+    std::int8_t way = -1;              // каким подходом идёт часть атаки, номер в SquadSpec::ways. -1: ещё не выбрал
+    std::vector<Vec3> stops;           // этот подход по перебежкам, последняя в окоп
+    std::uint8_t leg = 0;              // какая перебежка следующая
+    Tick moved_at = -1;                // когда подход в последний раз продвинулся
+    std::vector<std::uint8_t> failed;  // какие подходы уже не удались
+    std::vector<Vec3> worked;          // какие места врага уже были под огнём
+    std::vector<Tick> worked_at;       // и когда в последний раз
+    std::vector<Vec3> own_at;          // где свои и куда сейчас пойдут: говорит другим отделениям
+    std::vector<Vec3> wanted;          // какие места врага мешают идти: просит прижать
+    std::vector<Vec3> keep_clear;      // где свои по докладам и замыслу: через эти места не стрелять
     Spoken spoken;  // у командира пусто
 };
 
@@ -308,6 +322,7 @@ struct CommandInput {
     Tick voice_at = -1;            // когда в последний раз слышал голос того, кто командует его отделением, -1: не слышал
     Signal signal = Signal::None;  // какой знак подало другое отделение его стороны
     std::optional<float> since_shot_s = {};  // сколько прошло с его последней пули. Пусто: не стрелял
+    std::vector<const SquadPlan*> friends = {};  // что сказали по рации командиры других отделений его стороны
 };
 
 struct CommandResult {

@@ -61,6 +61,7 @@ struct HeardReport {
     float place_error_m = 0.0f;
     float confidence = 0.0f;
     std::optional<Vec3> moved_from;
+    std::optional<FighterId> about = {};  // кто упал
 };
 
 using Percept = std::variant<SeenFighter, HeardSound, FeltDanger, SeenFlare, HeardReport, LookedEmpty>;

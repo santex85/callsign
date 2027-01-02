@@ -99,13 +99,13 @@ CALLSIGN_DIGEST(Sound, kind, origin, radius)
 CALLSIGN_DIGEST(SelfAid, target, wound, stopped)
 CALLSIGN_DIGEST(FlareLit, type, position)
 CALLSIGN_DIGEST(OrderGiven, target, order, from, radius, reason)
-CALLSIGN_DIGEST(ReportGiven, target, speaker, kind, place, error, confidence, moved_from, from, radius)
+CALLSIGN_DIGEST(ReportGiven, target, speaker, kind, place, error, confidence, moved_from, from, radius, about)
 CALLSIGN_DIGEST(ToldOrder, order, at, since)
 CALLSIGN_DIGEST(Spoken::Matter, noticed, said)
 CALLSIGN_DIGEST(Spoken::Enemy, contact, matter, place)
-CALLSIGN_DIGEST(Spoken, enemies, wound, wounds, ammo, rounds)
+CALLSIGN_DIGEST(Spoken, enemies, wound, wounds, ammo, rounds, in_place, place, fallen)
 CALLSIGN_DIGEST(SquadPlan, phase, since, enemy_known, moving, start, aim, aimed, half, lane, told, post, line, attack_since, lost, lost_before, lost_at, leaving, signal, sector, sector_lost, tried,
-                helped, patient, helper, help_since, spoken)
+                helped, patient, helper, help_since, way, stops, leg, moved_at, failed, worked, worked_at, own_at, wanted, keep_clear, spoken)
 CALLSIGN_DIGEST(Event, cause, body)
 
 #undef CALLSIGN_DIGEST

@@ -60,11 +60,14 @@ public:
         spoken_ = in_.plan.spoken;
         watch_enemies();
         watch_self();
+        watch_place();
         if (in_.state.fear_stage == FearStage::Apathetic || !may_hear()) return {};
+        if (const Contact* fallen = unsaid_fallen()) return {about_fallen(*fallen)};
         // Новый враг важнее всего, потом о себе, потом поправки и повторы.
         if (Spoken::Enemy* enemy = nearest(true)) return {about_enemy(*enemy)};
         if (due(spoken_.wound)) return {about_self(ReportKind::Wounded, spoken_.wound)};
         if (due(spoken_.ammo)) return {about_self(ReportKind::LowAmmo, spoken_.ammo)};
+        if (due(spoken_.in_place)) return {about_self(ReportKind::InPlace, spoken_.in_place)};
         if (Spoken::Enemy* enemy = nearest(false)) return {about_enemy(*enemy)};
         return {};
     }
@@ -74,6 +77,7 @@ private:
 
     // Кричать тому, кто далеко или неизвестно где, боец не станет: скажет, когда окажется рядом.
     bool may_hear() const {
+        if (in_.squad.radio) return true;
         const Contact* commander = contact_of(in_.knowledge, commander_);
         return commander && flat_distance(commander->last_position, in_.self.pose.position) <= n_.voice_m;
     }
@@ -109,6 +113,27 @@ private:
         else if (spoken_.ammo.noticed < 0) spoken_.ammo = {in_.clock.tick, -1};
     }
 
+    // Дошёл, куда послали: командир с другого места этого не видит.
+    void watch_place() {
+        const auto me = std::ranges::find(in_.squad.members, in_.self.id) - in_.squad.members.begin();
+        if (!in_.squad.radio || in_.plan.told.size() <= static_cast<std::size_t>(me)) return;
+        const Order& order = in_.plan.told[static_cast<std::size_t>(me)].order;
+        const bool there = order.kind != OrderKind::None && order.kind != OrderKind::Cover && flat_distance(order.place, in_.self.pose.position) <= 1.5f * order.radius_m;  // на шаг дальше тоже пришёл
+        if (!there) spoken_.in_place = {};
+        else if (spoken_.in_place.noticed < 0 || flat_distance(spoken_.place, order.place) > 1.0f) spoken_.in_place = {in_.clock.tick, -1}, spoken_.place = order.place;
+    }
+
+    // Упавшего видит сам и ещё никому не сказал.
+    const Contact* unsaid_fallen() const {
+        if (!in_.squad.radio) return nullptr;
+        for (const Contact& c : in_.knowledge.contacts) {
+            if (!c.subject || !c.condition || *c.condition == Condition::Active || past_s(c.last_noticed) > n_.fresh_s) continue;
+            const bool ours = std::ranges::find(in_.squad.members, *c.subject) != in_.squad.members.end();
+            if (ours && std::ranges::find(spoken_.fallen, *c.subject) == spoken_.fallen.end()) return &c;
+        }
+        return nullptr;
+    }
+
     // Пора ли сказать впервые или повторить: вдруг не услышали.
     bool due(const Spoken::Matter& matter) const {
         if (matter.noticed < 0) return false;
@@ -140,13 +165,22 @@ private:
         const std::optional<Vec3> before = enemy.matter.said >= 0 ? std::optional(enemy.place) : std::nullopt;
         enemy.matter.said = in_.clock.tick;
         enemy.place = c.last_position;
-        return {commander_, in_.self.id, ReportKind::Enemy, c.last_position, c.position_error_m, c.confidence, before, in_.self.pose.position, n_.voice_m};
+        return {commander_, in_.self.id, ReportKind::Enemy, c.last_position, c.position_error_m, c.confidence, before, in_.self.pose.position, heard_m()};
     }
 
     ReportGiven about_self(ReportKind kind, Spoken::Matter& matter) const {
         matter.said = in_.clock.tick;
-        return {commander_, in_.self.id, kind, {}, 0.0f, 1.0f, std::nullopt, in_.self.pose.position, n_.voice_m};
+        const Vec3 place = kind == ReportKind::InPlace ? in_.self.pose.position : Vec3{};
+        constexpr float said_error_m = 2.0f;  // «я у дерева»: точнее словами не скажешь
+        return {commander_, in_.self.id, kind, place, kind == ReportKind::InPlace ? said_error_m : 0.0f, 1.0f, std::nullopt, in_.self.pose.position, heard_m()};
     }
+
+    ReportGiven about_fallen(const Contact& c) {
+        spoken_.fallen.push_back(*c.subject);
+        return {commander_, in_.self.id, ReportKind::Fallen, c.last_position, c.position_error_m, 1.0f, std::nullopt, in_.self.pose.position, heard_m(), c.subject};
+    }
+
+    float heard_m() const { return in_.squad.radio ? radio_m : n_.voice_m; }
 
     const ReportNumbers& n_;
     const CommandInput& in_;

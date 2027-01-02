@@ -99,6 +99,12 @@ std::string_view word(OrderReason v) {
         case OrderReason::SaveAmmo: return "патронов мало, только смотреть";
         case OrderReason::Aid: return "помочь раненому";
         case OrderReason::Settle: return "бой стих, закрепиться и наблюдать";
+        case OrderReason::GoStraight: return "замысел: идти прямо к окопу, пока другие держат врага огнём";
+        case OrderReason::FlankLeft: return "замысел: обойти слева на карте, пока другие держат врага огнём";
+        case OrderReason::FlankRight: return "замысел: обойти справа на карте, пока другие держат врага огнём";
+        case OrderReason::HoldForFlank: return "держать врага огнём, пока свои идут к окопу";
+        case OrderReason::BreakIn: return "врываться в окоп";
+        case OrderReason::ChangeWay: return "этот подход не вышел, отойти и попробовать другой";
     }
     return "?";
 }

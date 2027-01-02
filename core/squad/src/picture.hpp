@@ -15,7 +15,7 @@ struct SquadNumbers {
     float assess_s, assess_experience, pin_s, pin_initiative, quiet_s, bound_s;
     float bound_m, bound_least_m, landing_m, cover_search_m, lane_m;
     float lively_s, press_s, fail_s, aim_error_m, near_m, settle_s, aid_s, lift_m, cover_leave_s;
-    float approach_s, soften_s, fire_s, stall_s, leave_losses, shock_s, shock_losses, leave_taken, regain_s, leave_composure, leave_fear, rally_radius_m;
+    float approach_s, soften_s, fire_s, leg_s, way_length_cost, sight_m, stall_s, leave_losses, shock_s, shock_losses, leave_taken, regain_s, leave_composure, leave_fear, rally_radius_m;
 
     explicit SquadNumbers(const ParameterTable& table) {
         const auto read = [&](const char* name, float& into, float min, float max) {
@@ -55,6 +55,9 @@ struct SquadNumbers {
         time("approach_s", approach_s);
         read("soften_s", soften_s, 0.0f, 3600.0f);
         read("fire_s", fire_s, 0.0f, 3600.0f);
+        time("leg_s", leg_s);
+        metres("sight_m", sight_m);
+        read("way_length_cost", way_length_cost, 0.0f, 10.0f);
         time("stall_s", stall_s);
         read("leave_losses", leave_losses, 0.05f, 1.0f);
         time("shock_s", shock_s);
