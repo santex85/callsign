@@ -348,6 +348,48 @@ TEST_CASE("решение знает, давно ли боец стрелял с
     CHECK(log.silent > 20);
 }
 
+namespace {
+
+// Целится, потом делает шаг. Запоминает, что ему говорили о заслонённых выстрелах.
+struct BlockedDecision final : DecisionPart {
+    std::vector<std::vector<Vec3>>* told;
+    explicit BlockedDecision(std::vector<std::vector<Vec3>>& t) : told(&t) {}
+    Decision decide(const DecisionInput& in) const override {
+        if (in.self.id.value != 0) return {};
+        told->emplace_back(in.blocked_shots.begin(), in.blocked_shots.end());
+        const auto turn = static_cast<float>(told->size());
+        Decision decision;
+        decision.action = {told->size() == 3 ? ActionKind::MoveTo : ActionKind::Shoot, {50.0f, 10.0f * turn, 0.0f}, Stance::Standing};
+        return decision;
+    }
+};
+
+struct AlwaysBlocked final : callsign::Actions {
+    ActionResult advance(const ActionInput& in) const override {
+        ActionResult result{in.self.pose, in.self.loadout, in.progress, {}, {}};
+        const bool moves = in.progress.action.kind == ActionKind::MoveTo;
+        if (moves) result.pose.position.x += 1.0f;
+        result.progress.phase = moves ? ActionPhase::Done : ActionPhase::Failed;
+        return result;
+    }
+};
+
+}  // namespace
+
+TEST_CASE("куда пулю заслонило, боец помнит, пока не сменил место") {
+    std::vector<std::vector<Vec3>> told;
+    Parts parts = lively::make_parts();
+    parts.decision = std::make_unique<BlockedDecision>(told);
+    parts.actions = std::make_unique<AlwaysBlocked>();
+    Battle battle(lively::make_setup(2, 5), std::move(parts), lively::make_catalog(), with_threads(1));
+    while (told.size() < 5) battle.step();
+    CHECK(told[0].empty());
+    CHECK(told[1] == std::vector{Vec3{50.0f, 10.0f, 0.0f}});
+    CHECK(told[2] == std::vector{Vec3{50.0f, 10.0f, 0.0f}, Vec3{50.0f, 20.0f, 0.0f}});
+    CHECK(told[3].empty());
+    CHECK(told[4] == std::vector{Vec3{50.0f, 40.0f, 0.0f}});
+}
+
 TEST_CASE("залп слышен каждому своими звуками и в порядке событий при любом числе потоков") {
     constexpr int kFighters = 30, kSounds = 200;
     const auto origin = [](int n) { return Vec3{static_cast<float>(n * 37 % 300), 0, 0}; };

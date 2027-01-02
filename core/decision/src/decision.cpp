@@ -769,6 +769,12 @@ const Tick since = in_.clock.tick - running_ticks();
         return unknown_at_risk(target, [&](const Contact& c) { return flat_distance(c.last_position, burst) < n_.grenade_friend_m + doubt_m(c); });
     }
 
+    // Отсюда туда уже целился, и пулю что-то заслонило. Чуть в стороне от того места, для него то же самое.
+    bool is_shot_blocked(Vec3 place) const {
+        return std::any_of(in_.blocked_shots.begin(), in_.blocked_shots.end(),
+                           [&](Vec3 blocked) { return flat_distance(blocked, place) < n_.same_target_m; });
+    }
+
     // Лучшая цель из тех, где своих не заденет, и лучше та, где нет сомнений, кого заденет.
     // Нет такой: лучшая из остальных, чтобы было что отвергнуть.
     struct Target {
@@ -787,7 +793,7 @@ const Tick since = in_.clock.tick - running_ticks();
             if (!is_foe(c) || out_of_action(c) || not_there(c)) continue;
             const float worth = worth_of(c);
             if (worth <= 0.0f) continue;
-            const bool safe = !endangers(c.last_position);
+            const bool safe = !endangers(c);
             const Target each{&c, worth, std::max(c.side ? 0.0f : may_be_own(c), doubt_of(c)), safe};
             const float moved = kind == ActionKind::Shoot ? aside_m(c.last_position) : flat_distance(c.last_position, in_.activity.action.target);
             // Место врага он всё время уточняет, тем сильнее, чем хуже его знал.
@@ -817,7 +823,7 @@ const Tick since = in_.clock.tick - running_ticks();
                 const float far = flat_distance(c.last_position, self_.pose.position) / gun_->range_m;
                 return unit(c.confidence) * (is_seen(c) ? 1.0f : n_.guess_share) / (1.0f + far * far);
             },
-            [&](Vec3 place) { return friend_probably_in_line(place); },
+            [&](const Contact& c) { return friend_probably_in_line(c.last_position) || (!is_seen(c) && is_shot_blocked(c.last_position)); },
             [&](const Contact& c) { return std::max(unknown_in_line(&c, c.last_position), friend_in_line(c.last_position)); });
         const Contact* target = found.contact;
         float best = found.worth;
@@ -838,6 +844,7 @@ const Tick since = in_.clock.tick - running_ticks();
         if (friends_there > 0.0f) {
             option.add(Argument::Knowledge, -n_.forbid_weight * friends_there, friends_there > 0.5f ? "там свои" : "там могут быть свои");
         }
+        if (!seen && is_shot_blocked(option.action.target)) option.add(Argument::Knowledge, -n_.failed_weight, "отсюда туда не попасть");
         const Contact* source = target ? target : contact_at(*guess->source);
         if (source && !source->side) option.add(Argument::Knowledge, -caution() * may_be_own(*source), "не понял, чей он");
         const float unknown = unknown_in_line(source, option.action.target);
@@ -915,7 +922,7 @@ const Tick since = in_.clock.tick - running_ticks();
                 return unit(c.confidence) * (1.0f - unit(c.position_error_m / n_.grenade_error_m)) *
                        (is_seen(c) ? n_.grenade_visible_share : 1.0f);
             },
-            [&](Vec3 place) { return friend_near(place); }, [&](const Contact& c) { return unknown_near(&c, c.last_position); });
+            [&](const Contact& c) { return friend_near(c.last_position); }, [&](const Contact& c) { return unknown_near(&c, c.last_position); });
         if (!target) return;
         // Лёжа не бросают: опасность считает сразу для той позы, до которой придётся подняться, а не узнаёт о ней на полпути.
         Option& option = make(Intent::Grenade, {ActionKind::ThrowGrenade, target->last_position, std::min(rising_stance(), Stance::Crouching)});

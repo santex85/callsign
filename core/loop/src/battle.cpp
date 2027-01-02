@@ -142,6 +142,7 @@ Battle::Battle(BattleSetup setup, Parts parts, const Catalog& catalog, LoopSetti
         minds_.push_back(Mind{spec.character, spec.state, spec.knowledge, spec.order, ActionProgress{}, {}, -1});
         schedules_.emplace_back();
         cover_memory_.emplace_back();
+        blocked_shots_.emplace_back();
     }
     inboxes_.resize(count);
     thoughts_.resize(count);
@@ -443,10 +444,13 @@ void Battle::decide(std::size_t index) {
     }
     std::optional<float> since_shot_s;
     if (thought.schedule.shot_at >= 0) since_shot_s = static_cast<float>(clock_.tick - thought.schedule.shot_at) * clock_.dt();
+    const BlockedShots& blocked = blocked_shots_[index];
+    std::span<const Vec3> blocked_here;
+    if (length(body.pose.position - blocked.from) <= settings_.cover_same_place_m) blocked_here = blocked.targets;
     thought.decision = parts_.decision->decide({clock_, random.stream(RandomUse::Decision, body.id), body, mind.character,
                                                 thought.state, thought.knowledge, mind.order, mind.activity,
                                                 thought.search ? thought.found : remembered,
-                                                RandomSource(setup_.seed, 0).stream(RandomUse::Decision, body.id), since_shot_s});
+                                                RandomSource(setup_.seed, 0).stream(RandomUse::Decision, body.id), since_shot_s, blocked_here});
     thought.sharp = thought.sharp && clock_.tick < thought.schedule.next_think;
     // Сдвиг на номер бойца: иначе все думали бы в один и тот же шаг, и он был бы самым долгим.
     const Tick period = think_period(thought.schedule, thought.knowledge);
@@ -569,6 +573,12 @@ void Battle::apply() {
         mind.activity = std::move(result.progress);
         if (mind.activity.phase != ActionPhase::Running) schedules_[i].ended_at = clock_.tick;
         if (!result.launches.empty() && mind.activity.action.kind == ActionKind::Shoot) schedules_[i].shot_at = clock_.tick;
+        if (mind.activity.phase == ActionPhase::Failed && mind.activity.action.kind == ActionKind::Shoot) {
+            BlockedShots& blocked = blocked_shots_[i];
+            if (length(body.pose.position - blocked.from) > settings_.cover_same_place_m) blocked.targets.clear();
+            if (blocked.targets.empty()) blocked.from = body.pose.position;
+            blocked.targets.push_back(mind.activity.action.target);
+        }
         for (Launch& launch : result.launches) {
             launch.shooter = body.id;
             launches.push_back(launch);
@@ -610,6 +620,7 @@ std::uint64_t Battle::digest() const {
     Digest d;
     d.all(clock_.tick, bodies_, minds_, projectiles_, events_, decisions_);
     for (const Schedule& s : schedules_) d.all(s.next_think, s.under_fire_until, s.ended_at, s.shot_at);
+    for (const BlockedShots& b : blocked_shots_) d.all(b.from, b.targets);
     for (const CoverMemory& m : cover_memory_) {
         d.all(m.from, m.searched_at, m.urgent_since, m.under_fire);
         for (const CoverSpot& spot : m.spots) {

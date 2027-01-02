@@ -224,6 +224,7 @@ struct DecisionInput {
     // random же на каждом шаге новый.
     Random steady{0, 0};
     std::optional<float> since_shot_s = {};  // сколько прошло с последней своей пули. Пусто: в этом бою не стрелял
+    std::span<const Vec3> blocked_shots = {};  // куда отсюда уже целился и пулю что-то заслонило
 };
 
 class DecisionPart {

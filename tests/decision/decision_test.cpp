@@ -53,13 +53,14 @@ struct Situation {
     std::uint64_t seed = 1;
     Tick tick = 1000;
     std::optional<float> since_shot_s;
+    std::vector<Vec3> blocked_shots;
 
     Situation() {
         self.pose = {{50.0f, 20.0f, 0.0f}, 1.57f, Stance::Standing, false};
         self.loadout = {weapon("АК-74"), 30, 120, weapon("РГД-5"), 0, 2};
     }
     DecisionInput input() const {
-        return {{tick, 20}, {seed, 7}, self, character, state, knowledge, order, activity, covers, {seed / 1000, 3}, since_shot_s};
+        return {{tick, 20}, {seed, 7}, self, character, state, knowledge, order, activity, covers, {seed / 1000, 3}, since_shot_s, blocked_shots};
     }
     Decision decide() const { return brain().decide(input()); }
 
@@ -1380,6 +1381,27 @@ TEST_CASE("что только что не вышло, сразу не повт�
     REQUIRE(s.decide().action.kind == ActionKind::Shoot);
     s.doing(ActionKind::Shoot, 0.5f, {50.0f, 70.0f, 0.0f}, Stance::Standing, ActionPhase::Failed);
     CHECK(share(s, ActionKind::Shoot) == 0.0);
+}
+
+TEST_CASE("пулю туда отсюда что-то заслонило: снова и снова туда не целится, а врага на виду бьёт") {
+    Situation s;
+    s.as("Якорь").in_trench().enemy(40.0f, false);
+    const auto shoots = [](const Decision& d) { return d.action.kind == ActionKind::Shoot; };
+    REQUIRE(share(s, shoots) > 0.0);
+    const Vec3 there = s.knowledge.contacts.front().last_position;
+    s.blocked_shots = {there + Vec3{1.0f, 0.0f, 0.0f}};
+    CHECK(share(s, shoots) == 0.0);
+
+    // Другой враг в стороне: о нём ничего плохого не знает.
+    Situation other = s;
+    other.enemy(60.0f, false);
+    other.knowledge.contacts.back().last_position.x += 30.0f;
+    CHECK(share(other, [](const Decision& d) { return d.action.kind == ActionKind::Shoot && d.action.target.x > 70.0f; }) > 0.0);
+
+    // Видит его сейчас: прежняя неудача не в счёт.
+    s.knowledge.contacts.front().subject = FighterId{9};
+    s.knowledge.contacts.front().last_noticed = s.tick;
+    CHECK(share(s, shoots) > 0.5);
 }
 
 TEST_CASE("мина под ногами: ходить не хочет") {
