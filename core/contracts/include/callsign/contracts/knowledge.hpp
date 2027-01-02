@@ -46,7 +46,8 @@ struct SeenFlare {
     float age_s = 0.0f;  // ноль: вспыхнула только что
 };
 
-// Свой доложил голосом. Поля те же, что в ReportGiven.
+// Свой доложил голосом. Поля те же, что в ReportGiven, но в докладе о себе place это откуда послышался голос,
+// а place_error_m насколько неточно направление. Ошибку расстояния на слух добавляет память.
 struct HeardReport {
     FighterId speaker;
     ReportKind kind = ReportKind::Enemy;

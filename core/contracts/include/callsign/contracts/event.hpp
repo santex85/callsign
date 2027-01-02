@@ -90,7 +90,7 @@ struct ReportGiven {
     FighterId target;
     FighterId speaker;  // своего узнают по голосу
     ReportKind kind = ReportKind::Enemy;
-    Vec3 place;  // где враг, а в докладе о себе где он сам
+    Vec3 place;  // где враг. В докладе о себе о месте не говорят, здесь пусто
     float place_error_m = 0.0f;
     float confidence = 0.0f;
     std::optional<Vec3> moved_from;  // где говорящий называл этого же врага раньше

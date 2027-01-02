@@ -156,7 +156,7 @@ TEST_CASE("ранен и мало патронов: говорит по разу
     CHECK(said[0].second.kind == ReportKind::Enemy);
     CHECK(said[1].second.kind == ReportKind::Wounded);
     CHECK(said[2].second.kind == ReportKind::LowAmmo);
-    CHECK(said[1].second.place == talker.self.pose.position);
+    CHECK(said[1].second.from == talker.self.pose.position);
 
     talker.state.wounds.push_back({BodyRegion::Leg, 0.3f, 0.2f});
     said = talker.listen(10);

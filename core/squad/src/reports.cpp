@@ -137,8 +137,7 @@ private:
 
     ReportGiven about_self(ReportKind kind, Spoken::Matter& matter) const {
         matter.said = in_.clock.tick;
-        const Vec3 here = in_.self.pose.position;
-        return {commander_, in_.self.id, kind, here, 0.0f, 1.0f, std::nullopt, here, n_.voice_m};
+        return {commander_, in_.self.id, kind, {}, 0.0f, 1.0f, std::nullopt, in_.self.pose.position, n_.voice_m};
     }
 
     const ReportNumbers& n_;

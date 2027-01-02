@@ -791,7 +791,8 @@ namespace {
 HeardReport told(Vec3 place, float error, std::optional<Vec3> moved_from = std::nullopt) {
     return {FighterId{3}, ReportKind::Enemy, place, error, 1.0f, moved_from};
 }
-HeardReport about_self(ReportKind kind, Vec3 place) { return {FighterId{3}, kind, place, 0.0f, 1.0f, std::nullopt}; }
+// Голос слышен из place.
+HeardReport about_self(ReportKind kind, Vec3 place) { return {FighterId{3}, kind, place, 2.0f, 1.0f, std::nullopt}; }
 
 }  // namespace
 
@@ -863,7 +864,6 @@ TEST_CASE("свой доложил, что ранен или без патрон
     CHECK(head.known.contacts[0].said_wounded == head.tick);
     CHECK_FALSE(head.known.contacts[0].said_low_ammo);
     CHECK(head.known.contacts[0].condition == Condition::Active);
-    CHECK(head.known.contacts[0].last_position == Vec3{9, 5, 0});
     CHECK(head.known.threats.empty());
 
     Head forgot;  // говорящего он уже не помнил, но узнал по голосу
@@ -872,4 +872,26 @@ TEST_CASE("свой доложил, что ранен или без патрон
     CHECK(forgot.known.contacts[0].subject == FighterId{3});
     CHECK(forgot.known.contacts[0].side == Side::Ours);
     CHECK(forgot.known.contacts[0].said_low_ammo == forgot.tick);
+}
+
+TEST_CASE("по голосу место говорящего знает неточно, и хорошую память голос не портит") {
+    const float range = static_cast<float>(numbers().at("heard_range_error").value);
+    Head head;
+    head.feel({about_self(ReportKind::Wounded, {0, 30, 0})});
+    REQUIRE(head.known.contacts.size() == 1);
+    CHECK(head.known.contacts[0].last_position == Vec3{0, 30, 0});
+    CHECK(head.known.contacts[0].position_error_m == doctest::Approx(std::hypot(2.0f, 30.0f * range)));
+
+    SeenFighter mate = enemy(3, {5, 25, 0});
+    mate.side = Side::Ours;
+    head.feel({mate});
+    head.wait(3.0);
+    const float remembered = head.known.contacts[0].position_error_m;
+    head.feel({about_self(ReportKind::Wounded, {0, 30, 0})});
+    CHECK(head.known.contacts[0].last_position == Vec3{5, 25, 0});
+    CHECK(head.known.contacts[0].position_error_m <= remembered + 1.0f);
+    head.wait(120.0);  // память стала хуже слуха
+    REQUIRE(head.known.contacts.size() == 1);
+    head.feel({about_self(ReportKind::Wounded, {0, 30, 0})});
+    CHECK(head.known.contacts[0].last_position == Vec3{0, 30, 0});
 }
