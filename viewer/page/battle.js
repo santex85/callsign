@@ -186,23 +186,22 @@ function openBattle(film) {
       const {kind} = battle.order(i, tick);
       return kind === ORDER.cover ? 'cover' : kind === 0 || kind === ORDER.hold ? null : 'go';
     },
-    // Кто стрелял за последние пять секунд.
+    // Кто за последние пять секунд стрелял, имея приказ прикрывать.
     shooters(tick) {
       if (shooters.tick !== tick) {
-        const shots = between(marks, tick - 5 * perSecond, tick).filter(m => m.kind === MARK.shot);
+        const shots = between(marks, tick - 5 * perSecond, tick).filter(m => m.kind === MARK.shot && m.cause >= 0 && battle.order(m.cause, m.tick).kind === ORDER.cover);
         shooters = {tick, who: new Set(shots.map(m => m.cause))};
       }
       return shooters.who;
     },
     // Делает ли боец то, что велено, насколько это видно из записи. Прикрывать: стрелял. Идти: на месте или
-    // бежит туда, где до места ближе. Почему не делает, объясняет его решение, а отказ это или помеха, запись не говорит.
+    // бежит туда, а не в укрытие по дороге. Почему не делает, объясняет его решение, а отказ это или помеха, запись не говорит.
     obeys(i, tick) {
       const o = battle.order(i, tick);
       if (o.kind === ORDER.cover) return battle.shooters(tick).has(i);
       const pose = battle.pose(i, tick), a = battle.activity(i, tick);
       const left = p => Math.hypot(p.x - o.x, p.y - o.y);
-      if (a === null || a.kind !== MOVE || a.phase !== 0) return left(pose) <= o.radius;
-      return left(a) <= o.radius || (o.kind !== ORDER.hold && left(a) < left(pose));  // уходящий с места уже не на месте
+      return left(a !== null && a.kind === MOVE && a.phase === 0 ? a : pose) <= o.radius;  // уходящий с места уже не на месте
     },
     whyOrder: reason => (reason === REASON.none ? 'не названа' : words.why_order[reason]),
     // Кому что велено, одинаковые приказы вместе. done: делают, not: нет. deaf: последнего приказа не услышал. out: выбыли.

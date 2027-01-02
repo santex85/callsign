@@ -230,11 +230,20 @@ assert.ok(battle.obeys(number('А'), second(5)) && !battle.obeys(number('Б'), s
 // На месте приказа стоит, потом уходит с него: уже не выполняет.
 {
   const at = f => f.fighters[number('Б')];
-  const leaving = phase => changed(f => {
-    at(f).order = [0, 1, 9600, 1500, 800, 1, -1, 0];  // там, где Б стоит в начале боя
-    at(f).activity = [[0, 1, 5000, 1500, 0, phase, []]];
+  const moving = (place, target, phase) => changed(f => {
+    at(f).order = [0, 1, place, 1500, 800, 1, -1, 0];
+    at(f).activity = [[0, 1, target, 1500, 0, phase, []]];
   }).obeys(number('Б'), 1);
-  assert.deepEqual([leaving(0), leaving(1)], [false, true]);
+  const here = 9600;  // там Б стоит в начале боя
+  assert.deepEqual([moving(here, 5000, 0), moving(here, 5000, 1)], [false, true]);
+  // Бежит к месту и бежит в укрытие, которое к месту лишь чуть ближе.
+  assert.deepEqual([moving(5000, 5300, 0), moving(5000, 9000, 0)], [true, false]);
+  // Выстрел до приказа прикрывать не в счёт, а новая причина того же приказа прежних выстрелов не отменяет.
+  const covering = (shot, from) => changed(f => {
+    at(f).order = [0, 1, 0, 0, 0, 1, -1, 0, 50, 2, 0, 0, 0, 0, 1, 2, 30, 0, 0, 0, 0, 0, 0, 2];
+    f.marks = [[shot, MARK.shot, number('Б'), -1, 0, 0, 0, 0], [shot, MARK.shot, -1, -1, 0, 0, 0, 0]];
+  }).obeys(number('Б'), from);
+  assert.deepEqual([covering(40, 60), covering(60, 70), covering(60, 90), covering(60, 161)], [false, true, true, false]);
 }
 assert.equal(battle.insteadText([number('Б'), number('Г')], second(62)), 'Б «Слежу за полем поверх края»; Г «Сейчас взорвётся, прячусь»');
 const orders = list => list.filter(h => /^(Приказал|Теперь командует)/.test(h.text)).map(h => [battle.clock(h.tick), battle.fighters[h.who].name, h.start]);
