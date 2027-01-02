@@ -79,7 +79,7 @@ std::string compare(std::span<const Fight> before, std::span<const Fight> after,
     std::ostringstream out;
     out << "Боёв на версию: " << was.size() << ". ";
     if (same == was.size()) {
-        out << "Все бои совпали шаг в шаг: поведение не изменилось.\n\n";
+        out << "Все бои совпали шаг в шаг.\n\n";
     } else {
         out << "Совпали шаг в шаг: " << same << ", совпали по всем числам: " << alike << ".\n";
         // Отпечаток берёт и память бойца: новое поле меняет его, даже если бойцы ведут себя по-прежнему.
