@@ -29,6 +29,8 @@ constexpr std::size_t attackers = 8;
 constexpr Vec2 attack_goal{49, 34};
 // Изломы и концы окопов с карты, слева направо.
 constexpr Vec2 trenches[] = {{18, 35}, {26, 31}, {35, 35}, {41, 31}, {49, 34}, {57, 31}, {66, 34}, {74, 31}, {84, 35}};
+// Подходы к нашему окопу из принятой сцены: посадкой, лощиной, полем.
+constexpr Vec2 approaches[] = {{14, 62}, {52, 68}, {82, 70}};
 constexpr Vec2 our_rally{66, 24}, their_rally{60, 86}, fire_rally{12, 95};
 
 // Отделения с задачей и местом отхода. Командирам нападающих до боя показали, где окопы: кто в них, они не знают.
@@ -50,10 +52,14 @@ void form_squads(BattleSetup& setup, OnGround on_ground) {
         fire.assign(assault.begin() + attackers, assault.end());
         assault.resize(attackers);
     }
-    setup.squads.push_back({ours, {OrderKind::Hold, on_ground({50, 33}), 8.0f, RiskLimit::SparePeople}, on_ground(our_rally)});
+    SquadSpec defence{ours, {OrderKind::Hold, on_ground({50, 33}), 8.0f, RiskLimit::SparePeople}, on_ground(our_rally)};
+    for (const Vec2 place : approaches) defence.approaches.push_back(on_ground(place));
+    const auto doctor = std::ranges::find_if(ours, [&](FighterId id) { return setup.fighters[id.value].name == "Док"; });
+    if (doctor != ours.end()) defence.medic = *doctor;
+    setup.squads.push_back(std::move(defence));
     const auto helpers = fire.empty() ? std::nullopt : std::optional(setup.fighters[fire.front().value].pose.position);
-    setup.squads.push_back({assault, {OrderKind::Take, on_ground(attack_goal), 6.0f, RiskLimit::Normal}, on_ground(their_rally), std::nullopt, helpers, shown});
-    if (!fire.empty()) setup.squads.push_back({fire, {OrderKind::Cover, on_ground(attack_goal), 6.0f, RiskLimit::Normal}, on_ground(fire_rally), on_ground(their_rally), std::nullopt, shown});
+    setup.squads.push_back({assault, {OrderKind::Take, on_ground(attack_goal), 6.0f, RiskLimit::Normal}, on_ground(their_rally), std::nullopt, helpers, {}, std::nullopt, shown});
+    if (!fire.empty()) setup.squads.push_back({fire, {OrderKind::Cover, on_ground(attack_goal), 6.0f, RiskLimit::Normal}, on_ground(fire_rally), on_ground(their_rally), std::nullopt, {}, std::nullopt, shown});
 }
 
 BattleSetup prototype(const Wish& wish, const Catalog& catalog, const std::filesystem::path& data_dir) {

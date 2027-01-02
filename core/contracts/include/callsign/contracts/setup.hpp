@@ -43,6 +43,8 @@ struct SquadSpec {
     std::optional<Vec3> rally = {};
     std::optional<Vec3> attack_from = {};  // группе огня: откуда пойдут свои, их полосу до цели она не простреливает
     std::optional<Vec3> helpers_at = {};   // где своя группа огня, командир знает до боя и врага там не ищет
+    std::vector<Vec3> approaches = {};    // обороне: откуда может прийти враг, местность изучили до боя
+    std::optional<FighterId> medic = {};  // кого посылать к раненому первым
     std::vector<Vec3> enemy_places = {};  // где враг закрепился, показали командиру до боя. Кто там и сколько, неизвестно
 };
 

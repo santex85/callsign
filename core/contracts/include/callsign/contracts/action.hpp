@@ -19,10 +19,11 @@ enum class ActionKind : std::uint8_t {
     Reload,
     ThrowGrenade,
     BandageSelf,
+    BandageOther,  // target: где лежит раненый, до него не дальше вытянутой руки
 };
 
 // Чем боец занят. Дело держится, пока не случится важное, а шаги внутри него меняются.
-enum class Job : std::uint8_t { None, Shelter, Watch, Search, Fight, Suppress, Reload, Grenade, Bandage, TakeCover, Obey, Retreat };
+enum class Job : std::uint8_t { None, Shelter, Watch, Search, Fight, Suppress, Reload, Grenade, Bandage, TakeCover, Obey, Retreat, Aid };
 
 struct Action {
     ActionKind kind = ActionKind::Wait;

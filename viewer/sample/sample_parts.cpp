@@ -230,6 +230,7 @@ struct Hands final : Actions {
                     finish();
                 }
                 break;
+            case ActionKind::BandageOther:
             case ActionKind::BandageSelf:
                 pose.stance = action.stance;
                 if (t >= 15.0f) {

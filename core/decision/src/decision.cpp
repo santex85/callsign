@@ -39,7 +39,7 @@ struct Numbers {
     float cover_burst, cover_calm_s, cover_near_m, pause_s, cover_quiet_share;
     float reload_empty, reload_low, reload_low_share, thrift_magazines;
     float blind_m, grenade_kill, grenade_visible_share, grenade_error_m, grenade_friend_m, grenade_margin_s, grenade_s;
-    float bleed_worth, bleed_patience, bandage_s;
+    float bleed_worth, bleed_patience, bandage_s, aid_care;
     float fire_position, path_cost, taken_m, same_place_m;
     float order_worth, order_discipline, order_fear, order_trust, task_m, risk_spare, risk_any_cost;
     float retreat_gain_m, retreat_max_m, retreat_far_m, retreat_shame, rival_share;
@@ -142,6 +142,7 @@ struct Numbers {
         worth("bleed_worth", bleed_worth);
         part("bleed_patience", bleed_patience);
         size("bandage_s", bandage_s);
+        part("aid_care", aid_care);
         part("fire_position", fire_position);
         part("path_cost", path_cost);
         size("taken_m", taken_m);
@@ -227,6 +228,7 @@ Phrases phrases(const Action& action) {
         case Job::Suppress: return {"Прикрываю огнём", "Не прикрываю огнём"};
         case Job::Reload: return {"Перезаряжаюсь", "Не перезаряжаюсь"};
         case Job::Grenade: return {"Бросаю гранату", "Не бросаю гранату"};
+        case Job::Aid: return {"Перевязываю раненого", "Не перевязываю раненого"};
         case Job::Bandage: return {"Перевязываюсь", "Не перевязываюсь"};
         case Job::TakeCover:
             return action.stance == Stance::Prone ? Phrases{"Ползу в укрытие", "Не ползу в укрытие"}
@@ -344,6 +346,7 @@ public:
         reload();
         throw_grenade();
         bandage();
+        aid();
         take_cover();
         obey();
         retreat();
@@ -964,6 +967,19 @@ private:
         option.add(Argument::Character, in_danger() ? -n_.bleed_patience * lean(traits_.endurance) * bleeding : 0.0f, "потерпит");
     }
 
+    // Послан к раненому и дошёл: перевязывает, пока командир не скажет другого.
+    void aid() {
+        if (in_.order.kind != OrderKind::Rescue || !inside_order(self_.pose.position) || self_.loadout.bandages <= 0) return;
+        const auto patient = std::ranges::find_if(in_.knowledge.contacts, [&](const Contact& c) {
+            return is_friend(c) && c.condition == Condition::Incapacitated && inside_order(c.last_position);
+        });
+        if (patient == in_.knowledge.contacts.end()) return;
+        Option& option = make(Job::Aid, {ActionKind::BandageOther, patient->last_position, self_.pose.stance});
+        weigh_danger(option, n_.bandage_s, rate(option.action.stance, false, here_), resting_rate(), "здесь опасно");
+        weigh_order(option, 1.0f, "приказано помочь");
+        option.add(Argument::Character, n_.aid_care * unit(traits_.care), "не бросит своего");
+    }
+
     // --- Движение ---
 
     float moving_s(float metres, bool crawl) const {
@@ -1133,6 +1149,7 @@ private:
                 return told_else || incoming_ || (in_danger() && in_.activity.elapsed_s > n_.dash_s && now.job == Job::Obey);
             }
             case ActionKind::Reload:
+            case ActionKind::BandageOther:
             case ActionKind::BandageSelf: return incoming_ || (in_danger() && !is_covered()) || (foe_appeared_close() && self_.loadout.rounds_loaded > 0);
         }
         return true;

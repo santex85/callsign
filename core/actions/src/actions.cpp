@@ -88,6 +88,7 @@ public:
             case ActionKind::Reload: reload(in, out, stage); break;
             case ActionKind::ThrowGrenade: throw_grenade(in, out, stage, crowd); break;
             case ActionKind::BandageSelf: bandage(in, out, stage); break;
+            case ActionKind::BandageOther: bandage_other(in, out, stage); break;
             case ActionKind::MoveTo: break;
         }
         out.progress.route_step = stage.pack();
@@ -675,6 +676,21 @@ private:
         --out.loadout.bandages;
         if (fumbles(in)) return fail(out);
         out.events.push_back(SelfAid{in.self.id, static_cast<std::uint32_t>(worst - wounds.begin()), std::min(worst->bleeding, n_.bandage_power)});
+        finish(out);
+    }
+
+    // Раненый рядом лежит сам и ничего не может. Бинт тратит тот, кто помогает.
+    void bandage_other(const ActionInput& in, ActionResult& out, Stage& stage) const {
+        const Neighbour* patient = nullptr;
+        const auto apart = [&](const Neighbour& n) { return std::hypot(n.pose.position.x - out.progress.action.target.x, n.pose.position.y - out.progress.action.target.y); };
+        for (const Neighbour& n : in.neighbours) {
+            if (n.condition == Condition::Incapacitated && (!patient || apart(n) < apart(*patient))) patient = &n;
+        }
+        if (!patient || out.loadout.bandages <= 0) return fail(out);
+        if (!work(n_.bandage_s, bandage_stance(out), in, out, stage)) return;
+        --out.loadout.bandages;
+        if (fumbles(in)) return fail(out);
+        out.events.push_back(SelfAid{patient->id, worst_wound, n_.bandage_power});
         finish(out);
     }
 

@@ -315,14 +315,14 @@ void write_film(Json& json, const Film& film) {
     write_map(json, film.setup.map);
 
     json.open("words", '{');
-    write_words(json, "action", ActionKind::BandageSelf);
+    write_words(json, "action", ActionKind::BandageOther);
     write_words(json, "phase", ActionPhase::Interrupted);
     write_words(json, "argument", Argument::Cover);
     write_words(json, "stance", Stance::Prone);
     write_words(json, "condition", Condition::Dead);
     write_words(json, "fear", FearStage::Apathetic);
     write_words(json, "order", OrderKind::Withdraw);
-    write_words(json, "why_order", OrderReason::Leave);
+    write_words(json, "why_order", OrderReason::Settle);
     write_words(json, "risk", RiskLimit::AtAnyCost);
     write_words(json, "region", BodyRegion::Leg);
     write_words(json, "material", Material::Foliage);

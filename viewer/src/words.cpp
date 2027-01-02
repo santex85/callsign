@@ -12,6 +12,7 @@ std::string_view word(ActionKind v) {
         case ActionKind::Reload: return "перезарядить";
         case ActionKind::ThrowGrenade: return "бросить гранату";
         case ActionKind::BandageSelf: return "перевязать себя";
+        case ActionKind::BandageOther: return "перевязать раненого";
     }
     return "?";
 }
@@ -91,6 +92,13 @@ std::string_view word(OrderReason v) {
         case OrderReason::Approach: return "подойти скрытно, пока враг не видит";
         case OrderReason::WatchThere: return "враг оттуда, держать место и смотреть туда";
         case OrderReason::Leave: return "дальше нельзя, отходим";
+        case OrderReason::Sector: return "держать свой сектор";
+        case OrderReason::MainThreat: return "все огонь по главной угрозе";
+        case OrderReason::Replace: return "встать на место выбывшего";
+        case OrderReason::NewPlace: return "отсюда не достать, сменить место";
+        case OrderReason::SaveAmmo: return "патронов мало, только смотреть";
+        case OrderReason::Aid: return "помочь раненому";
+        case OrderReason::Settle: return "бой стих, закрепиться и наблюдать";
     }
     return "?";
 }

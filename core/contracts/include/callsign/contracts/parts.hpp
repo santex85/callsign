@@ -235,12 +235,13 @@ public:
 
 // --- Отделение ---
 
-enum class SquadPhase : std::uint8_t { Advance, Cover, Bound, Approach };
+enum class SquadPhase : std::uint8_t { Advance, Cover, Bound, Approach, Settled };  // Settled: бой стих, закрепились
 
 // Что командир кому сказал в последний раз.
 struct ToldOrder {
     Order order;
     Tick at = -1;  // -1: ещё ничего
+    Tick since = -1;  // с какого шага приказ один и тот же
 };
 
 // Что боец уже доложил командиру, чтобы не повторяться.
@@ -284,6 +285,13 @@ struct SquadPlan {
     Tick lost_at = -1;             // когда выбыл первый из последних подряд
     bool leaving = false;          // решил отходить и уже не передумает
     Signal signal = Signal::None;  // какой знак подал последним
+    std::vector<std::uint8_t> sector;  // у кого какой подход под наблюдением, номер
+    std::uint8_t sector_lost = 0;      // сколько людей не было, когда делил секторы
+    std::vector<std::uint8_t> tried;   // сколько раз подряд он не смог бить, куда велено
+    std::vector<FighterId> helped;     // кому из раненых уже помогли
+    std::optional<FighterId> patient;  // к кому послан helper
+    FighterId helper;
+    Tick help_since = -1;
     Spoken spoken;  // у командира пусто
 };
 
@@ -299,6 +307,7 @@ struct CommandInput {
     const SquadPlan& plan;  // каким он вернул его в прошлый раз
     Tick voice_at = -1;            // когда в последний раз слышал голос того, кто командует его отделением, -1: не слышал
     Signal signal = Signal::None;  // какой знак подало другое отделение его стороны
+    std::optional<float> since_shot_s = {};  // сколько прошло с его последней пули. Пусто: не стрелял
 };
 
 struct CommandResult {

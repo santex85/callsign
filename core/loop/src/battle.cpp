@@ -288,8 +288,11 @@ std::optional<CommandResult> Battle::command(std::size_t index, const Thought& t
     // Сдвиг на номер отделения, чтобы командиры думали вразнобой: отделения стоят подряд, и номера командиров кратны восьми.
     if (!squad_of_[index] || (clock_.tick + static_cast<Tick>(*squad_of_[index])) % settings_.command_ticks != 0) return std::nullopt;
     const Body& body = bodies_[index];
+    const Tick shot_at = thought.schedule.shot_at;
+    const auto since_shot_s = shot_at < 0 ? std::nullopt : std::optional(static_cast<float>(clock_.tick - shot_at) * clock_.dt());
     return parts_.squad->command({clock_, RandomSource(setup_.seed, clock_.tick).stream(RandomUse::Squad, body.id), body,
-                                  minds_[index].character, thought.state, thought.knowledge, setup_.squads[*squad_of_[index]], plans_[index], voice_at_[index], signal_for(index)});
+                                  minds_[index].character, thought.state, thought.knowledge, setup_.squads[*squad_of_[index]], plans_[index], voice_at_[index], signal_for(index),
+                                  since_shot_s});
 }
 
 // Закончил дело: решает, что дальше, не дожидаясь своей очереди. Три ограничения, чтобы не думать каждый шаг:

@@ -354,6 +354,7 @@ private:
             if (seen.stance) contact.stance = seen.stance;  // по вспышке позы не видно, тогда помнит прежнюю
             notice_again(person, sure, subject && !stranger);
             person.fired = person.fired || seen.firing;
+            if (seen.firing) contact.shot_at = in_.clock.tick;
             if (seen.firing) alarm(person, Shot, length(contact.last_position - here_));
         }
 
@@ -407,6 +408,7 @@ private:
             }
             notice_again(person, n_.sure_heard, false);
             person.fired = person.fired || sound.kind == SoundKind::Shot;
+            if (sound.kind == SoundKind::Shot) contact.shot_at = in_.clock.tick;
             if (sound.kind == SoundKind::Shot) alarm(person, Shot, length(contact.last_position - here_));
         }
 

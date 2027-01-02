@@ -268,8 +268,10 @@ private:
     void treat_and_wound(const StateInput& in, FighterState& state) const {
         for (const EventBody& event : in.own_events) {
             if (const auto* aid = std::get_if<SelfAid>(&event)) {
-                if (aid->wound_index >= state.wounds.size()) continue;
-                float& bleeding = state.wounds[aid->wound_index].bleeding;
+                const auto worst = std::ranges::max_element(state.wounds, {}, &Wound::bleeding) - state.wounds.begin();
+                const std::size_t index = aid->wound_index == worst_wound ? static_cast<std::size_t>(worst) : aid->wound_index;
+                if (index >= state.wounds.size()) continue;
+                float& bleeding = state.wounds[index].bleeding;
                 bleeding = std::max(0.0f, bleeding - std::max(0.0f, aid->bleeding_stopped));
             }
             const auto* hit = std::get_if<Hit>(&event);
