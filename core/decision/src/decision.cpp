@@ -34,7 +34,7 @@ struct Numbers {
     float friends_weight, pause_s, pause_weight;
     float thrift_magazines, thrift_discipline, thrift_composure, thrift_pause, thrift_patience, thrift_weight;
     float reload_empty, reload_low, reload_low_share;
-    float grenade_weight, grenade_visible_share, grenade_error_m, grenade_friend_m, line_friend_m, line_beyond_m, grenade_nerve, grenade_margin_s;
+    float grenade_weight, grenade_visible_share, grenade_error_m, grenade_friend_m, line_friend_m, line_beyond_m, sure_hit_m, grenade_nerve, grenade_margin_s;
     float forbid_weight, fire_position, unsafe_weight, near_cover_m, dash_s, dash_rest_s, dash_weight;
     float retreat_weight, retreat_experience, retreat_fear_from, retreat_threat, retreat_cost, retreat_initiative;
     float retreat_gain_m, retreat_close_m, retreat_max_m, no_ammo_retreat;
@@ -128,6 +128,7 @@ struct Numbers {
         size("grenade_error_m", grenade_error_m);
         size("grenade_friend_m", grenade_friend_m);
         size("line_friend_m", line_friend_m);
+        size("sure_hit_m", sure_hit_m);
         size("line_beyond_m", line_beyond_m);
         weight("grenade_nerve", grenade_nerve);
         size("grenade_margin_s", grenade_margin_s);
@@ -732,15 +733,27 @@ const Tick since = in_.clock.tick - running_ticks();
     // Чем хуже помнит место, тем шире берёт, но до предела: иначе давно виденный сосед запретил бы стрелять вовсе.
     float doubt_m(const Contact& c) const { return std::min(c.position_error_m, n_.friend_error_m); }
 
-    // Свой между ним и целью или сразу за ней. Судит по тому, где своих помнит, и может ошибиться.
+    // Свой между ним и целью или за ней. Судит по тому, где своих помнит, и может ошибиться.
     // 0..1: давно виденный сосед мог уйти куда угодно, и застать его именно на этой линии шанс невелик.
     float friend_in_line(Vec3 target) const {
         float chance = 0.0f;
         for (const Contact& c : in_.knowledge.contacts) {
-            if (!may_be_hurt(c) || !in_line(c, target)) continue;
-            chance = std::max(chance, on_line(c, target));
+            if (may_be_hurt(c)) chance = std::max(chance, struck_share(c, target));
         }
         return chance;
+    }
+    // Насколько похоже, что пуля по цели достанется этому человеку.
+    float struck_share(const Contact& c, Vec3 target) const {
+        if (!in_line(c, target)) return 0.0f;
+        const float far = flat_distance(target, self_.pose.position);
+        // Ближе цели: врага видно, а этого перед ним нет, значит, он не на линии.
+        if (flat_distance(c.last_position, self_.pose.position) < far) return sees_at(target) && !is_seen(c) ? 0.0f : on_line(c, target);
+        // За целью: туда летит только промах, а в упор промахнуться трудно.
+        return on_line(c, target) * unit(far / n_.sure_hit_m);
+    }
+    bool sees_at(Vec3 place) const {
+        const Contact* there = contact_at(place);
+        return there && is_seen(*there);
     }
     // Где сосед на самом деле, боец знает с ошибкой. Какая доля мест, где тот может быть, опасно близко к линии.
     float on_line(const Contact& c, Vec3 target) const {
@@ -817,7 +830,7 @@ const Tick since = in_.clock.tick - running_ticks();
 
     // Там, куда полетит пуля или осколки, может быть свой, которого он не узнал. Саму цель сюда не считает.
     float unknown_in_line(const Contact* target, Vec3 place) const {
-        return unknown_at_risk(target, [&](const Contact& c) { return in_line(c, place) ? on_line(c, place) : 0.0f; });
+        return unknown_at_risk(target, [&](const Contact& c) { return struck_share(c, place); });
     }
     float unknown_near(const Contact* target, Vec3 burst) const {
         return unknown_at_risk(target, [&](const Contact& c) { return flat_distance(c.last_position, burst) < n_.grenade_friend_m + doubt_m(c); });

@@ -118,6 +118,7 @@ grenade_error_m = { value = 10, min = 3, max = 20, provisional = "если ме�
 grenade_friend_m = { value = 15, min = 10, max = 30, provisional = "ближе к цели есть свои: не бросает" }
 line_friend_m = { value = 1.5, min = 0.5, max = 5, provisional = "свой ближе этого к линии огня: не стреляет" }
 line_beyond_m = { value = 50, min = 10, max = 200, provisional = "то же за целью: пуля летит дальше" }
+sure_hit_m = { value = 15, min = 5, max = 50, provisional = "ближе этого почти не промахивается, и пуля редко летит дальше цели: свой за врагом рискует меньше" }
 friend_error_m = { value = 3, min = 1, max = 10, provisional = "насколько шире берёт, если место своего помнит плохо; больше этого не берёт" }
 friend_known_from = { value = 0.2, min = 0, max = 0.5, provisional = "помнит своего хуже этого: уже не учитывает" }
 unknown_weight = { value = 4, min = 2, max = 6, provisional = "не понял, свой это или чужой: стрелять не хочет, пока не поймёт" }
