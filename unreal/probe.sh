@@ -4,6 +4,7 @@
 #   unreal/probe.sh quick                   короткий прогон 100 на 100: проверить, что всё работает
 #   unreal/probe.sh measure [100 200 500]   весь замер
 #   unreal/probe.sh recheck                 короткий повтор: залпы на 500, испорченные прогоны, бой без Unreal и рядом с ним
+#   unreal/probe.sh volley                  отчего залпы на 500 не укладываются: паузы, видеокарта или нагрев
 #   unreal/probe.sh look [100] [battle|volley] [full|light]   посмотреть бой самому, клавиши на экране, Esc закрывает
 # UE=папка Unreal, OUT=новая папка для результата, RES=размер экрана, THREADS=потоков ядра (0: сколько есть).
 set -eu
@@ -115,6 +116,8 @@ failed=0
 plan() {
     if [ "$mode" = run ]; then
         "$@" || failed=1
+    elif [ "$1" = rested ]; then
+        echo "$3" >> "$OUT/planned.txt"
     elif [ "$1" = alone ]; then
         echo "alone-$2-$3" >> "$OUT/planned.txt"
     else
@@ -198,6 +201,25 @@ pair_runs() {
     cat "$OUT/pair.txt"
 }
 
+# Внутри Unreal шаг залпа замедляется постепенно, за 30 секунд вдвое. Если виноваты паузы, так же будет и без Unreal,
+# если нагрузка видеокарты, то с пустой сценой и в лёгком качестве станет легче. Перед каждым прогоном Mac минуту остывает.
+volley_runs() {
+    plan alone 500 volley 76
+    plan rested play 500-full-volley-60-empty 500 volley full 60 20 5 empty
+    plan rested play 500-light-volley-60 500 volley light 60 20 5
+    plan rested play 500-full-volley-60 500 volley full 60 20 5
+}
+
+rested() { sleep 60; "$@"; }
+
+# Каждые 5 секунд: насколько система жалуется на нагрев (0: не жалуется). Прав администратора не нужно.
+watch_heat() {
+    while kill -0 $$ 2>/dev/null; do
+        echo "$(date +%H:%M:%S) $(notifyutil -g com.apple.system.thermalpressurelevel 2>&1)"
+        sleep 5
+    done > "$OUT/heat.txt"
+}
+
 finish() {
     summary || failed=1
     [ "$failed" -eq 0 ] || { echo "Не всё удалось, смотри выше и в замечаниях сводки" >&2; exit 1; }
@@ -233,6 +255,18 @@ recheck)
     recheck_runs
     pair_runs
     finish ;;
+volley)
+    need_screen
+    mkdir -p "$OUT"
+    describe
+    mode=plan; volley_runs; mode=run
+    watch_heat &  # закончится сам вместе со скриптом
+    play warmup-full 100 battle full 0 5 3
+    play warmup-light 100 battle light 0 5 3
+    echo "== без графики, с паузами, 500, volley"
+    rested "$build/unreal/bridge/callsign_alone" "$root/data" 500 76 "$THREADS" volley "$OUT/pair-quiet-volley-500.csv" pauses || failed=1
+    volley_runs
+    finish ;;
 measure)
     need_screen
     mkdir -p "$OUT"
@@ -245,6 +279,6 @@ measure)
     measure_runs "$@"
     finish ;;
 *)
-    sed -n '2,8p' "$0"
+    sed -n '2,9p' "$0"
     exit 2 ;;
 esac
