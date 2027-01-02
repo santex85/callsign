@@ -141,7 +141,7 @@ private:
 
     void deliver_events();
     bool hears(FighterId listener, Vec3 from, float radius_m) const;
-    void hear_order(const OrderGiven& given);
+    void hear_order(const OrderGiven& given, FighterId from);
     void take_words(std::size_t index);
     Signal signal_for(std::size_t index) const;
     std::optional<CommandResult> command(std::size_t index, const Thought& thought) const;
@@ -174,6 +174,7 @@ private:
     std::vector<Schedule> schedules_;
     std::vector<std::optional<std::size_t>> squad_of_;  // номер отделения каждого бойца
     std::vector<SquadPlan> plans_;  // план каждого бойца, если командует он
+    std::vector<Tick> voice_at_;    // когда каждый в последний раз слышал своего командира
     std::vector<CoverMemory> cover_memory_;
     std::vector<BlockedShots> blocked_shots_;
     Projectiles projectiles_;

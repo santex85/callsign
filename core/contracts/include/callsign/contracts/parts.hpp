@@ -294,6 +294,7 @@ struct CommandInput {
     const Knowledge& knowledge;
     const SquadSpec& squad;
     const SquadPlan& plan;  // каким он вернул его в прошлый раз
+    Tick voice_at = -1;            // когда в последний раз слышал голос того, кто командует его отделением, -1: не слышал
     Signal signal = Signal::None;  // какой знак подало другое отделение его стороны
 };
 
@@ -305,7 +306,7 @@ struct CommandResult {
 
 // Цикл раз в секунду спрашивает каждого бойца отделения, который в строю. Командир ли он сейчас, решает эта часть
 // по тому, что он знает о старших. Не командир: ни одного приказа, но, может быть, доклад,
-// а в плане только spoken.
+// а план тот, что он знает с чужих слов, и его spoken.
 class SquadPart {
 public:
     virtual ~SquadPart() = default;

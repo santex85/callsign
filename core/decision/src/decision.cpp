@@ -43,7 +43,7 @@ struct Numbers {
     float fire_position, path_cost, taken_m, same_place_m;
     float order_worth, order_discipline, order_fear, order_trust, task_m, risk_spare, risk_any_cost;
     float retreat_gain_m, retreat_max_m, retreat_far_m, retreat_shame, rival_share;
-    float still_s, lane_from, resolve, resolve_discipline, stuck_s, fresh_s, pinned_shot, failed, impulse, impulse_fatigue, freeze, panic_run;
+    float still_s, lane_from, lane_m, resolve, resolve_discipline, stuck_s, fresh_s, pinned_shot, failed, impulse, impulse_fatigue, freeze, panic_run;
     std::size_t rejected_max;
 
     explicit Numbers(const ParameterTable& table) {
@@ -159,6 +159,7 @@ struct Numbers {
         spread("resolve_discipline", resolve_discipline);
         size("still_s", still_s);
         part("lane_from", lane_from);
+        size("lane_m", lane_m);
         size("stuck_s", stuck_s);
         size("fresh_s", fresh_s);
         part("pinned_shot", pinned_shot);
@@ -868,7 +869,7 @@ private:
         const Vec3 right = far > 0.0f ? Vec3{way.y / far, -way.x / far, 0.0f} : Vec3{};
         CoverTarget best;
         for (const float step : {0.0f, 1.0f, -1.0f, 2.0f, -2.0f}) {
-            const Vec3 aim = place + right * (step * n_.cover_near_m);
+            const Vec3 aim = place + right * (step * n_.lane_m);
             const CoverTarget each{nullptr, aim, friend_in_line(aim), 0.0f, unknown_in_line(nullptr, aim), is_shot_blocked(aim)};
             if (step == 0.0f || obstacle(each) < obstacle(best) - n_.lane_from) best = each;
         }

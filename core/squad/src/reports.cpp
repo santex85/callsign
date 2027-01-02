@@ -17,11 +17,17 @@ const Contact* contact_of(const Knowledge& knowledge, FighterId id) {
     return found == knowledge.contacts.end() ? nullptr : &*found;
 }
 
-std::optional<FighterId> commander_of(const CommandInput& input) {
+// Кто командует, по мнению бойца. В атаке командир замолчал надолго: считает, что того больше нет, и ждёт голоса следующего.
+std::optional<FighterId> commander_of(const ReportNumbers& numbers, const CommandInput& input) {
+    const float quiet_s = input.voice_at < 0 ? 0.0f : static_cast<float>(input.clock.tick - input.voice_at) * input.clock.dt();
+    const bool listens = input.squad.task.kind == OrderKind::Take;
+    int silent = listens && quiet_s > numbers.silence_s ? 1 + static_cast<int>((quiet_s - numbers.silence_s) / numbers.heir_s) : 0;
     for (const FighterId id : input.squad.members) {
         if (id == input.self.id) return id;
         const Contact* senior = contact_of(input.knowledge, id);
-        if (!senior || !senior->condition || *senior->condition == Condition::Active) return id;
+        if (senior && senior->condition && *senior->condition != Condition::Active) continue;
+        if (silent > 0) --silent;
+        else return id;
     }
     return std::nullopt;
 }
@@ -32,6 +38,8 @@ ReportNumbers::ReportNumbers(const ParameterTable& table) {
         if (!(into >= min && into <= max)) throw std::invalid_argument(std::string("доклад: не подходит ") + name);
     };
     read("voice_m", voice_m, 0.1f, 1000.0f);
+    read("silence_s", silence_s, 1.0f, 3600.0f);
+    read("heir_s", heir_s, 1.0f, 3600.0f);
     read("say_s", say_s, 0.0f, 3600.0f);
     read("say_experience", say_experience, 1.0f, 10.0f);
     read("report_fresh_s", fresh_s, 0.1f, 3600.0f);

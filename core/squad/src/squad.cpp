@@ -21,7 +21,7 @@ struct Numbers {
     float assess_s, assess_experience, pin_s, pin_initiative, quiet_s, bound_s;
     float bound_m, bound_least_m, landing_m, cover_search_m, lane_m;
     float bold_s, lift_m, cover_leave_s;
-    float approach_s, soften_s, fire_s, stall_s, leave_losses, leave_composure, leave_fear, rally_radius_m;
+    float approach_s, soften_s, fire_s, stall_s, leave_losses, leave_taken, regain_s, leave_composure, leave_fear, rally_radius_m;
 
     explicit Numbers(const ParameterTable& table) {
         const auto read = [&](const char* name, float& into, float min, float max) {
@@ -57,6 +57,8 @@ struct Numbers {
         read("fire_s", fire_s, 0.0f, 3600.0f);
         time("stall_s", stall_s);
         read("leave_losses", leave_losses, 0.05f, 1.0f);
+        spread("leave_taken", leave_taken);
+        time("regain_s", regain_s);
         spread("leave_composure", leave_composure);
         read("leave_fear", leave_fear, 0.0f, 0.95f);
         metres("rally_radius_m", rally_radius_m);
@@ -158,12 +160,15 @@ private:
     bool must_leave() const {
         // Группа огня уходит последней: сначала прикрывает тех, кто отходит.
         if (goal_.kind == OrderKind::Cover && plan_.attack_since >= 0 && past_s(plan_.attack_since) > n_.cover_leave_s) return true;
-        if (goal_.risk == RiskLimit::AtAnyCost || is_calm()) return false;
+        if (goal_.risk == RiskLimit::AtAnyCost || (goal_.kind != OrderKind::Take && is_calm())) return false;
         const auto lost = std::ranges::count_if(in_.squad.members, [&](FighterId id) {
             const Contact* known = contact_of(in_.knowledge, id);
             return known && known->condition && *known->condition != Condition::Active;
         });
-        const float limit = n_.leave_losses * factor(in_.character.composure, n_.leave_composure) * (1.0f - n_.leave_fear * in_.state.fear);
+        // Уже в окопе: уходить назад по полю хуже, чем держаться.
+        const float held = goal_.kind == OrderKind::Take && is_taken() ? n_.leave_taken : 1.0f;
+        const float limit = held * n_.leave_losses * factor(in_.character.composure, n_.leave_composure) * (1.0f - n_.leave_fear * in_.state.fear);
+        if (goal_.kind == OrderKind::Hold && plan_.attack_since >= 0 && past_s(plan_.attack_since) > n_.regain_s) return true;
         if (static_cast<float>(lost) >= limit * static_cast<float>(people_.size())) return true;
         return goal_.kind == OrderKind::Take && plan_.attack_since >= 0 && past_s(plan_.attack_since) > n_.stall_s && !is_taken();
     }
@@ -369,11 +374,25 @@ private:
         if (plan_.place.empty()) {
             for (const auto& person : people_) plan_.place.push_back(person.value_or(goal_.place));
         }
+        // Враг ворвался: кому его видно, бьёт туда. Не выбили за regain_s: отходят.
+        const Contact* inside = nullptr;
+        for (const Contact& c : in_.knowledge.contacts) {
+            const bool here = is_known_foe(c) && !c.gone_since && !c.still_since && past_s(c.last_noticed) < n_.calm_s && flat_distance(c.last_position, goal_.place) <= n_.lift_m;
+            if (here && (!inside || c.last_noticed > inside->last_noticed)) inside = &c;
+        }
+        if (!inside) plan_.attack_since = -1;
+        else if (plan_.attack_since < 0) plan_.attack_since = in_.clock.tick;
+        const Vec3 up{0.0f, 0.0f, body_.at(Stance::Standing, true).eye_m};
         for (std::size_t i = 0; i < people_.size(); ++i) {
             const ToldOrder& told = plan_.told[i];
+            if (inside && people_[i] && terrain_.visibility({*people_[i] + up, inside->last_position + up}).visible) {
+                tell(i, cover(target_of(i, {inside->last_position})), OrderReason::PinEnemy);
+                continue;
+            }
             std::optional<Vec3> watch;
             if (told.at >= 0 && told.order.watch && foe_near(*told.order.watch)) watch = told.order.watch;
             else if (const Contact* enemy = nearest_enemy(plan_.place[i])) watch = enemy->last_position;
+            if (!watch && told.order.kind == OrderKind::Cover) watch = told.order.place;  // выбили: снова на свой пост
             if (watch) tell(i, {OrderKind::Hold, plan_.place[i], goal_.radius_m, goal_.risk, watch}, OrderReason::WatchThere);
         }
     }
@@ -573,9 +592,9 @@ public:
         : n_(numbers), reports_(numbers), terrain_(terrain), navigation_(navigation), body_(body) {}
 
     CommandResult command(const CommandInput& input) const override {
-        const std::optional<FighterId> commander = commander_of(input);
+        const std::optional<FighterId> commander = commander_of(reports_, input);
         if (commander == input.self.id) return Commander(n_, terrain_, navigation_, body_, input).command();
-        CommandResult result;
+        CommandResult result{input.plan, {}};
         if (commander) result.reports = report(reports_, input, *commander, result.plan.spoken);
         return result;
     }

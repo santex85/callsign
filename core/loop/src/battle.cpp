@@ -160,6 +160,7 @@ Battle::Battle(BattleSetup setup, Parts parts, const Catalog& catalog, LoopSetti
     inboxes_.resize(count);
     thoughts_.resize(count);
     plans_.resize(count);
+    voice_at_.resize(count, -1);
     moves_.resize(count);
     std::stable_sort(setup_.scripted_launches.begin(), setup_.scripted_launches.end(),
                      [](const ScriptedLaunch& a, const ScriptedLaunch& b) { return a.tick < b.tick; });
@@ -210,7 +211,7 @@ void Battle::deliver_events() {
     std::vector<const Event*> sounds;
     for (const Event& event : events_) {
         if (const auto* given = std::get_if<OrderGiven>(&event.body)) {
-            hear_order(*given);
+            hear_order(*given, *event.cause);
             continue;
         }
         if (const auto* given = std::get_if<ReportGiven>(&event.body)) {
@@ -242,7 +243,16 @@ bool Battle::hears(FighterId listener, Vec3 from, float radius_m) const {
 }
 
 // Не услышал: остаётся с прежним приказом и о новом не знает.
-void Battle::hear_order(const OrderGiven& given) {
+void Battle::hear_order(const OrderGiven& given, FighterId from) {
+    // Команду слышат все рядом, хотя сказана она одному: так отделение знает замысел, и есть кому заменить командира.
+    const std::size_t speaker = from.value;
+    for (const FighterId id : setup_.squads[*squad_of_[speaker]].members) {
+        if (id.value == speaker || !hears(id, given.from, given.audible_radius_m)) continue;
+        voice_at_[id.value] = clock_.tick;
+        Spoken own = std::move(plans_[id.value].spoken);
+        plans_[id.value] = plans_[speaker];
+        plans_[id.value].spoken = std::move(own);
+    }
     const std::size_t index = given.target.value;
     if (!hears(given.target, given.from, given.audible_radius_m)) return;
     minds_[index].order = given.order;
@@ -279,7 +289,7 @@ std::optional<CommandResult> Battle::command(std::size_t index, const Thought& t
     if (!squad_of_[index] || (clock_.tick + static_cast<Tick>(*squad_of_[index])) % settings_.command_ticks != 0) return std::nullopt;
     const Body& body = bodies_[index];
     return parts_.squad->command({clock_, RandomSource(setup_.seed, clock_.tick).stream(RandomUse::Squad, body.id), body,
-                                  minds_[index].character, thought.state, thought.knowledge, setup_.squads[*squad_of_[index]], plans_[index], signal_for(index)});
+                                  minds_[index].character, thought.state, thought.knowledge, setup_.squads[*squad_of_[index]], plans_[index], voice_at_[index], signal_for(index)});
 }
 
 // Закончил дело: решает, что дальше, не дожидаясь своей очереди. Три ограничения, чтобы не думать каждый шаг:

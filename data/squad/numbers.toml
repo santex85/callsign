@@ -37,6 +37,8 @@ soften_s = { value = 180, min = 0, max = 600, provisional = "столько по
 fire_s = { value = 120, min = 0, max = 600, provisional = "столько атака бьёт по окопам с края скрытого места, прежде чем подняться" }
 stall_s = { value = 600, min = 60, max = 1200, provisional = "столько рвётся вперёд, а цель не взята: атака не вышла, отход" }
 leave_losses = { value = 0.3, min = 0.1, max = 0.9, provisional = "средний командир отводит людей, когда выбыла такая доля отделения. В принятой сцене враг отошёл, потеряв троих из десяти" }
+leave_taken = { value = 2, min = 1, max = 3, provisional = "взяли окоп: готовы потерять во столько раз больше, прежде чем уйти" }
+regain_s = { value = 180, min = 30, max = 900, provisional = "враг в окопе, и за столько его не выбили: оборона отходит" }
 leave_composure = { value = 1.3, min = 1, max = 2, provisional = "хладнокровный тянет с отходом дольше" }
 leave_fear = { value = 0.5, min = 0, max = 0.9, provisional = "испуганный отходит раньше: настолько меньше потерь ему надо при полном страхе" }
 rally_radius_m = { value = 6, min = 3, max = 15, provisional = "насколько широко собираются, отойдя" }
@@ -49,6 +51,8 @@ cover_search_m = { value = 6, min = 2, max = 12, provisional = "укрытие �
 lane_m = { value = 5, min = 3, max = 10, provisional = "между соседями поперёк движения. В уставе США 10 м, но восьмерым это 70 м, а карта прототипа 100" }
 
 # --- Доклад командиру ---
+silence_s = { value = 30, min = 10, max = 120, provisional = "в атаке столько не слышит командира: считает, что того больше нет" }
+heir_s = { value = 10, min = 3, max = 60, provisional = "столько ждёт голоса следующего по старшинству" }
 say_s = { value = 2, min = 1, max = 5, provisional = "от «вижу» или «ранен» до слов. Потом ещё до секунды: говорят раз в секунду" }
 say_experience = { value = 1.5, min = 1, max = 3, provisional = "опытный докладывает быстрее" }
 report_fresh_s = { value = 5, min = 1, max = 15, provisional = "врага, которого не видел дольше этого, уже не докладывает" }
