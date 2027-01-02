@@ -234,6 +234,27 @@ public:
 
 // --- Отделение ---
 
+enum class SquadPhase : std::uint8_t { Advance, Cover, Bound };
+
+// Что командир кому сказал в последний раз.
+struct ToldOrder {
+    Order order;
+    Tick at = -1;  // -1: ещё ничего
+};
+
+// План в голове командира. Хранит его цикл, у каждого бойца свой: погиб командир, пропал и план.
+struct SquadPlan {
+    SquadPhase phase = SquadPhase::Advance;
+    Tick since = 0;          // с какого шага длится phase
+    Tick enemy_known = -1;   // когда в последний раз знал о враге, -1: не знал
+    std::uint8_t moving = 0;  // какая половина делает рывок сейчас или сделает следующей
+    Vec3 start;               // откуда считать полосы движения
+    Vec3 aim;                 // куда велел прикрывать
+    std::vector<std::uint8_t> half;  // половина каждого по порядку SquadSpec::members, пусто: не делил
+    std::vector<float> lane_m;       // его полоса: насколько правее прямой от start к цели
+    std::vector<ToldOrder> told;
+};
+
 // Только то, что знает сам боец, и состав отделения. Мира здесь нет намеренно, как и у решения.
 struct CommandInput {
     Clock clock;
@@ -243,14 +264,20 @@ struct CommandInput {
     const FighterState& state;
     const Knowledge& knowledge;
     const SquadSpec& squad;
+    const SquadPlan& plan;  // каким он вернул его в прошлый раз
+};
+
+struct CommandResult {
+    SquadPlan plan;
+    std::vector<OrderGiven> orders;
 };
 
 // Цикл раз в секунду спрашивает каждого бойца отделения, который в строю. Командир ли он сейчас, решает эта часть
-// по тому, что он знает о старших. Не командир: пустой ответ.
+// по тому, что он знает о старших. Не командир: пустой план и ни одного приказа.
 class SquadPart {
 public:
     virtual ~SquadPart() = default;
-    virtual std::vector<OrderGiven> command(const CommandInput& input) const = 0;
+    virtual CommandResult command(const CommandInput& input) const = 0;
 };
 
 // --- Действия ---
