@@ -246,9 +246,12 @@ assert.ok(battle.obeys(number('А'), second(5)) && !battle.obeys(number('Б'), s
   assert.deepEqual([covering(40, 60), covering(60, 70), covering(60, 90), covering(60, 161)], [false, true, true, false]);
 }
 assert.equal(battle.insteadText([number('Б'), number('Г')], second(62)), 'Б «Слежу за полем поверх края»; Г «Сейчас взорвётся, прячусь»');
-const orders = list => list.filter(h => /^(Приказал|Теперь командует)/.test(h.text)).map(h => [battle.clock(h.tick), battle.fighters[h.who].name, h.start]);
-assert.deepEqual(orders(important), [['0:24', 'Противник 1', 'Приказал: прикрывать'], ['0:26', 'Противник 1', 'Приказал: рывок'],
-  ['0:28', 'А', 'Приказал: прикрывать'], ['1:01', 'А', 'Приказал: рывок'], ['1:22', 'Противник 1', 'Приказал: отойти'], ['1:30', 'А', 'Приказал: идти к месту']]);
+const orders = list => list.filter(h => /^(Приказал|Теперь командует)/.test(h.text));
+// Командир думает раз в секунду: говорит не позже чем через секунду после расписанного времени, слышат через шаг.
+const planned = [[24, 'Противник 1', 'Приказал: прикрывать'], [26, 'Противник 1', 'Приказал: рывок'], [28, 'А', 'Приказал: прикрывать'],
+  [61, 'А', 'Приказал: рывок'], [82, 'Противник 1', 'Приказал: отойти'], [90, 'А', 'Приказал: идти к месту']];
+assert.deepEqual(orders(important).map(h => [battle.fighters[h.who].name, h.start]), planned.map(([, who, text]) => [who, text]));
+orders(important).forEach((h, k) => assert.ok(h.tick > second(planned[k][0]) && h.tick <= second(planned[k][0] + 1), h.text + ', шаг ' + h.tick));
 
 // Сменился командир: в строю, но далеко, приказа не услышал. Бой без отделений показывается как раньше.
 {
