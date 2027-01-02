@@ -77,7 +77,28 @@ struct OrderGiven {
     OrderReason reason = OrderReason::None;
 };
 
-using EventBody = std::variant<ShotFired, NearMiss, Hit, Explosion, Sound, SelfAid, FlareLit, OrderGiven>;
+// О чём докладывают. Новые добавлять в конец: номера лежат в записях боёв.
+enum class ReportKind : std::uint8_t {
+    Enemy,    // «враг там»
+    Wounded,  // «я ранен»
+    LowAmmo,  // «мало патронов»
+};
+
+// Доклад голосом одному бойцу, командиру. Это мнение говорящего, в нём те же ошибки, что у него в голове.
+// Доходит по тем же правилам, что и приказ.
+struct ReportGiven {
+    FighterId target;
+    FighterId speaker;  // своего узнают по голосу
+    ReportKind kind = ReportKind::Enemy;
+    Vec3 place;  // где враг, а в докладе о себе где он сам
+    float place_error_m = 0.0f;
+    float confidence = 0.0f;
+    std::optional<Vec3> moved_from;  // где говорящий называл этого же врага раньше
+    Vec3 from;                       // где стоял говорящий
+    float audible_radius_m = 0.0f;
+};
+
+using EventBody = std::variant<ShotFired, NearMiss, Hit, Explosion, Sound, SelfAid, FlareLit, OrderGiven, ReportGiven>;
 
 // Событие с настоящим виновником. Виновника видит журнал, бойцам цикл отдаёт только body.
 struct Event {
@@ -91,6 +112,7 @@ inline std::optional<FighterId> event_target(const EventBody& body) {
     if (const auto* hit = std::get_if<Hit>(&body)) return hit->target;
     if (const auto* aid = std::get_if<SelfAid>(&body)) return aid->target;
     if (const auto* given = std::get_if<OrderGiven>(&body)) return given->target;
+    if (const auto* report = std::get_if<ReportGiven>(&body)) return report->target;
     return std::nullopt;
 }
 

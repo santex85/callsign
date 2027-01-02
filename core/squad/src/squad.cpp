@@ -9,6 +9,7 @@
 
 #include "callsign/contracts/body_shape.hpp"
 #include "callsign/contracts/formulas.hpp"
+#include "reports.hpp"
 
 namespace callsign {
 namespace {
@@ -48,9 +49,7 @@ struct Numbers {
     }
 };
 
-float flat_distance(Vec3 a, Vec3 b) { return std::hypot(a.x - b.x, a.y - b.y); }
-
-// Один взгляд командира на своё отделение.
+// Один взгляд командира на своё отделение. Спрашивать только того, кто командует.
 class Commander {
 public:
     Commander(const Numbers& numbers, const Terrain& terrain, const Navigation& navigation, const BodyShapes& body, const CommandInput& input)
@@ -59,8 +58,9 @@ public:
     }
 
     CommandResult command() {
-        if (!is_commander() || goal_.kind != OrderKind::Take) return {};
+        if (goal_.kind != OrderKind::Take) return {};
         if (in_.state.fear_stage == FearStage::Apathetic) return {std::move(plan_), {}};
+        plan_.spoken = {};
         plan_.told.resize(people_.size());
         const Contact* enemy = nearest_enemy();
         if (enemy) plan_.enemy_known = in_.clock.tick;
@@ -72,28 +72,12 @@ public:
 private:
     float past_s(Tick since) const { return static_cast<float>(in_.clock.tick - since) * in_.clock.dt(); }
 
-    const Contact* contact_of(FighterId id) const {
-        const auto& all = in_.knowledge.contacts;
-        const auto found = std::ranges::find_if(all, [&](const Contact& c) { return c.subject == id; });
-        return found == all.end() ? nullptr : &*found;
-    }
-
     // Пусто: о нём ничего не помнит или знает, что он выбыл.
     std::optional<Vec3> where_is(FighterId id) const {
         if (id == in_.self.id) return in_.self.pose.position;
-        const Contact* known = contact_of(id);
+        const Contact* known = contact_of(in_.knowledge, id);
         if (!known || (known->condition && *known->condition != Condition::Active)) return std::nullopt;
         return known->last_position;
-    }
-
-    // Старший, которого боец просто не видит, для него жив и командует.
-    bool is_commander() const {
-        for (const FighterId id : in_.squad.members) {
-            if (id == in_.self.id) return true;
-            const Contact* senior = contact_of(id);
-            if (!senior || !senior->condition || *senior->condition == Condition::Active) return false;
-        }
-        return false;
     }
 
     // Кто шумит, но неизвестно чей, врагом не считается, пока не стреляет в самого командира издали от своих.
@@ -273,12 +257,19 @@ private:
 class Squad final : public SquadPart {
 public:
     Squad(const Terrain& terrain, const Navigation& navigation, const BodyShapes& body, const ParameterTable& numbers)
-        : n_(numbers), terrain_(terrain), navigation_(navigation), body_(body) {}
+        : n_(numbers), reports_(numbers), terrain_(terrain), navigation_(navigation), body_(body) {}
 
-    CommandResult command(const CommandInput& input) const override { return Commander(n_, terrain_, navigation_, body_, input).command(); }
+    CommandResult command(const CommandInput& input) const override {
+        const std::optional<FighterId> commander = commander_of(input);
+        if (commander == input.self.id) return Commander(n_, terrain_, navigation_, body_, input).command();
+        CommandResult result;
+        if (commander) result.reports = report(reports_, input, *commander, result.plan.spoken);
+        return result;
+    }
 
 private:
     Numbers n_;
+    ReportNumbers reports_;
     const Terrain& terrain_;
     const Navigation& navigation_;
     BodyShapes body_;

@@ -158,7 +158,7 @@ private:
                 mark.place = body.position;
                 mark.detail = rounded(static_cast<float>(film_.catalog.flares.at(body.type.value).numbers.at("burn_time_s").value),
                                       film_.ticks_per_second);
-            } else if constexpr (std::is_same_v<T, OrderGiven>) {
+            } else if constexpr (std::is_same_v<T, OrderGiven> || std::is_same_v<T, ReportGiven>) {
                 mark.kind = Happening::Voice;
                 mark.place = body.from;
             } else {

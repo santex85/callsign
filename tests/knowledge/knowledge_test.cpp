@@ -783,3 +783,93 @@ TEST_CASE("в бою каждая сторона считает угрозой �
     CHECK(degrees_between(ending.ours.threats[0].direction, north) < 1.0f);
     CHECK(degrees_between(ending.theirs.threats[0].direction, south) < 1.0f);
 }
+
+// --- Доклады своих ---
+
+namespace {
+
+HeardReport told(Vec3 place, float error, std::optional<Vec3> moved_from = std::nullopt) {
+    return {FighterId{3}, ReportKind::Enemy, place, error, 1.0f, moved_from};
+}
+HeardReport about_self(ReportKind kind, Vec3 place) { return {FighterId{3}, kind, place, 0.0f, 1.0f, std::nullopt}; }
+
+}  // namespace
+
+TEST_CASE("о враге узнал со слов: помнит с ошибкой докладчика, не узнаёт в лицо и не думает, что стреляли в него") {
+    Head head;
+    head.feel({told({0, 60, 0}, 8.0f)});
+    REQUIRE(head.known.contacts.size() == 1);
+    const Contact& contact = head.known.contacts[0];
+    CHECK(contact.side == Side::Theirs);
+    CHECK_FALSE(contact.subject);
+    CHECK_FALSE(contact.fired_at_me);
+    CHECK(contact.last_position == Vec3{0, 60, 0});
+    CHECK(contact.position_error_m == 8.0f);
+    CHECK(contact.confidence == static_cast<float>(numbers().at("sure_told").value));
+    REQUIRE(head.threats(shooter).size() == 1);
+    CHECK(head.threats(shooter)[0].source == contact.last_position);
+
+    head.wait(60.0);
+    CHECK(head.known.contacts[0].confidence < 0.6f);
+    head.feel({enemy(7, {3, 62, 0})});  // увидел сам: это он и есть
+    REQUIRE(head.known.contacts.size() == 1);
+    CHECK(head.known.contacts[0].subject == FighterId{7});
+    CHECK(head.known.contacts[0].position_error_m == 1.0f);
+
+    Head theirs;
+    theirs.side = Side::Theirs;
+    theirs.feel({told({0, 60, 0}, 8.0f)});
+    CHECK(theirs.known.contacts.at(0).side == Side::Ours);
+}
+
+TEST_CASE("двое доложили об одном враге: он один. О врагах в разных местах: их двое") {
+    Head head;
+    head.feel({told({0, 60, 0}, 4.0f), told({4, 62, 0}, 4.0f)});
+    CHECK(head.known.contacts.size() == 1);
+    head.feel({told({40, 60, 0}, 4.0f)});
+    CHECK(head.known.contacts.size() == 2);
+}
+
+TEST_CASE("враг перебежал: командир переносит того же, а не заводит второго") {
+    Head head;
+    head.feel({told({0, 60, 0}, 2.0f)});
+    head.wait(6.0);
+    head.feel({told({30, 60, 0}, 2.0f, Vec3{0, 60, 0})});
+    REQUIRE(head.known.contacts.size() == 1);
+    CHECK(head.known.contacts[0].last_position == Vec3{30, 60, 0});
+    head.feel({told({-40, 60, 0}, 2.0f)});  // а про этого раньше не говорили
+    CHECK(head.known.contacts.size() == 2);
+}
+
+TEST_CASE("кого видит сам, того слова не сдвинут") {
+    Head head;
+    head.feel({enemy(7, {0, 60, 0}), told({3, 60, 0}, 4.0f)});
+    REQUIRE(head.known.contacts.size() == 1);
+    CHECK(head.known.contacts[0].last_position == Vec3{0, 60, 0});
+    head.feel({enemy(7, {0, 60, 0}), told({30, 60, 0}, 2.0f, Vec3{0, 60, 0})});
+    CHECK(head.known.contacts.size() == 2);
+    CHECK(head.known.contacts[0].last_position == Vec3{0, 60, 0});
+}
+
+TEST_CASE("свой доложил, что ранен или без патронов: командир помнит, кто и когда, и что тот жив") {
+    Head head;
+    SeenFighter mate = enemy(3, {5, 5, 0});
+    mate.side = Side::Ours;
+    mate.condition = Condition::Incapacitated;
+    head.feel({mate});
+    head.wait(3.0);
+    head.feel({about_self(ReportKind::Wounded, {9, 5, 0})});
+    REQUIRE(head.known.contacts.size() == 1);
+    CHECK(head.known.contacts[0].said_wounded == head.tick);
+    CHECK_FALSE(head.known.contacts[0].said_low_ammo);
+    CHECK(head.known.contacts[0].condition == Condition::Active);
+    CHECK(head.known.contacts[0].last_position == Vec3{9, 5, 0});
+    CHECK(head.known.threats.empty());
+
+    Head forgot;  // говорящего он уже не помнил, но узнал по голосу
+    forgot.feel({about_self(ReportKind::LowAmmo, {9, 5, 0})});
+    REQUIRE(forgot.known.contacts.size() == 1);
+    CHECK(forgot.known.contacts[0].subject == FighterId{3});
+    CHECK(forgot.known.contacts[0].side == Side::Ours);
+    CHECK(forgot.known.contacts[0].said_low_ammo == forgot.tick);
+}

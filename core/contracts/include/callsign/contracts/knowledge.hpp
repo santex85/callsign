@@ -46,7 +46,17 @@ struct SeenFlare {
     float age_s = 0.0f;  // ноль: вспыхнула только что
 };
 
-using Percept = std::variant<SeenFighter, HeardSound, FeltDanger, SeenFlare>;
+// Свой доложил голосом. Поля те же, что в ReportGiven.
+struct HeardReport {
+    FighterId speaker;
+    ReportKind kind = ReportKind::Enemy;
+    Vec3 place;
+    float place_error_m = 0.0f;
+    float confidence = 0.0f;
+    std::optional<Vec3> moved_from;
+};
+
+using Percept = std::variant<SeenFighter, HeardSound, FeltDanger, SeenFlare, HeardReport>;
 
 // Что боец помнит о другом человеке.
 struct Contact {
@@ -61,6 +71,8 @@ struct Contact {
     std::optional<Stance> stance;        // каким видел в последний раз. Пусто: только слышал
     std::optional<Tick> fired_at_me = {};  // когда в последний раз пуля с его стороны прошла вплотную или попала
     std::optional<Tick> still_since = {};  // с какого шага лежит, не шевелится и не стреляет. Пусто: подаёт признаки жизни или состояние понятно
+    std::optional<Tick> said_wounded = {};   // когда этот свой в последний раз доложил, что ранен
+    std::optional<Tick> said_low_ammo = {};  // и что у него мало патронов
 };
 
 // Место, которое боец знает, даже если сейчас его не видит: свой окоп, пройденный путь.

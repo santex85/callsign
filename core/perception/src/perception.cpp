@@ -157,7 +157,7 @@ public:
     }
 
 private:
-    // --- Почувствовал ---
+    // --- Почувствовал и выслушал ---
 
     void feel(const PerceptionInput& in, Random& random, std::vector<Percept>& result) const {
         for (const EventBody& event : in.own_events) {
@@ -166,6 +166,8 @@ private:
                                             miss->distance_m});
             } else if (const auto* hit = std::get_if<Hit>(&event)) {
                 result.push_back(FeltDanger{hit->weapon, blurred(hit->travel_direction * -1.0f, n_.felt_error, random), n_.felt_error, 0.0f});
+            } else if (const auto* told = std::get_if<ReportGiven>(&event)) {
+                result.push_back(HeardReport{told->speaker, told->kind, told->place, told->place_error_m, told->confidence, told->moved_from});
             }
         }
     }

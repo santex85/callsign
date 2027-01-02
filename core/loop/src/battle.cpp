@@ -76,12 +76,25 @@ std::vector<std::optional<std::size_t>> squads_by_fighter(const BattleSetup& set
     return result;
 }
 
-// Командир приказывает только своему отделению.
+// Приказывают и докладывают только своему отделению.
+void check_target(FighterId target, const SquadSpec& squad, const std::string& what) {
+    if (std::ranges::find(squad.members, target) == squad.members.end()) {
+        throw std::logic_error(what + " бойцу " + std::to_string(target.value) + ", а он не из этого отделения");
+    }
+}
+
+void check_report(const ReportGiven& given, FighterId speaker, const SquadSpec& squad) {
+    check_target(given.target, squad, "доклад");
+    if (given.speaker != speaker || given.target == speaker) throw std::logic_error("докладывают от своего имени и не себе");
+    if (!is_finite(given.place) || !std::isfinite(given.place_error_m) || !std::isfinite(given.confidence) ||
+        (given.moved_from && !is_finite(*given.moved_from))) {
+        throw std::logic_error("в докладе бойцу " + std::to_string(given.target.value) + " не число");
+    }
+}
+
 void check_order(const OrderGiven& given, const SquadSpec& squad) {
     const std::string target = std::to_string(given.target.value);
-    if (std::ranges::find(squad.members, given.target) == squad.members.end()) {
-        throw std::logic_error("приказ бойцу " + target + ", а он не из этого отделения");
-    }
+    check_target(given.target, squad, "приказ");
     if (!is_finite(given.order.place) || !std::isfinite(given.order.radius_m)) throw std::logic_error("место в приказе бойцу " + target + " не число");
 }
 
@@ -199,6 +212,10 @@ void Battle::deliver_events() {
             hear_order(*given);
             continue;
         }
+        if (const auto* given = std::get_if<ReportGiven>(&event.body)) {
+            if (hears(given->target, given->from, given->audible_radius_m)) inboxes_[given->target.value].own_events.push_back(*given);
+            continue;
+        }
         if (const auto target = event_target(event.body)) inboxes_.at(target->value).own_events.push_back(event.body);
         if (std::holds_alternative<Sound>(event.body)) sounds.push_back(&event);
     }
@@ -217,12 +234,16 @@ void Battle::deliver_events() {
     });
 }
 
-// Не разобрал слов: остаётся с прежним приказом и о новом не знает.
+// Разобрал ли слова.
+bool Battle::hears(FighterId listener, Vec3 from, float radius_m) const {
+    const Body& body = bodies_.at(listener.value);
+    return body.condition == Condition::Active && length(body.pose.position - from) <= radius_m;
+}
+
+// Не услышал: остаётся с прежним приказом и о новом не знает.
 void Battle::hear_order(const OrderGiven& given) {
     const std::size_t index = given.target.value;
-    const Body& body = bodies_.at(index);
-    const Vec3 apart = body.pose.position - given.from;
-    if (body.condition != Condition::Active || !(length(apart) <= given.audible_radius_m)) return;
+    if (!hears(given.target, given.from, given.audible_radius_m)) return;
     minds_[index].order = given.order;
     inboxes_[index].own_events.push_back(given);
 }
@@ -553,6 +574,10 @@ void Battle::apply() {
                 check_order(given, setup_.squads[*squad_of_[i]]);
                 events_.push_back({bodies_[i].id, given});
             }
+            for (const ReportGiven& given : command->reports) {
+                check_report(given, bodies_[i].id, setup_.squads[*squad_of_[i]]);
+                events_.push_back({bodies_[i].id, given});
+            }
         }
         if (!moves_[i].acts) continue;
         Body& body = bodies_[i];
@@ -613,9 +638,9 @@ std::uint64_t Battle::digest() const {
         }
         for (const Threat& threat : m.threats) d.all(threat.type, threat.direction, threat.direction_error_rad);
     }
-    // Пока командир молчит, бой тот же, что без отделений.
+    // Пока все в отделении молчат, бой тот же, что без отделений.
     for (std::size_t i = 0; i < plans_.size(); ++i) {
-        if (!plans_[i].told.empty()) d.all(i, plans_[i]);
+        if (!plans_[i].told.empty() || plans_[i].spoken.rounds_at_first) d.all(i, plans_[i]);
     }
     return d.value();
 }

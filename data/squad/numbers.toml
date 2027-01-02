@@ -34,3 +34,12 @@ bound_least_m = { value = 5, min = 2, max = 10, provisional = "рывок кор
 landing_m = { value = 2, min = 1.5, max = 5, provisional = "ближе этого к точке рывка боец уже на месте" }
 cover_search_m = { value = 6, min = 2, max = 12, provisional = "укрытие для рывка ищет не дальше этого от точки" }
 lane_m = { value = 5, min = 3, max = 10, provisional = "между соседями поперёк движения. В уставе США 10 м, но восьмерым это 70 м, а карта прототипа 100" }
+
+# --- Доклад командиру ---
+say_s = { value = 2, min = 1, max = 5, provisional = "от «вижу» или «ранен» до слов. Потом ещё до секунды: говорят раз в секунду" }
+say_experience = { value = 1.5, min = 1, max = 3, provisional = "опытный докладывает быстрее" }
+report_fresh_s = { value = 5, min = 1, max = 15, provisional = "врага, которого не видел дольше этого, уже не докладывает" }
+report_moved_m = { value = 10, min = 5, max = 30, provisional = "враг ушёл от названного места дальше этого: называет новое" }
+report_moved_s = { value = 5, min = 2, max = 30, provisional = "но об одном и том же враге не чаще этого" }
+report_again_s = { value = 60, min = 20, max = 180, provisional = "столько ждёт и повторяет то же самое: вдруг не услышали" }
+low_ammo_share = { value = 0.25, min = 0.1, max = 0.5, provisional = "осталась такая доля патронов от того, с чем начал: пора сказать" }

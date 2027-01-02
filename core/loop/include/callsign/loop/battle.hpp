@@ -135,6 +135,7 @@ private:
     };
 
     void deliver_events();
+    bool hears(FighterId listener, Vec3 from, float radius_m) const;
     void hear_order(const OrderGiven& given);
     std::optional<CommandResult> command(std::size_t index, const Thought& thought) const;
     Thought notice(std::size_t index) const;
