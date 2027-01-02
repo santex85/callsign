@@ -45,7 +45,7 @@ struct Numbers {
     float half_confidence_s, forget_below, review_s, spread_mps, spread_max_m, spread_observation_factor;
     float match_sigma, heard_range_error, turn, flare_error, same_direction, same_danger;
     float sure_seen, sure_flash, sure_heard, sure_felt;
-    float clearer, unknown_share, nerves_factor, sharp_rise, warning_experience, close_m, newcomer_share, familiar_radius_m;
+    float looks_limit, unknown_share, nerves_factor, sharp_rise, warning_experience, close_m, newcomer_share, familiar_radius_m;
     std::size_t enemies, friends, threats;
 
     explicit Numbers(const ParameterTable& table) {
@@ -66,7 +66,7 @@ struct Numbers {
         sure_flash = get("sure_flash");
         sure_heard = get("sure_heard");
         sure_felt = get("sure_felt");
-        clearer = get("clearer");
+        looks_limit = get("looks_limit");
         unknown_share = get("unknown_share");
         nerves_factor = get("nerves_factor");
         sharp_rise = get("sharp_rise");
@@ -117,9 +117,6 @@ float angle_between(Vec3 a, Vec3 b) {
 
 // Во сколько раз расхождение больше обычной ошибки двух мнений.
 float misfit(float apart, float error_a, float error_b) { return apart / std::max(std::hypot(error_a, error_b), 0.001f); }
-
-// Насколько ясно, чей он: 0 не понять, 1 почти наверняка.
-float clarity(std::optional<float> looks_own) { return std::abs(2.0f * looks_own.value_or(0.5f) - 1.0f); }
 
 float weight(const Threat& threat) { return threat.danger * threat.confidence; }
 
@@ -339,8 +336,8 @@ private:
             if (subject && !stranger) contact.subject = subject;
             if (clear) contact.side = seen.side;
             if (contact.side) contact.looks_own.reset();
-            // Первое впечатление держится, пока не разглядит заметно лучше: сколько ни смотри оттуда же, яснее не станет.
-            else if (seen.looks_own && clarity(seen.looks_own) >= clarity(contact.looks_own) + n_.clearer) contact.looks_own = seen.looks_own;
+            // Каждый новый признак прибавляет уверенности или разубеждает. Но издалека наверняка не узнать.
+            else if (seen.looks_own) contact.looks_own = std::clamp(together(contact.looks_own.value_or(0.5f), *seen.looks_own), n_.looks_limit, 1.0f - n_.looks_limit);
             // Человека видит на месте. Вспышка уточняет место, только если прежнее было хуже.
             if (clear || !seen.firing || seen.position_error_m < contact.position_error_m) {
                 contact.last_position = seen.position;
