@@ -91,7 +91,7 @@ CALLSIGN_FIELDS(Order, kind, place, radius_m, risk)
 CALLSIGN_FIELDS(Threat, type, direction, direction_error_rad, source, confidence, time_to_react_s, danger, saved_by,
                 can_respond)
 CALLSIGN_FIELDS(Contact, id, subject, side, last_position, position_error_m, confidence, last_noticed, condition,
-                stance, fired_at_me, still_since)
+                stance, fired_at_me, still_since, looks_own)
 CALLSIGN_FIELDS(FamiliarArea, center, radius_m)
 CALLSIGN_FIELDS(Knowledge, contacts, threats, familiar, next_contact_id)
 CALLSIGN_FIELDS(Action, kind, target, stance, target_stance)

@@ -400,6 +400,49 @@ TEST_CASE("издалека не понять, свой ли это") {
     CHECK(far > 0);
 }
 
+TEST_CASE("чем дальше, тем меньше уверен, свой ли это, и тем чаще ошибается") {
+    Stage stage;
+    stage.map = make_flat_map(100.0f, 400.0f);
+    for (const Side side : {Side::Ours, Side::Theirs}) {
+        for (int i = 0; i < 4; ++i) stage.add({20.0f + 15.0f * static_cast<float>(i), 130, 0}, side);  // видимое расстояние около 120 м
+        for (int i = 0; i < 4; ++i) stage.add({20.0f + 15.0f * static_cast<float>(i), 190, 0}, side);  // около 180 м
+    }
+    struct Guess {
+        int right = 0, all = 0;
+        float sure = 0.0f;
+    } near, far;
+    for (const SeenFighter& each : stage.all<SeenFighter>(20000)) {
+        const Body& body = stage.bodies[each.subject->value];
+        CHECK_FALSE(each.side.has_value());
+        REQUIRE(each.looks_own.has_value());
+        Guess& guess = body.pose.position.y < 150.0f ? near : far;
+        ++guess.all;
+        guess.right += (*each.looks_own > 0.5f) == (body.side == Side::Ours) ? 1 : 0;
+        guess.sure += std::max(*each.looks_own, 1.0f - *each.looks_own);
+    }
+    REQUIRE(near.all > 1000);
+    REQUIRE(far.all > 1000);
+    CHECK(near.sure / static_cast<float>(near.all) > far.sure / static_cast<float>(far.all) + 0.1f);
+    for (const Guess& guess : {near, far}) {
+        CHECK(guess.right < guess.all);
+        CHECK(std::abs(static_cast<float>(guess.right) - guess.sure) / static_cast<float>(guess.all) < 0.04f);
+    }
+}
+
+TEST_CASE("наблюдательный узнаёт своего дальше рассеянного") {
+    Stage stage;
+    stage.map = make_flat_map(100.0f, 400.0f);
+    stage.add({50, 120, 0}, Side::Ours);
+    const auto knows = [&](float observation) {
+        stage.character.observation = observation;
+        const auto seen = stage.all<SeenFighter>(1000);
+        REQUIRE_FALSE(seen.empty());
+        return std::all_of(seen.begin(), seen.end(), [](const SeenFighter& each) { return each.side == Side::Ours && !each.looks_own; });
+    };
+    CHECK(knows(1.0f));
+    CHECK_FALSE(knows(0.0f));
+}
+
 TEST_CASE("раненый и убитый издалека не отличаются от залёгшего") {
     for (const Condition truth : {Condition::Active, Condition::Incapacitated, Condition::Dead}) {
         for (const float distance : {8.0f, 60.0f}) {
@@ -595,6 +638,7 @@ TEST_CASE("неверные числа не принимаются") {
     CHECK_THROWS_AS(with("notice_200m_s", 1.0), std::invalid_argument);
     CHECK_THROWS_AS(with("blind_half_angle_deg", 30.0), std::invalid_argument);
     CHECK_THROWS_AS(with("full_sight_lux", 0.001), std::invalid_argument);
+    CHECK_THROWS_AS(with("side_guess_m", 50.0), std::invalid_argument);
     CHECK_THROWS_AS(make_perception(*land, catalog().body, {}), std::out_of_range);
     CHECK_THROWS_AS(make_perception(*land, {}, numbers()), std::invalid_argument);
     CHECK(number("sight_limit_m") == 400.0f);

@@ -25,6 +25,7 @@ sure_heard = { value = 0.7, min = 0.3, max = 0.9, provisional = "только с
 sure_felt = { value = 0.9, min = 0.7, max = 1, provisional = "пролетело рядом или попало: прикидка" }
 
 # Как оценивает
+clearer = { value = 0.15, min = 0.05, max = 0.5, provisional = "насколько яснее надо разглядеть человека, чтобы передумать, свой он или чужой: прикидка" }
 unknown_share = { value = 0.5, min = 0.2, max = 1, provisional = "доля опасности, если непонятно, свой это или чужой: прикидка" }
 nerves_factor = { value = 1.5, min = 1, max = 3, provisional = "во сколько раз она больше у самого нервного и меньше у самого хладнокровного: прикидка" }
 warning_experience = { value = 0.25, min = 0.1, max = 0.5, provisional = "с такого опыта знает, сколько осталось до взрыва после свиста мины: прикидка" }

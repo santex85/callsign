@@ -29,8 +29,9 @@ bool same(const std::vector<Wound>& a, const std::vector<Wound>& b) {
 }
 
 // Кто, чья сторона, x, y, ошибка места, уверенность, когда замечен, состояние, поза. -1: боец не понял.
+// Если сторону не понял, но что-то разглядел, то ещё на сколько процентов похож на своего.
 std::vector<std::int64_t> numbers(const Contact& c) {
-    return {c.subject ? std::int64_t{c.subject->value} : -1,
+    std::vector<std::int64_t> all{c.subject ? std::int64_t{c.subject->value} : -1,
             c.side ? static_cast<int>(*c.side) : -1,
             centimeters(c.last_position.x),
             centimeters(c.last_position.y),
@@ -39,6 +40,8 @@ std::vector<std::int64_t> numbers(const Contact& c) {
             c.last_noticed,
             c.condition ? static_cast<int>(*c.condition) : -1,
             c.stance ? static_cast<int>(*c.stance) : -1};
+    if (c.looks_own) all.push_back(percent(*c.looks_own));
+    return all;
 }
 
 // Вид, направление, ошибка направления, уверенность, опасность, время в десятых, можно ли ответить,

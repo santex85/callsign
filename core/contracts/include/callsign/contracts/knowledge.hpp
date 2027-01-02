@@ -23,6 +23,7 @@ struct SeenFighter {
     std::optional<Stance> stance;  // пусто: позу не разглядел
     bool firing = false;
     std::optional<Condition> condition;  // пусто: не понял, в строю он, ранен или убит
+    std::optional<float> looks_own = {};  // side пусто, но что-то разглядел: 0 похож на чужого, 1 на своего. Бывает ошибкой
 };
 
 struct HeardSound {
@@ -61,6 +62,7 @@ struct Contact {
     std::optional<Stance> stance;        // каким видел в последний раз. Пусто: только слышал
     std::optional<Tick> fired_at_me = {};  // когда в последний раз пуля с его стороны прошла вплотную или попала
     std::optional<Tick> still_since = {};  // с какого шага лежит, не шевелится и не стреляет. Пусто: подаёт признаки жизни или состояние понятно
+    std::optional<float> looks_own = {};   // пока side пусто: на кого похож, 0 на чужого, 1 на своего. Пусто: не разглядел ничего
 };
 
 // Место, которое боец знает, даже если сейчас его не видит: свой окоп, пройденный путь.
