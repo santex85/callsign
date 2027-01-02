@@ -26,7 +26,7 @@ struct Numbers {
     float sharp_half_angle, blind_half_angle;
     float track_memory_s, track_interval_s, track_half_angle;
     std::size_t track_count, flash_count;
-    float side_known_m, condition_known_m, beside_m, range_error, side_error;
+    float side_known_m, side_guess_m, side_observation, condition_known_m, beside_m, range_error, side_error;
     float day_lux, light_power, full_sight_lux, starlight_lux, starlight_sight_m;
     float flash_noticed_day, flash_noticed_night, flash_foliage, flash_sight_m, flash_range_error;
     float awake_day_factor, fatigue_loss, observation_factor, false_alarms_per_min, false_alarm_near_m, false_alarm_far_m;
@@ -52,6 +52,8 @@ struct Numbers {
         flash_count = static_cast<std::size_t>(std::max(get("flash_count"), 0.0f));
         track_count = static_cast<std::size_t>(std::max(get("track_count"), 0.0f));
         side_known_m = get("side_known_m");
+        side_guess_m = get("side_guess_m");
+        side_observation = get("side_observation");
         condition_known_m = get("condition_known_m");
         beside_m = get("beside_m");
         range_error = get("range_error");
@@ -88,6 +90,8 @@ struct Numbers {
         check(notice_10m_s > 0.0f && notice_10m_s <= notice_100m_s && notice_100m_s <= notice_200m_s && notice_200m_s <= notice_300m_s,
               "дальнего нельзя замечать быстрее ближнего");
         check(sharp_half_angle < blind_half_angle, "sharp_half_angle_deg должен быть меньше blind_half_angle_deg");
+        check(side_known_m > 0.0f && side_known_m < side_guess_m && side_observation > 0.0f,
+              "side_guess_m должно быть больше side_known_m, side_observation больше нуля");
         check(starlight_lux > 0.0f && starlight_lux < full_sight_lux, "ночь должна быть темнее дня");
         check(starlight_sight_m > 0.0f && starlight_sight_m < 300.0f, "ночью нельзя видеть дальше, чем днём");
         check(still_factor > 0.0f && still_factor_night > 0.0f && moving_mps > 0.0f && track_interval_s > 0.0f &&
@@ -373,6 +377,18 @@ private:
                Vec3{target.way.x * (along - 1.0f) - target.way.y * across, target.way.y * (along - 1.0f) + target.way.x * across, 0.0f};
     }
 
+    // Свой или чужой. Вблизи видны повязка и форма: знает наверняка. Дальше видно хуже, и боец судит по обрывкам:
+    // чем дальше, тем меньше уверен и тем чаще ошибается. Ошибка честная: из тех, в ком уверен на 80%, верны 80%.
+    void recognise(bool own, Side side, float apparent, Random& random, SeenFighter& report) const {
+        if (apparent <= n_.side_known_m) {
+            report.side = side;
+            return;
+        }
+        if (apparent >= n_.side_guess_m) return;
+        const float sure = 0.5f + 0.5f * (n_.side_guess_m - apparent) / (n_.side_guess_m - n_.side_known_m);
+        report.looks_own = random.chance(sure) == own ? sure : 1.0f - sure;
+    }
+
     // Дорогое здесь это лучи. Поэтому сначала бросаем жребий так, будто цель вся на виду и освещена, и только
     // если он выпал, пускаем лучи и проверяем тот же жребий на настоящей вероятности. Ответ от этого не меняется.
     void look(const PerceptionInput& in, Vec3 eye, float attention, Random& random, std::vector<Percept>& result) const {
@@ -436,7 +452,7 @@ private:
             if (seen) {
                 report.subject = id;
                 report.stance = body.pose.stance;
-                if (apparent <= n_.side_known_m) report.side = body.side;
+                recognise(body.side == in.self.side, body.side, apparent / factor(in.character.observation, n_.side_observation), random, report);
             }
             // Кто стоит, движется или стреляет, тот точно в строю. Про лежащего неподвижно это видно только вблизи.
             const bool lies_still = body.pose.stance == Stance::Prone && length(body.velocity) < 0.01f;

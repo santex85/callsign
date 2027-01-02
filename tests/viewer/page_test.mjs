@@ -173,6 +173,9 @@ assert.ok(view(0, -1).wrong);
 assert.match(view(1, 2).text, /считает врагом\. Думает, что он убит, а он в строю/);
 assert.ok(!view(1, 2).wrong);
 assert.match(view(-1, -1, -1).text, /неизвестный: не понял, свой или чужой/);
+const guess = looksOwn => battle.contactView(flint, {subject: foe, side: -1, x: 0, y: 0, error: 1, confidence: 90, noticed: 0, condition: -1, looksOwn}, 0).text;
+assert.match(guess(20), /похож на врага, уверен на 80%/);
+assert.match(guess(70), /похож на своего, уверен на 70%/);
 
 // «Продолжает» только о деле, которое ещё шло.
 // Поза врага в памяти и поза цели, когда боец их знает.

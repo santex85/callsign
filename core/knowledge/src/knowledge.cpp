@@ -45,7 +45,7 @@ struct Numbers {
     float half_confidence_s, forget_below, review_s, spread_mps, spread_max_m, spread_observation_factor;
     float match_sigma, heard_range_error, turn, flare_error, same_direction, same_danger;
     float sure_seen, sure_flash, sure_heard, sure_felt;
-    float unknown_share, nerves_factor, sharp_rise, warning_experience, close_m, newcomer_share, familiar_radius_m;
+    float clearer, unknown_share, nerves_factor, sharp_rise, warning_experience, close_m, newcomer_share, familiar_radius_m;
     std::size_t enemies, friends, threats;
 
     explicit Numbers(const ParameterTable& table) {
@@ -66,6 +66,7 @@ struct Numbers {
         sure_flash = get("sure_flash");
         sure_heard = get("sure_heard");
         sure_felt = get("sure_felt");
+        clearer = get("clearer");
         unknown_share = get("unknown_share");
         nerves_factor = get("nerves_factor");
         sharp_rise = get("sharp_rise");
@@ -116,6 +117,9 @@ float angle_between(Vec3 a, Vec3 b) {
 
 // Во сколько раз расхождение больше обычной ошибки двух мнений.
 float misfit(float apart, float error_a, float error_b) { return apart / std::max(std::hypot(error_a, error_b), 0.001f); }
+
+// Насколько ясно, чей он: 0 не понять, 1 почти наверняка.
+float clarity(std::optional<float> looks_own) { return std::abs(2.0f * looks_own.value_or(0.5f) - 1.0f); }
 
 float weight(const Threat& threat) { return threat.danger * threat.confidence; }
 
@@ -334,6 +338,9 @@ private:
             Contact& contact = person.contact;
             if (subject && !stranger) contact.subject = subject;
             if (clear) contact.side = seen.side;
+            if (contact.side) contact.looks_own.reset();
+            // Первое впечатление держится, пока не разглядит заметно лучше: сколько ни смотри оттуда же, яснее не станет.
+            else if (seen.looks_own && clarity(seen.looks_own) >= clarity(contact.looks_own) + n_.clearer) contact.looks_own = seen.looks_own;
             // Человека видит на месте. Вспышка уточняет место, только если прежнее было хуже.
             if (clear || !seen.firing || seen.position_error_m < contact.position_error_m) {
                 contact.last_position = seen.position;
@@ -515,6 +522,13 @@ private:
             });
         }
 
+        // Непонятно кто: опасен наполовину, а нервному чудится враг. Похож на врага: опаснее, похож на своего: меньше.
+        float foe_share(const Contact& contact) const {
+            const float unknown = std::min(n_.unknown_share * std::pow(n_.nerves_factor, 1.0f - 2.0f * in_.character.composure), 1.0f);
+            const float foe = 1.0f - contact.looks_own.value_or(0.5f);
+            return foe < 0.5f ? unknown * 2.0f * foe : unknown + (1.0f - unknown) * (2.0f * foe - 1.0f);
+        }
+
         Threat threat_from(const Remembered& person, std::size_t k) const {
             const Kind& kind = m_.kinds_[m_.persons_[k]];
             const Contact& contact = person.contact;
@@ -526,8 +540,7 @@ private:
             threat.direction_error_rad = std::atan2(contact.position_error_m, distance);
             threat.source = contact.last_position;
             threat.confidence = contact.confidence;
-            // Непонятно кто: опасен наполовину, а нервному чудится враг.
-            const float share = contact.side ? 1.0f : std::min(n_.unknown_share * std::pow(n_.nerves_factor, 1.0f - 2.0f * in_.character.composure), 1.0f);
+            const float share = contact.side ? 1.0f : foe_share(contact);
             const float calm = kind.danger_at(Person, distance) * share;
             // Стрелял недавно: опаснее обычного, потом это проходит.
             const float extra = std::max(person.danger[k] - calm, 0.0f);

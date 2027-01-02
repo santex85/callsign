@@ -826,6 +826,76 @@ TEST_CASE("неопознанный похож на того, кто рядом 
     CHECK(wish(strict) < wish(loose));
 }
 
+TEST_CASE("разглядел не до конца: стрелять ли, зависит от уверенности и от самого бойца") {
+    Situation s;
+    SUBCASE("наша сторона") {}
+    SUBCASE("противник") { s.self.side = Side::Theirs; }
+    s.in_trench().enemy(50.0f);
+    Contact& who = s.knowledge.contacts.front();
+    who.side.reset();
+    s.doing(ActionKind::Peek, 3.0f, who.last_position, Stance::Standing, ActionPhase::Done);
+    const auto shoots = [&](float looks_own) {
+        who.looks_own = looks_own;
+        return share(s, ActionKind::Shoot);
+    };
+    CHECK(shoots(0.05f) > 0.8);
+    CHECK(shoots(0.45f) == 0.0);
+    CHECK(shoots(0.9f) == 0.0);
+    who.looks_own = 0.9f;
+    s.seed = 1;
+    const Decision held = s.decide();
+    CHECK(held.action.kind != ActionKind::Shoot);
+
+    const double usual = shoots(0.2f);
+    s.character.discipline = s.state.experience = 1.0f;
+    const double careful = shoots(0.2f);
+    s.character.discipline = s.state.experience = 0.0f;
+    const double hasty = shoots(0.2f);
+    CHECK(careful < hasty);
+    CHECK(careful <= usual);
+    CHECK(usual <= hasty);
+}
+
+TEST_CASE("разглядел не до конца: испуганному и нервному чудится враг, и причина названа") {
+    const auto doubt = [](float fear, float composure, std::optional<float> looks_own) {
+        Situation s;
+        s.in_trench().enemy(50.0f);
+        s.character.composure = composure;
+        s.state.fear = fear;
+        // Сам он не цель, стоит на линии к настоящему врагу: сомнение видно по весу довода.
+        Contact other;
+        other.subject = FighterId{3};
+        other.confidence = 1.0f;
+        other.last_position = s.self.pose.position + Vec3{0.0f, 30.0f, 0.0f};
+        other.looks_own = looks_own;
+        s.knowledge.contacts.push_back(other);
+        s.doing(ActionKind::Peek, 3.0f, s.knowledge.contacts.front().last_position, Stance::Standing, ActionPhase::Done);
+        const Decision d = s.decide();
+        const RejectedOption* shot = rejected(d, ActionKind::Shoot);
+        REQUIRE(shot);
+        return weight(shot->reason, Argument::Knowledge);
+    };
+    CHECK(doubt(0.8f, 0.0f, 0.8f) > doubt(0.8f, 1.0f, 0.8f) + 0.2f);
+    CHECK(doubt(0.0f, 0.0f, 0.8f) == doctest::Approx(doubt(0.0f, 1.0f, 0.8f)));
+    CHECK(doubt(0.8f, 0.0f, {}) == doctest::Approx(doubt(0.8f, 1.0f, {})));  // не видел вовсе: чудиться нечему
+}
+
+TEST_CASE("гранату в неопознанного не бросает, даже если тот похож на врага") {
+    Situation s;
+    s.in_trench().enemy(25.0f);
+    Contact& who = s.knowledge.contacts.front();
+    s.doing(ActionKind::Peek, 3.0f, who.last_position, Stance::Standing, ActionPhase::Done);
+    const auto considers = [&] {
+        const Decision d = s.decide();
+        return d.action.kind == ActionKind::ThrowGrenade || rejected(d, ActionKind::ThrowGrenade) != nullptr;
+    };
+    s.self.loadout.grenades = 1;
+    CHECK(considers());
+    who.side.reset();
+    who.looks_own = 0.05f;
+    CHECK_FALSE(considers());
+}
+
 TEST_CASE("неопознанный на линии огня или у места броска удерживает") {
     Situation s;
     s.in_trench().enemy(50.0f);

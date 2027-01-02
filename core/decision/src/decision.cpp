@@ -48,7 +48,7 @@ struct Numbers {
     float same_place_m, taken_m, same_target_m, danger_from, fresh_from, look_ahead_m, look_turn_m, blind_share, thrift_start;
     float suppression_busy, busy_covered, bandage_started, effort_start, effort_crawl, effort_covered, path_cost, path_keep;
     float head_known_from, rush_weight, rush_m, cover_bonus, rival_share, friends_stay, friend_known_from, friend_error_m;
-    float unknown_weight, unknown_discipline, unknown_experience, unknown_own, unknown_near, unknown_near_m, unknown_fired, fired_at_me_s;
+    float unknown_weight, unknown_discipline, unknown_experience, unknown_own, unknown_near, unknown_near_m, unknown_fired, unknown_fear, fired_at_me_s;
     float identify_weight, empty_m;
     std::size_t rejected_max;
 
@@ -185,6 +185,7 @@ struct Numbers {
         part("unknown_near", unknown_near);
         size("unknown_near_m", unknown_near_m);
         part("unknown_fired", unknown_fired);
+        part("unknown_fear", unknown_fear);
         size("fired_at_me_s", fired_at_me_s);
         weight("identify_weight", identify_weight);
         size("empty_m", empty_m);
@@ -717,20 +718,32 @@ const Tick since = in_.clock.tick - running_ticks();
     // Стреляет по нему самому: почти наверняка враг, хотя бывает и ошибка.
     float may_be_own(const Contact& c) const {
         if (c.side) return is_friend(c) ? 1.0f : 0.0f;
-        float own = n_.unknown_own;
+        float own = n_.unknown_own, unclear = 1.0f;
+        if (c.looks_own) {  // разглядел, но не до конца: испуганному и нервному чудится враг
+            own = *c.looks_own * (1.0f - n_.unknown_fear * unit(state_.fear) * (1.0f - unit(traits_.composure)));
+            unclear = 1.0f - std::abs(2.0f * *c.looks_own - 1.0f);
+        }
         float friend_m = n_.unknown_near_m, foe_m = n_.unknown_near_m;
         for (const Contact& other : in_.knowledge.contacts) {
             if (!other.side || other.confidence < n_.friend_known_from) continue;
             float& nearest = is_friend(other) ? friend_m : foe_m;
             nearest = std::min(nearest, flat_distance(other.last_position, c.last_position));
         }
-        own = unit(own + n_.unknown_near * (foe_m - friend_m) / n_.unknown_near_m);
+        own = unit(own + n_.unknown_near * unclear * (foe_m - friend_m) / n_.unknown_near_m);
         // Чья была пуля, он мог и ошибиться: уверенность проходит, сначала медленно. Кто с тех пор затих, тот, может быть, уже выбыл.
         if (c.fired_at_me && !c.still_since) {
             const float passed = unit(static_cast<float>(in_.clock.tick - *c.fired_at_me) * in_.clock.dt() / n_.fired_at_me_s);
             own *= n_.unknown_fired + (1.0f - n_.unknown_fired) * passed * passed;
         }
         return own;
+    }
+
+    // Сторону не разобрал, но больше похож на врага. По такому стрелять можно, а решится ли, зависит от бойца.
+    static bool seems_foe(const Contact& c) { return !c.side && c.looks_own && *c.looks_own < 0.5f; }
+
+    static const char* guess_about(const Contact& c) {
+        if (!c.looks_own) return "не понял, чей он";
+        return seems_foe(c) ? "похож на врага, но не уверен" : "похож на своего";
     }
 
     // Дисциплинированный и опытный без опознания не стреляет, остальные торопятся.
@@ -788,7 +801,7 @@ const Tick since = in_.clock.tick - running_ticks();
         const auto value = [&](const Target& t) { return weight * t.worth - caution() * t.doubt; };
         float nearest = std::numeric_limits<float>::max();
         for (const Contact& c : in_.knowledge.contacts) {
-            if (!is_foe(c) || out_of_action(c) || not_there(c)) continue;
+            if (!(is_foe(c) || (kind == ActionKind::Shoot && seems_foe(c))) || out_of_action(c) || not_there(c)) continue;
             const float worth = worth_of(c);
             if (worth <= 0.0f) continue;
             const bool safe = !endangers(c.last_position);
@@ -843,7 +856,7 @@ const Tick since = in_.clock.tick - running_ticks();
             option.add(Argument::Knowledge, -n_.forbid_weight * friends_there, friends_there > 0.5f ? "там свои" : "там могут быть свои");
         }
         const Contact* source = target ? target : contact_at(*guess->source);
-        if (source && !source->side) option.add(Argument::Knowledge, -caution() * may_be_own(*source), "не понял, чей он");
+        if (source && !source->side) option.add(Argument::Knowledge, -caution() * may_be_own(*source), guess_about(*source));
         const float unknown = unknown_in_line(source, option.action.target);
         option.add(Argument::Knowledge, -caution() * unknown, "там могут быть свои");
         option.doubt = unknown;

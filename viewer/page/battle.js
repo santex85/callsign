@@ -22,6 +22,8 @@ const real = v => (v === 2e15 ? NaN : v === 3e15 ? Infinity : v === -3e15 ? -Inf
 // Слово вместо такого числа, для обычного числа null.
 const oddWord = v => (Number.isNaN(v) ? 'не число' : v === Infinity ? '+бесконечность' : v === -Infinity ? '−бесконечность' : null);
 const percentText = v => oddWord(v) || v + '%';
+const sideGuess = c => !(c.looksOwn >= 0) ? 'не понял, свой или чужой' : c.looksOwn < 50 ? 'похож на врага, уверен на ' + (100 - c.looksOwn) + '%'
+  : 'похож на своего, уверен на ' + c.looksOwn + '%';
 const signedText = v => oddWord(v) || (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(2).replace('.', ',');
 const scoreText = v => 'оценка ' + (oddWord(v) || (v < 0 ? '−' : '') + Math.abs(v).toFixed(2).replace('.', ','));
 const metersText = v => oddWord(v) || v.toFixed(v < 10 ? 1 : 0).replace('.', ',') + ' м';
@@ -173,7 +175,7 @@ function openBattle(film) {
       return {
         contacts: k[1].map(c => ({
           subject: c[0], side: c[1], x: real(c[2]) / 100, y: real(c[3]) / 100, error: real(c[4]) / 100, confidence: real(c[5]),
-          noticed: c[6], condition: c[7], stance: c[8],
+          noticed: c[6], condition: c[7], stance: c[8], looksOwn: c[9],
         })),
         threats: k[2].map(t => ({
           name: t[0] < 0 ? 'Непонятная угроза' : words.threat[t[0]], direction: real(t[1]) * Math.PI / 180,
@@ -370,7 +372,7 @@ function openBattle(film) {
       const wrong = truth !== null && c.side >= 0 && c.side !== truth.side;
       const ago = Math.max(0, Math.round((tick - c.noticed) / perSecond));
       let text = (truth ? truth.name : 'Кто-то неизвестный') + ': ' +
-        (c.side < 0 ? 'не понял, свой или чужой' : c.side === fighters[i].side ? 'считает своим' : 'считает врагом');
+        (c.side < 0 ? sideGuess(c) : c.side === fighters[i].side ? 'считает своим' : 'считает врагом');
       if (wrong) text += ', а это ' + (truth.side === fighters[i].side ? 'свой' : 'враг');
       if (c.condition >= 0) {
         text += '. Думает, что он ' + words.condition[c.condition];

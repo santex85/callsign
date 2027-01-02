@@ -573,6 +573,51 @@ TEST_CASE("свой это не угроза, а непонятный нервн
     CHECK(nervous.known.threats.at(0).danger > calm.known.threats.at(0).danger);
 }
 
+TEST_CASE("первое впечатление держится, пока не разглядит лучше, а опознание его снимает") {
+    Head head;
+    SeenFighter seen = enemy(3, {0, 60, 0});
+    seen.side.reset();
+    const auto look = [&](float looks_own) {
+        seen.looks_own = looks_own;
+        head.feel({seen});
+        REQUIRE(head.known.contacts.size() == 1);
+        CHECK_FALSE(head.known.contacts[0].side.has_value());
+        return *head.known.contacts[0].looks_own;
+    };
+    CHECK(look(0.7f) == 0.7f);
+    CHECK(look(0.3f) == 0.7f);  // видно не лучше прежнего
+    CHECK(look(0.26f) == 0.7f);  // чуть лучше, этого мало
+    CHECK(look(0.1f) == 0.1f);  // подошёл ближе и передумал
+    seen.looks_own.reset();
+    head.feel({seen});  // отвернулся или скрылся в дымке: прежнее помнит
+    CHECK(head.known.contacts[0].looks_own == 0.1f);
+    seen.side = Side::Ours;
+    head.feel({seen});
+    CHECK(head.known.contacts[0].side == Side::Ours);
+    CHECK_FALSE(head.known.contacts[0].looks_own.has_value());
+    seen.side.reset();
+    seen.looks_own = 0.1f;
+    head.feel({seen});  // знает его в лицо: издалека уже не усомнится
+    CHECK(head.known.contacts[0].side == Side::Ours);
+    CHECK_FALSE(head.known.contacts[0].looks_own.has_value());
+}
+
+TEST_CASE("похожий на врага опаснее непонятного, похожий на своего безопаснее") {
+    const auto danger = [](std::optional<Side> side, std::optional<float> looks_own) {
+        Head head;
+        SeenFighter seen = enemy(3, {0, 60, 0});
+        seen.side = side;
+        seen.looks_own = looks_own;
+        head.feel({seen});
+        return head.threats(shooter).at(0).danger;
+    };
+    const float unclear = danger({}, {});
+    CHECK(danger({}, 0.1f) > unclear);
+    CHECK(danger({}, 0.1f) < danger(Side::Theirs, {}));
+    CHECK(danger({}, 0.9f) < unclear);
+    CHECK(danger({}, 0.5f) == doctest::Approx(unclear));
+}
+
 TEST_CASE("боец другой стороны считает врагами наших; не сказали сторону: ошибка") {
     Head head;
     head.side = Side::Theirs;
