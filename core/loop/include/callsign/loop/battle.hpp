@@ -93,6 +93,11 @@ private:
         Tick ended_at = 0;  // шаг, на котором кончилось последнее дело
         Tick shot_at = -1;  // шаг последней своей пули, -1: не стрелял
     };
+    // Куда целился с этого места, а пулю что-то заслонило. Сменил место: забыл, оттуда может быть видно.
+    struct BlockedShots {
+        Vec3 from;
+        std::vector<Vec3> targets;
+    };
     // Что дошло до бойца с прошлого шага.
     struct Inbox {
         std::vector<EventBody> own_events;
@@ -161,6 +166,7 @@ private:
     std::vector<Mind> minds_;
     std::vector<Schedule> schedules_;
     std::vector<CoverMemory> cover_memory_;
+    std::vector<BlockedShots> blocked_shots_;
     Projectiles projectiles_;
     std::vector<Event> events_;
     std::vector<DecisionRecord> decisions_;
