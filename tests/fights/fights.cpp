@@ -30,6 +30,13 @@ constexpr std::string_view header =
     "чужих ранено или выбыло,чужих выбыло,чужих убито,попаданий наших по своим,попаданий чужих по своим,"
     "перевязок у наших,перевязок у чужих";
 
+// Эту программу собирают и со старыми версиями ядра, а в них отделений ещё нет.
+template <class Setup>
+void give_squads(Setup& setup) {
+    if constexpr (requires { form_squads(setup); }) form_squads(setup);
+    else throw std::runtime_error("в этой версии отделений ещё нет");
+}
+
 bool is_ours(const Body& body) { return body.side == Side::Ours; }
 
 std::string line_of(const Fight& fight) {
@@ -103,11 +110,12 @@ Fight Tally::result() const {
     return fight;
 }
 
-Fight play(std::uint64_t seed, const std::filesystem::path& data_dir) {
+Fight play(std::uint64_t seed, const std::filesystem::path& data_dir, bool squads) {
     const Catalog catalog = make_data_loader()->load_catalog(data_dir);
     live::Wish wish;
     wish.seed = seed;
     BattleSetup setup = live::make_setup(wish, catalog, data_dir);
+    if (squads) give_squads(setup);
     Parts parts = assemble_parts({setup.map, catalog, data_dir, {}});
     Battle battle(std::move(setup), std::move(parts), catalog, {});
     Tally tally(battle.bodies());

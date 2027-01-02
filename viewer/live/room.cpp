@@ -69,6 +69,7 @@ Answer Room::answer(const Request& request) {
 Answer Room::start(const Request& request) {
     const Wish wish = read_wish(request);
     BattleSetup setup = make_setup(wish, catalog_, data_dir_);
+    form_squads(setup);
     auto film = std::make_unique<viewer::LiveFilm>(setup, catalog_, title_of(wish));
     if (battle_) battle_->finish();
     battle_.reset();  // прежний бой держит свои потоки и свою запись
