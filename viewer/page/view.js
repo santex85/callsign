@@ -4,7 +4,7 @@
   const $ = id => document.getElementById(id);
   const battle = openBattle(JSON.parse($('film').textContent));
   const {film, words, fighters, perSecond} = battle;
-  const COLOR = {side: ['#1d5fc4', '#c4261d'], belief: '#7a1fa2', bullet: '#e07b00', guess: '#6b5a3c'};
+  const COLOR = {side: ['#1d5fc4', '#c4261d'], belief: '#7a1fa2', bullet: '#e07b00', guess: '#6b5a3c', role: {cover: '#c77f00', go: '#12b5a6'}};
   const mapSize = {x: film.map.width * film.map.cell_mm / 1000, y: film.map.height * film.map.cell_mm / 1000};
 
   let time = 0;          // в шагах, дробное
@@ -29,6 +29,9 @@
   // JSON превратил бы «не число» и бесконечность в одно и то же.
   const keyOf = v => JSON.stringify(v, (_, x) => (typeof x === 'number' ? String(x) : x));
   const share = v => (Number.isFinite(v) ? v : 0);  // длина полоски, само число рядом словом
+  const SIDES = ['Свои', 'Противник'];
+  const sideOf = n => fighters[film.squads[n].members[0]].side;
+  const squadName = n => SIDES[sideOf(n)] + ', отделение ' + film.squads.slice(0, n + 1).filter((_, k) => sideOf(k) === sideOf(n)).length;
   const capital = s => s.charAt(0).toUpperCase() + s.slice(1);
 
   // --- Земля: рисуется один раз, точка на клетку ---
@@ -184,6 +187,43 @@
       line([pose, {x: a.x, y: a.y}], COLOR.side[fighters[i].side] + '90', 1.5, [3, 5]);
     }
   }
+  // Толпа на общем виде мельче, чтобы не слипалась.
+  const sizeOf = () => Math.max(crowd ? 5 : 8, Math.min(14, view.scale * 0.8));
+  // Кому что велено: кольцо у бойца, прерывистое, пока он этого не делает; черта к месту приказа. Черты в большом бою только у отделения выбранного бойца.
+  function drawOrders(tick) {
+    fighters.forEach((f, i) => {
+      const role = battle.role(i, tick);
+      if (!role || (only !== null && f.side !== only)) return;
+      const p = battle.pose(i, time), color = COLOR.role[role], r = sizeOf() + (crowd ? 4 : 7);
+      if (!crowd || (chosen !== null && fighters[chosen].squad === f.squad)) {
+        const o = battle.order(i, tick);
+        g.globalAlpha = 0.7;
+        line([p, o], color, role === 'go' ? 3 : 2, role === 'go' ? [] : [7, 6]);
+        g.globalAlpha = 1;
+        if (role === 'go') ring(o.x, o.y, 4, color, 3);
+      }
+      ring(p.x, p.y, r, '#fff', crowd ? 5 : 7);
+      ring(p.x, p.y, r, color, crowd ? 3 : 4, battle.obeys(i, tick) ? [] : crowd ? [3, 3] : [6, 5]);
+    });
+  }
+  function drawCommanders(tick) {
+    film.squads.forEach((_, n) => {
+      const i = battle.commander(n, tick), p = battle.pose(i, time);
+      if (p.condition !== OUT.active || (only !== null && fighters[i].side !== only)) return;
+      const size = crowd ? 5 : 8, x = sx(p.x), y = sy(p.y) - (crowd ? 12 : 20);
+      g.beginPath();
+      for (let k = 0; k < 10; ++k) {
+        const far = k % 2 ? size * 0.45 : size, a = -Math.PI / 2 + k * Math.PI / 5;
+        g.lineTo(x + far * Math.cos(a), y + far * Math.sin(a));
+      }
+      g.closePath();
+      g.lineWidth = 3;
+      g.strokeStyle = '#fff';
+      g.stroke();
+      g.fillStyle = '#1f2320';
+      g.fill();
+    });
+  }
   // К какой точке маршрута боец сейчас идёт: конец отрезка, к которому он ближе всего.
   function nearestLeg(pose, route) {
     let best = 0, least = Infinity;
@@ -258,13 +298,13 @@
     const pose = battle.pose(i, time);
     const x = sx(pose.x), y = sy(pose.y);
     const side = fighters[i].side;
-    const size = Math.max(crowd ? 5 : 8, Math.min(14, view.scale * 0.8));  // толпа на общем виде мельче, чтобы не слипалась
+    const size = sizeOf();
     g.save();
     g.translate(x, y);
     if (only !== null && side !== only && i !== chosen) g.globalAlpha = 0.25;
     if (i === chosen) {
       g.beginPath();
-      g.arc(0, 0, size + 7, 0, 7);
+      g.arc(0, 0, size + (battle.role(i, Math.floor(time)) ? 13 : 7), 0, 7);  // снаружи кольца приказа
       g.strokeStyle = '#ffd400';
       g.lineWidth = 4;
       g.stroke();
@@ -376,12 +416,13 @@
       const fresh = lately(s);
       const text = s.condition !== OUT.active ? words.condition[s.condition] : (fresh ? fresh.start + '. ' : '') + (
         index < 0 ? 'ещё ничего не решал' : battle.choice(s.i, index).chosen.text || 'причина не записана');
+      const title = f.name + (battle.role(s.i, tick) ? ': ' + battle.orderWord(battle.order(s.i, tick)) : '');
       const variants = mode !== 'none' && shown(s) ? [wrap(text, 24), []] : [[]];
       for (const lines of variants) {
         g.font = '12px system-ui, sans-serif';
         let w = Math.max(0, ...lines.map(l => g.measureText(l).width));
         g.font = 'bold 12px system-ui, sans-serif';
-        w = Math.max(w, g.measureText(f.name).width) + 12;
+        w = Math.max(w, g.measureText(title).width) + 12;
         const h = 18 + 14 * lines.length;
         const around = [];
         for (const gap of [14, 40, 75]) {
@@ -401,7 +442,7 @@
         }
         if (!box) continue;
         taken.push(box);
-        boxes.push({...box, s, f, lines});
+        boxes.push({...box, s, f, title, lines});
         break;
       }
     }
@@ -415,7 +456,7 @@
       g.stroke();
     }
     g.textBaseline = 'top';
-    for (const {x, y, w, h, s, f, lines} of boxes) {
+    for (const {x, y, w, h, s, f, title, lines} of boxes) {
       g.fillStyle = s.i === chosen ? '#fff6c9' : '#fffffff0';
       g.beginPath();
       g.roundRect(x, y, w, h, 4);
@@ -424,7 +465,7 @@
       g.fillRect(x, y, 3, h);
       g.fillStyle = '#1f2320';
       g.font = 'bold 12px system-ui, sans-serif';
-      g.fillText(f.name, x + 7, y + 3);
+      g.fillText(title, x + 7, y + 3);
       g.font = '12px system-ui, sans-serif';
       lines.forEach((l, k) => g.fillText(l, x + 7, y + 17 + 14 * k));
     }
@@ -500,6 +541,26 @@
     return items;
   }
 
+  const DOING = {cover: 'Стреляли за последние 5 с', go: 'На месте или идут туда', null: 'На месте'};
+  // Отделение словами: кто командует, кому что велено и почему.
+  function squadPiece(n, tick) {
+    const leader = battle.commander(n, tick), {groups, out, deaf} = battle.groups(n, tick);
+    const down = battle.pose(leader, tick).condition;
+    const {task} = film.squads[n];
+    piece('squad' + n, keyOf([leader, down, groups, groups.map(x => battle.insteadText(x.not, tick)), out, deaf]), () => [
+      make('h3', {class: 'squad ' + (sideOf(n) ? 'theirs' : 'ours')}, squadName(n)),
+      make('p', {}, '★ Командир ' + fighters[leader].name + (down === OUT.active ? '' : ', ' + words.condition[down] + ', новых приказов нет') +
+        '. Задача: ' + words.order[task[0]]),
+      ...groups.flatMap(({word, role, reason, who, done, not}) => [
+        make('p', {class: 'group', style: {borderColor: COLOR.role[role] || '#b9beb4'}},
+        make('b', {}, capital(word) + ': '), battle.names(who), make('span', {class: 'soft'}, reason === null ? '. Дан до боя' : '. Причина: ' + reason)),
+        done.length + not.length ? make('p', {class: 'doing'}, DOING[role] + ': ' + done.length + ' из ' + who.length +
+          (not.length ? '. Остальные: ' + battle.insteadText(not, tick) : '')) : null]),
+      deaf.length ? make('p', {class: 'soft'}, 'Не услышали нового приказа: ' + battle.names(deaf)) : null,
+      out.length ? make('p', {class: 'soft'}, 'Выбыли: ' + battle.names(out)) : null,
+    ]);
+  }
+
   function showPanel(tick) {
     if (chosen === null) {
       piece('hello', '', () => [
@@ -507,6 +568,7 @@
         make('p', {}, 'Здесь появится, что он делает и почему, от чего отказался, что знает о враге и как себя чувствует.'),
         make('p', {class: 'soft'}, 'Пробел: пуск и пауза. Стрелки: к прошлому и следующему решению. Колесо приближает карту.'),
       ]);
+      if (!crowd) film.squads.forEach((_, n) => squadPiece(n, tick));
       return;
     }
     const items = storyOf(chosen);
@@ -518,9 +580,12 @@
     const c = battle.choice(i, index);
     const wounds = battle.wounds(i, tick);
     const ammo = battle.ammo(i, tick);
-    const head = [pose.condition, pose.stance, pose.exposed, a.kind, a.phase, a.since, keyOf(ammo), keyOf(wounds)].join();
+    const order = battle.orderText(i, tick), given = battle.orderWhy(i, tick);
+    const word = f.squad < 0 || pose.condition !== OUT.active ? '' : battle.orderWord(battle.order(i, tick));
+    const head = [word, pose.condition, pose.stance, pose.exposed, a.kind, a.phase, a.since, keyOf(ammo), keyOf(wounds)].join();
     piece('head', head, () => [
       make('h2', {class: f.side ? 'theirs' : 'ours'}, f.name),
+      word ? make('p', {class: 'group', style: {borderColor: COLOR.role[battle.role(i, tick)] || '#b9beb4'}}, 'Приказ: ', make('b', {}, word)) : null,
       make('p', {}, pose.condition !== OUT.active ? capital(words.condition[pose.condition])
         : capital(words.stance[pose.stance]) + (pose.exposed ? ', высунулся' : '') + '. ' +
           (index < 0 ? 'Ещё ничего не делал' : 'Дело: ' + words.action[a.kind] + ' (' + words.phase[a.phase] + ')')),
@@ -540,8 +605,8 @@
         make('p', {}, o.text || 'Причина не записана'), weights(o.arguments)))
         : [make('p', {}, 'Других вариантов не записано.')]),
     ]);
-    const order = battle.orderText(i, tick);
-    piece('order', order, () => [make('h3', {}, 'Приказ'), make('p', {}, order)]);
+    piece('order', order + given, () => [make('h3', {}, 'Приказ'), make('p', {}, order), f.squad < 0 ? null : make('p', {class: 'soft'}, given)]);
+    if (f.squad >= 0) squadPiece(f.squad, tick);
     const s = battle.state(i, tick);
     piece('state', keyOf(s), () => [
       make('h3', {}, 'Состояние: ' + words.fear[s.fearStage]),
@@ -571,14 +636,16 @@
     const b = make('button', {class: f.side ? 'theirs' : 'ours', onclick: () => {
       choose(i);
       if (chosen === i) reveal(i);
-    }}, make('b', {}, f.name), make('small', {}));
+    }}, make('b', {}, f.name), make('span', {class: 'role'}), make('small', {}));
     return b;
   });
-  const titles = ['Свои', 'Противник'].map((title, side) => {
-    const head = make('h2', {}, title);
-    $('roster').append(head, ...buttons.filter((_, i) => fighters[i].side === side));
-    return head;
-  });
+  // Сначала отделения стороны, потом те, кто ни в одном.
+  const titles = [0, 1].flatMap(side => [...film.squads.keys(), -1].map(n => {
+    const members = (n < 0 ? [...fighters.keys()] : film.squads[n].members).filter(i => fighters[i].side === side && fighters[i].squad === n);
+    const head = make('h2', {class: film.squads.length ? 'squad' : ''}, n < 0 ? SIDES[side] : squadName(n));
+    if (members.length) $('roster').append(head, ...members.map(i => buttons[i]));
+    return {head, members};
+  }));
   const nobody = make('p', {class: 'soft', hidden: true}, 'Такого бойца нет.');
   $('roster').append(nobody);
   // Боец за краем карты: сдвинуть карту к нему.
@@ -596,7 +663,7 @@
   function filter() {
     only = $('only').value === '' ? null : Number($('only').value);
     buttons.forEach((b, i) => { b.hidden = !fits(i); });
-    titles.forEach((t, side) => { t.hidden = !fighters.some((f, i) => f.side === side && fits(i)); });
+    for (const {head, members} of titles) head.hidden = !members.some(fits);
     nobody.hidden = fighters.some((_, i) => fits(i));
     sortNews();
     drawn = true;
@@ -657,11 +724,16 @@
     $('tally').replaceChildren(...lines.map((l, side) => make('p', {class: side ? 'theirs' : 'ours'}, l)));
   }
   function showRoster(tick) {
+    const leaders = new Set(film.squads.map((_, n) => battle.commander(n, tick)));
     buttons.forEach((b, i) => {
       const {condition} = battle.pose(i, tick);
       const index = battle.choiceIndex(i, tick);
       const text = condition !== OUT.active ? words.condition[condition] : index < 0 ? '' : battle.choice(i, index).chosen.text;
       if (b.lastChild.textContent !== text) b.lastChild.textContent = b.title = text;
+      const role = battle.role(i, tick), sign = (leaders.has(i) ? ' ★' : '') + (role ? ' ' + battle.orderWord(battle.order(i, tick)) : '');
+      const chip = b.children[1];
+      if (chip.textContent !== sign) chip.textContent = sign;
+      chip.style.borderColor = COLOR.role[role] || 'transparent';
       b.classList.toggle('out', condition !== OUT.active);
       b.setAttribute('aria-pressed', i === chosen);
     });
@@ -821,10 +893,12 @@
       const tick = Math.floor(time);
       drawGround();
       drawFlares(tick);
+      drawOrders(tick);
       if (chosen !== null) drawMind(chosen, tick);
       for (const want of [false, true]) {  // упавшие снизу, чтобы не закрывали живых
         fighters.forEach((_, i) => { if ((battle.pose(i, time).condition === OUT.active) === want) drawFighter(i); });
       }
+      drawCommanders(tick);
       drawFire(tick);
       drawLabels(tick);
       drawScale();
@@ -867,6 +941,7 @@
     paint(performance.now());
   }).observe($('field'));
 
+  if (!film.squads.length) for (const sign of document.querySelectorAll('.squads')) sign.hidden = true;
   if (crowd) $('labels').value = 'hot';
 
   // Ссылка вида #t=75&f=Б открывает нужный миг и бойца.

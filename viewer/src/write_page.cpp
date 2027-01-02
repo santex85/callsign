@@ -265,6 +265,24 @@ std::string_view word(RecordState state) {
     return "damaged";
 }
 
+// Состав по старшинству и задача отделения.
+void write_squads(Json& json, const std::vector<SquadSpec>& squads) {
+    json.key("squads");
+    json.open('[');
+    for (const SquadSpec& squad : squads) {
+        json.open('{');
+        json.key("members");
+        json.open('[');
+        for (const FighterId id : squad.members) json.add(id.value);
+        json.close(']');
+        json.key("task");
+        json.list(static_cast<int>(squad.task.kind), centimeters(squad.task.place.x), centimeters(squad.task.place.y),
+                  centimeters(squad.task.radius_m), static_cast<int>(squad.task.risk));
+        json.close('}');
+    }
+    json.close(']');
+}
+
 void write_events(Json& json, const Film& film, Tick after) {
     const auto who = [](const std::optional<FighterId>& id) { return id ? std::int64_t{id->value} : -1; };
     json.open("marks", '[');
@@ -304,6 +322,7 @@ void write_film(Json& json, const Film& film) {
     write_words(json, "condition", Condition::Dead);
     write_words(json, "fear", FearStage::Apathetic);
     write_words(json, "order", OrderKind::Withdraw);
+    write_words(json, "why_order", OrderReason::CoverBound);
     write_words(json, "risk", RiskLimit::AtAnyCost);
     write_words(json, "region", BodyRegion::Leg);
     write_words(json, "material", Material::Foliage);
@@ -320,6 +339,7 @@ void write_film(Json& json, const Film& film) {
     json.open("fighters", '[');
     for (std::size_t i = 0; i < film.fighters.size(); ++i) write_fighter(json, film.setup.fighters[i], film.fighters[i]);
     json.close(']');
+    write_squads(json, film.setup.squads);
 
     write_events(json, film, from_start);
     json.close('}');

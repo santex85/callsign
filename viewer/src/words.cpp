@@ -81,6 +81,17 @@ std::string_view word(OrderKind v) {
     return "?";
 }
 
+std::string_view word(OrderReason v) {
+    switch (v) {
+        case OrderReason::None: return "";
+        case OrderReason::NoEnemyKnown: return "врага не знает, ведёт всех к цели";
+        case OrderReason::PinEnemy: return "сначала прижать врага огнём";
+        case OrderReason::EnemyQuiet: return "враг притих, можно сделать рывок";
+        case OrderReason::CoverBound: return "прикрыть рывок остальных";
+    }
+    return "?";
+}
+
 std::string_view word(RiskLimit v) {
     switch (v) {
         case RiskLimit::SparePeople: return "беречь людей";

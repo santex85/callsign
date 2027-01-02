@@ -63,23 +63,23 @@ struct FighterFilm {
     Track body;    // шаг, x, y, z в см, градусы, поза, высунулся, состояние тела
     Track ammo;    // шаг, в оружии, в запасе, гранаты, бинты
     Track state;   // шаг, подавление, страх, ступень, усталость, стресс, потеря крови, доверие, опыт в %, без сна в десятых часа
-    Track order;   // шаг, приказ, x, y, радиус в см, предел риска
+    Track order;   // шаг, приказ, x, y, радиус в см, предел риска, чей голос (-1: дан до боя), причина
     std::vector<Wounds> wounds;
     std::vector<Activity> activity;
     std::vector<Known> known;
     std::vector<Choice> choices;
 };
 
-enum class Happening : std::uint8_t { Shot, NearMiss, Hit, Explosion, Incoming, Voice, Reload, SelfAid, Flare };
+enum class Happening : std::uint8_t { Shot, NearMiss, Hit, Explosion, Incoming, Voice, Reload, SelfAid, Flare, Unheard };
 
 struct Mark {
     Tick tick = 0;
     Happening kind = Happening::Shot;
     std::optional<FighterId> cause;
     std::optional<FighterId> target;
-    std::int64_t item = -1;  // номер оружия, у Flare номер осветительной мины
+    std::int64_t item = -1;  // номер оружия, у Flare номер осветительной мины, у Unheard вид приказа
     Vec3 place;
-    std::int64_t detail = 0;  // Hit: часть тела; Flare: сколько шагов горит
+    std::int64_t detail = 0;  // Hit: часть тела; Flare: сколько шагов горит; Unheard: 1 не в строю, 0 далеко
 };
 
 // Отрезок, который снаряд пролетел за шаг.

@@ -115,6 +115,21 @@ void write_story(Stage& s) {
     const FighterId e3 = s.add("Противник 3", Side::Theirs, {22, 10}, "АК-74", plain, scout);
     const FighterId e4 = s.add("Противник 4", Side::Theirs, {18, 26}, "АК-74", plain, scout);
 
+    // Командиры А и Противник 1. Решения бойцов расписаны отдельно, приказ их не меняет.
+    s.setup.squads = {{{a, b, c, d}, take}, {{e1, e2, e3, e4}, scout}};
+    const auto say = [&](float at, FighterId from, std::initializer_list<FighterId> targets, OrderKind kind, Vec2 place, OrderReason reason) {
+        for (const FighterId target : targets) {
+            s.script.orders.push_back({at, from, target, {kind, s.on_ground(place), 5.0f, RiskLimit::Normal}, reason});
+        }
+    };
+    say(24, e1, {e2, e4}, OrderKind::Cover, {69, 15}, OrderReason::PinEnemy);
+    say(26, e1, {e3}, OrderKind::Take, {49, 11}, OrderReason::EnemyQuiet);
+    say(28, a, {b, d}, OrderKind::Cover, {38, 22}, OrderReason::PinEnemy);
+    say(61, a, {b}, OrderKind::Take, {78, 14}, OrderReason::EnemyQuiet);
+    say(61, a, {d}, OrderKind::Cover, {38, 22}, OrderReason::CoverBound);
+    say(82, e1, {e2, e3, e4}, OrderKind::Withdraw, {20, 21}, OrderReason::None);
+    say(90, a, {b, c, d}, OrderKind::Take, {72, 13}, OrderReason::NoEnemyKnown);
+
     const RejectedOption open_field = no(ActionKind::MoveTo, s.on_ground({50, 14}), 0.1f, "Посреди поля не спрятаться", {{A::Threat, -0.8f}});
     const RejectedOption stand_still = no(ActionKind::Wait, {}, 0.3f, "Стоять без дела опаснее", {{A::Threat, -0.4f}, {A::Order, -0.3f}});
 

@@ -14,6 +14,7 @@ std::string_view word(Stance v);
 std::string_view word(Condition v);
 std::string_view word(FearStage v);
 std::string_view word(OrderKind v);
+std::string_view word(OrderReason v);
 std::string_view word(RiskLimit v);
 std::string_view word(BodyRegion v);
 std::string_view word(Material v);
