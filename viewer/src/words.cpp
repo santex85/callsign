@@ -115,6 +115,33 @@ std::string_view word(OrderReason v) {
     return "?";
 }
 
+std::string_view word(Motive v) {
+    switch (v) {
+        case Motive::None: return "";
+        case Motive::Bold: return "смелый: видит шанс там, где другой видит опасность";
+        case Motive::Cautious: return "осторожный: другой бы рискнул";
+        case Motive::Novice: return "неопытный: другого не придумал";
+        case Motive::Veteran: return "опытный: знает то, о чём другой не подумал бы";
+        case Motive::Afraid: return "растерян: в спокойном состоянии решил бы иначе";
+        case Motive::Lived: return "под впечатлением: ";
+    }
+    return "?";
+}
+
+std::string_view word(MomentKind v) {
+    switch (v) {
+        case MomentKind::FriendFell: return "упал товарищ";
+        case MomentKind::CommanderFell: return "упал командир";
+        case MomentKind::EnemyFell: return "видел, как упал враг";
+        case MomentKind::BoundWorked: return "перебежка удалась";
+        case MomentKind::WayFailed: return "атака сорвалась";
+        case MomentKind::TookPlace: return "взяли место";
+        case MomentKind::EnemyBrokeIn: return "враг в нашем окопе";
+        case MomentKind::Voice: return "голос командира";
+    }
+    return "?";
+}
+
 std::string_view word(RiskLimit v) {
     switch (v) {
         case RiskLimit::SparePeople: return "беречь людей";

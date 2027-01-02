@@ -99,6 +99,13 @@ enum class OrderReason : std::uint8_t {
     ThrowOut,      // их мало, наших рядом хватает: выбить
 };
 
+// Чем замысел командира не такой, какой был бы у среднего человека на его месте. Новые добавлять в конец.
+enum class Motive : std::uint8_t { None, Bold, Cautious, Novice, Veteran, Afraid, Lived };
+struct Why {
+    Motive motive = Motive::None;
+    MomentKind lived = MomentKind::FriendFell;  // только у Lived: что именно пережил
+};
+
 // Приказ голосом одному бойцу. Услышит ли он, решает цикл: дальше audible_radius_m от говорящего слов не разобрать.
 struct OrderGiven {
     FighterId target;
@@ -106,6 +113,8 @@ struct OrderGiven {
     Vec3 from;  // где стоял говорящий
     float audible_radius_m = 0.0f;
     OrderReason reason = OrderReason::None;
+    Why why = {};
+    float calm = 0.0f;  // -1..1: каким голосом сказано, от испуганного до спокойного
 };
 
 // О чём докладывают. Новые добавлять в конец: номера лежат в записях боёв.
@@ -135,7 +144,14 @@ struct ReportGiven {
     std::optional<Tripwire> wire = {};
 };
 
-using EventBody = std::variant<ShotFired, NearMiss, Hit, Explosion, Sound, SelfAid, FlareLit, OrderGiven, ReportGiven, WireTripped>;
+// Боец что-то пережил: об этом он узнал сам или услышал.
+struct LivedThrough {
+    FighterId target;
+    MomentKind kind = MomentKind::FriendFell;
+    std::optional<FighterId> about = {};
+};
+
+using EventBody = std::variant<ShotFired, NearMiss, Hit, Explosion, Sound, SelfAid, FlareLit, OrderGiven, ReportGiven, WireTripped, LivedThrough>;
 
 // Событие с настоящим виновником. Виновника видит журнал, бойцам цикл отдаёт только body.
 struct Event {
@@ -151,6 +167,7 @@ inline std::optional<FighterId> event_target(const EventBody& body) {
     if (const auto* given = std::get_if<OrderGiven>(&body)) return given->target;
     if (const auto* report = std::get_if<ReportGiven>(&body)) return report->target;
     if (const auto* tripped = std::get_if<WireTripped>(&body)) return tripped->target;
+    if (const auto* moment = std::get_if<LivedThrough>(&body)) return moment->target;
     return std::nullopt;
 }
 

@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <map>
 #include <stdexcept>
@@ -95,6 +96,7 @@ private:
     struct Voice {
         std::int64_t from = -1;
         OrderReason reason = OrderReason::None;
+        Why why = {};
     };
 
     std::size_t text(const std::string& line) {
@@ -111,9 +113,13 @@ private:
         const Loadout& kit = body.loadout;
         film.ammo.put({tick, kit.rounds_loaded, kit.rounds_spare, kit.grenades, kit.bandages});
         const FighterState& s = mind.state;
+        std::array<std::int64_t, static_cast<std::size_t>(MomentKind::Voice) + 1> lived{};  // сила каждого пережитого, по порядку MomentKind
+        for (const Influence& influence : s.influences) lived[static_cast<std::size_t>(influence.kind)] = percent(influence.strength);
         film.state.put({tick, percent(s.suppression), percent(s.fear), static_cast<int>(s.fear_stage), percent(s.fatigue),
                         percent(s.stress), percent(s.blood_loss), percent(s.trust_in_commander), percent(s.experience),
                         rounded(s.hours_awake, 10.0)});
+        film.lived.put({tick, lived[0], lived[1], lived[2], lived[3], lived[4], lived[5], lived[6], lived[7]});
+        film.why.put({tick, static_cast<int>(voice.why.motive), static_cast<int>(voice.why.lived)});
         const Order& order = mind.order;
         film.order.put({tick, static_cast<int>(order.kind), centimeters(order.place.x), centimeters(order.place.y),
                         centimeters(order.radius_m), static_cast<int>(order.risk), voice.from, static_cast<int>(voice.reason)});
@@ -169,7 +175,7 @@ private:
                 const Body& target = frame.bodies[body.target.value];
                 const bool active = target.condition == Condition::Active;
                 if (active && length(target.pose.position - body.from) <= body.audible_radius_m) {
-                    voices_[body.target.value] = {event.cause ? std::int64_t{event.cause->value} : -1, body.reason};
+                    voices_[body.target.value] = {event.cause ? std::int64_t{event.cause->value} : -1, body.reason, body.why};
                     return;
                 }
                 mark.kind = Happening::Unheard;
@@ -180,6 +186,8 @@ private:
                 mark.place = body.from;
             } else if constexpr (std::is_same_v<T, WireTripped>) {
                 return;  // взрыв придёт отдельным событием
+            } else if constexpr (std::is_same_v<T, LivedThrough>) {
+                return;  // видно в состоянии бойца
             } else {
                 static_assert(std::is_same_v<T, Sound>, "новое событие: решить, как его показать");
                 mark.place = body.origin;
@@ -267,7 +275,7 @@ void LiveFilm::forget_sent() {
         if (list.size() > 1) list.erase(list.begin(), list.end() - 1);
     };
     for (FighterFilm& f : film_.fighters) {
-        for (Track* track : {&f.body, &f.ammo, &f.state, &f.order}) keep_last(track->rows);
+        for (Track* track : {&f.body, &f.ammo, &f.state, &f.order, &f.lived, &f.why}) keep_last(track->rows);
         keep_last(f.wounds);
         keep_last(f.activity);
         keep_last(f.known);

@@ -57,10 +57,10 @@ function openBattle(film) {
     arguments: Array.from({length: o[7].length / 2}, (_, i) => ({name: words.argument[o[7][2 * i]], weight: real(o[7][2 * i + 1]) / 100})),
   });
   const fighters = film.fighters.map(f => ({
-    ...f, body: unpack([], 8), ammo: unpack([], 5), state: unpack([], 10), order: unpack([], 8), squad: -1, wounds: [], activity: [], known: [], choices: [],
+    ...f, body: unpack([], 8), ammo: unpack([], 5), state: unpack([], 10), order: unpack([], 8), lived: unpack([], 9), why: unpack([], 3), squad: -1, wounds: [], activity: [], known: [], choices: [],
   }));
   film.squads.forEach((s, n) => s.members.forEach(i => { fighters[i].squad = n; }));
-  const TRACKS = ['body', 'ammo', 'state', 'order'], LISTS = ['wounds', 'activity', 'choices'];
+  const TRACKS = ['body', 'ammo', 'state', 'order', 'lived', 'why'], LISTS = ['wounds', 'activity', 'choices'];
   const listAt = (list, tick) => list[lastAt(list.length, i => list[i][0], tick)];
   const marks = [], flights = [];
   const lastShot = new Map();
@@ -167,6 +167,17 @@ function openBattle(film) {
         from: t.get(r, 6), reason: t.get(r, 7), since: t.get(r, 0)};  // from -1: дан до боя
     },
 
+    // Сила каждого пережитого, по порядку words.moment.
+    lived(i, tick) {
+      const t = fighters[i].lived, r = t.at(tick);
+      return words.moment.map((_, k) => t.get(r, 1 + k));
+    },
+    // Чем замысел командира не такой, как у среднего человека. Пусто: таким же был бы.
+    motive(i, tick) {
+      const t = fighters[i].why, r = t.at(tick), motive = t.get(r, 1);
+      return motive ? ' (' + words.motive[motive] + (motive === words.motive.length - 1 ? words.moment[t.get(r, 2)] : '') + ')' : '';
+    },
+
     // --- Отделение. Кто командует и у кого какой приказ, видно по услышанным приказам ---
     // Командует тот, кого услышали последним, а пока никого, первый по старшинству.
     commander(squad, tick) {
@@ -213,7 +224,7 @@ function openBattle(film) {
           continue;
         }
         const o = battle.order(i, tick), word = battle.orderWord(o), key = word + o.reason;
-        if (!groups.has(key)) groups.set(key, {word, role: battle.role(i, tick), reason: o.from < 0 ? null : battle.whyOrder(o.reason), who: [], done: [], not: []});
+        if (!groups.has(key)) groups.set(key, {word, role: battle.role(i, tick), reason: o.from < 0 ? null : battle.whyOrder(o.reason) + battle.motive(i, tick), who: [], done: [], not: []});
         const group = groups.get(key);
         group.who.push(i);
         if (o.kind !== 0) group[battle.obeys(i, tick) ? 'done' : 'not'].push(i);
@@ -241,7 +252,7 @@ function openBattle(film) {
           const o = battle.order(i, t.get(r, 0));
           if (o.from < 0) continue;
           const key = [o.since, o.from, battle.orderWord(o), o.reason].join();
-          if (!list.has(key)) list.set(key, {tick: o.since, from: o.from, word: battle.orderWord(o), why: battle.whyOrder(o.reason), who: []});
+          if (!list.has(key)) list.set(key, {tick: o.since, from: o.from, word: battle.orderWord(o), why: battle.whyOrder(o.reason) + battle.motive(i, o.since), who: []});
           list.get(key).who.push(i);
         }
       }
@@ -402,6 +413,10 @@ function openBattle(film) {
           const now = f.state.get(r, 3);
           if (now > f.state.get(r - 1, 3)) add(f.state.get(r, 0), i, 'Срыв: ' + words.fear[now]);
         }
+        // Голос командира звучит всё время, в события он не идёт.
+        for (let r = Math.max(1, f.lived.at(after) + 1); r < (crowd ? 0 : f.lived.count); ++r) {
+          words.moment.slice(0, -1).forEach((word, k) => f.lived.get(r, 1 + k) >= f.lived.get(r - 1, 1 + k) + 5 && add(f.lived.get(r, 0), i, 'Пережил: ' + word));
+        }
       });
       // В большом бою приказов сотни, они заслонили бы всё остальное. Там они видны в отделении.
       film.squads.forEach((_, n) => {
@@ -506,7 +521,7 @@ function openBattle(film) {
 
     orderWhy(i, tick) {
       const o = battle.order(i, tick);
-      return o.from < 0 ? 'Дан до боя' : 'Приказал ' + fighters[o.from].name + ' в ' + battle.clock(o.since) + '. Причина: ' + battle.whyOrder(o.reason);
+      return o.from < 0 ? 'Дан до боя' : 'Приказал ' + fighters[o.from].name + ' в ' + battle.clock(o.since) + '. Причина: ' + battle.whyOrder(o.reason) + battle.motive(i, tick);
     },
 
     marksBetween: (from, to) => between(marks, from, to),  // позже from, не позже to

@@ -64,6 +64,8 @@ struct FighterFilm {
     Track ammo;    // шаг, в оружии, в запасе, гранаты, бинты
     Track state;   // шаг, подавление, страх, ступень, усталость, стресс, потеря крови, доверие, опыт в %, без сна в десятых часа
     Track order;   // шаг, приказ, x, y, радиус в см, предел риска, чей голос (-1: дан до боя), причина
+    Track lived;   // шаг, сила каждого пережитого в процентах, по порядку MomentKind
+    Track why;     // шаг, чем замысел командира не такой, как у среднего: Motive и MomentKind
     std::vector<Wounds> wounds;
     std::vector<Activity> activity;
     std::vector<Known> known;

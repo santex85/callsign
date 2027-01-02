@@ -12,10 +12,10 @@ namespace callsign {
 struct SquadNumbers {
     float voice_m, repeat_s;
     float enemy_confidence, own_near_m, calm_s, aim_keep_m, cover_radius_m;
-    float assess_s, assess_experience, pin_s, pin_initiative, quiet_s, bound_s;
+    float assess_s, pin_s, trait_spread, quiet_s, bound_s;
     float bound_m, bound_least_m, landing_m, cover_search_m, lane_m;
     float lively_s, press_s, fail_s, aim_error_m, near_m, settle_s, aid_s, lift_m, cover_leave_s;
-    float approach_s, soften_s, fire_s, leg_s, way_length_cost, wire_cost, throw_share, sight_m, stall_s, leave_losses, shock_s, shock_losses, leave_taken, regain_s, leave_composure, leave_fear, rally_radius_m;
+    float approach_s, soften_s, fire_s, leg_s, way_length_cost, wire_cost, throw_share, sight_m, stall_s, leave_losses, shock_s, leave_taken, regain_s, rally_radius_m;
 
     explicit SquadNumbers(const ParameterTable& table) {
         const auto read = [&](const char* name, float& into, float min, float max) {
@@ -33,9 +33,8 @@ struct SquadNumbers {
         metres("aim_keep_m", aim_keep_m);
         metres("cover_radius_m", cover_radius_m);
         time("assess_s", assess_s);
-        spread("assess_experience", assess_experience);
         time("pin_s", pin_s);
-        spread("pin_initiative", pin_initiative);
+        spread("trait_spread", trait_spread);
         time("quiet_s", quiet_s);
         time("bound_s", bound_s);
         metres("bound_m", bound_m);
@@ -63,11 +62,8 @@ struct SquadNumbers {
         time("stall_s", stall_s);
         read("leave_losses", leave_losses, 0.05f, 1.0f);
         time("shock_s", shock_s);
-        read("shock_losses", shock_losses, 1.0f, 100.0f);
         spread("leave_taken", leave_taken);
         time("regain_s", regain_s);
-        spread("leave_composure", leave_composure);
-        read("leave_fear", leave_fear, 0.0f, 0.95f);
         metres("rally_radius_m", rally_radius_m);
     }
 };

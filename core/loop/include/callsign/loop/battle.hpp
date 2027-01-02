@@ -119,6 +119,8 @@ private:
     struct Thought {
         Knowledge knowledge;
         FighterState state;
+        Character character;  // какой он сейчас, со всем пережитым
+        std::vector<LivedThrough> moments;
         std::optional<Decision> decision;
         Schedule schedule;
         bool sharp = false;
@@ -145,6 +147,8 @@ private:
     void hear_order(const OrderGiven& given, FighterId from);
     std::vector<const SquadPlan*> friends_of(std::size_t index) const;
     void take_words(std::size_t index);
+    void notice_turns(std::size_t index, const SquadPlan& next);
+    void notice_fallen(std::size_t index, Thought& thought) const;
     Signal signal_for(std::size_t index) const;
     std::optional<CommandResult> command(std::size_t index, const Thought& thought) const;
     Thought notice(std::size_t index) const;

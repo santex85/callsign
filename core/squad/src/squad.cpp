@@ -22,7 +22,7 @@ namespace {
 class Commander {
 public:
     Commander(const SquadNumbers& numbers, const Terrain& terrain, const Navigation& navigation, const BodyShapes& body, const CommandInput& input)
-        : n_(numbers), terrain_(terrain), navigation_(navigation), body_(body), in_(input), goal_(input.squad.task), plan_(input.plan), pic_(numbers, terrain, input) {
+        : n_(numbers), terrain_(terrain), navigation_(navigation), body_(body), in_(input), goal_(input.squad.task), plan_(input.plan), pic_(numbers, terrain, input), me_(outlook(input.character, input.state)) {
         for (const Picture::Man& man : pic_.men) people_.push_back(man.place);
         if (plan_.way >= 0) aim_for_way();
     }
@@ -72,7 +72,8 @@ private:
     void lead(const Contact* enemy) {
         if (plan_.phase == SquadPhase::Settled) return guard(n_.near_m, OrderReason::Settle);
         if (!plan_.leaving && is_shocked()) plan_.way >= 0 ? fail_way(false) : regroup();
-        if (!plan_.leaving && must_leave()) {
+        if (!plan_.leaving && must_leave(me_)) {
+            plan_.why = why([&](const Outlook& who) { return must_leave(who); });
             plan_.leaving = true;
             plan_.signal = Signal::Leave;
             plan_.half.clear();
@@ -116,8 +117,13 @@ private:
             if (plan_.lost_at < 0 || past_s(plan_.lost_at) > n_.shock_s) plan_.lost_before = plan_.lost, plan_.lost_at = in_.clock.tick;
             plan_.lost = lost;
         }
+        return was_shocked(me_);
+    }
+
+    // Один удар отнял половину того, что он готов потерять за весь бой.
+    bool was_shocked(const Outlook& who) const {
         return goal_.kind == OrderKind::Take && plan_.lost_at >= 0 && past_s(plan_.lost_at) <= n_.shock_s && !is_taken() &&
-               static_cast<float>(plan_.lost - plan_.lost_before) >= n_.shock_losses;
+               static_cast<float>(plan_.lost - plan_.lost_before) >= std::max(2.0f, 0.5f * bearable_losses(who) * static_cast<float>(people_.size()));
     }
 
     // Все назад, где их не видно, и ещё раз сначала: огонь по окопу, потом рывок. Скрытого места нет: уходят совсем, об этом must_leave.
@@ -137,16 +143,16 @@ private:
         });
     }
 
-    // Выбыло слишком много или атака выдохлась. Хладнокровный держится дольше, испуганный уходит раньше.
-    bool must_leave() {
+    // Выбыло слишком много или атака выдохлась.
+    bool must_leave(const Outlook& who) const {
         // Группа огня уходит последней: сначала прикрывает тех, кто отходит.
         if (goal_.kind == OrderKind::Cover && plan_.attack_since >= 0 && past_s(plan_.attack_since) > n_.cover_leave_s) return true;
         if (goal_.risk == RiskLimit::AtAnyCost || (goal_.kind != OrderKind::Take && is_calm())) return false;
-        if (goal_.kind == OrderKind::Hold && !in_.squad.trench.empty()) return cannot_hold();
-        if (is_shocked()) return true;
+        if (goal_.kind == OrderKind::Hold && !in_.squad.trench.empty()) return cannot_hold(who);
+        if (was_shocked(who)) return true;
         const auto lost = count_lost();
         // Уже в окопе: уходить назад по полю хуже, чем держаться.
-        const float limit = bearable_losses() * (goal_.kind == OrderKind::Take && is_taken() ? n_.leave_taken : 1.0f);
+        const float limit = bearable_losses(who) * (goal_.kind == OrderKind::Take && is_taken() ? n_.leave_taken : 1.0f);
         if (goal_.kind == OrderKind::Hold && plan_.attack_since >= 0 && past_s(plan_.attack_since) > n_.regain_s) return true;
         if (static_cast<float>(lost) >= limit * static_cast<float>(people_.size())) return true;
         if (goal_.kind != OrderKind::Take || is_taken()) return false;
@@ -157,7 +163,7 @@ private:
         return tried_all_ways() || 2 * dry > able;
     }
 
-    float bearable_losses() const { return n_.leave_losses * factor(in_.character.composure, n_.leave_composure) * (1.0f - n_.leave_fear * in_.state.fear); }
+    float bearable_losses(const Outlook& who) const { return n_.leave_losses * boldness(who); }
 
     bool is_taken() const {
         return std::ranges::any_of(people_, [&](const auto& place) { return place && flat_distance(*place, goal_.place) <= goal_.radius_m; });
@@ -166,6 +172,33 @@ private:
     // Дошли все, кто цел: пока хоть один на открытом, закрепляться рано.
     bool is_held() const {
         return is_taken() && std::ranges::all_of(people_, [&](const auto& place) { return !place || flat_distance(*place, goal_.place) <= n_.lift_m; });
+    }
+
+    // --- Каков он сам ---
+
+    // Во сколько раз он смелее среднего: на столько готов терять больше, ждать меньше и посылать больше людей.
+    float boldness(const Outlook& who) const { return factor(who.daring, n_.trait_spread); }
+
+    // До скольких решений из all он додумается. Средний знает все, а новичку и растерянному в голову приходит только очевидное.
+    static std::size_t ideas_of(const Outlook& who, std::size_t all) {
+        return std::min(all, 1 + static_cast<std::size_t>(std::lround(2.0f * who.grasp * static_cast<float>(all - 1))));
+    }
+
+    // Почему выбрал так: что из его качеств изменило выбор по сравнению со средним человеком.
+    template <class Choose>
+    Why why(const Choose& choose) const {
+        const Outlook average;
+        const auto mine = choose(me_);
+        if (mine == choose(average)) return {};
+        FighterState fresh;
+        fresh.experience = in_.state.experience;
+        const Outlook born = outlook(in_.born ? *in_.born : in_.character, fresh), lived = outlook(in_.character, fresh);
+        if (choose(born) != mine) {
+            if (choose(lived) != mine || in_.state.influences.empty()) return {Motive::Afraid};
+            return {Motive::Lived, std::ranges::max_element(in_.state.influences, {}, [](const Influence& i) { return std::abs(i.strength); })->kind};
+        }
+        if (choose({born.daring, average.grasp}) != choose(average)) return {born.daring > average.daring ? Motive::Bold : Motive::Cautious};
+        return {born.grasp > average.grasp ? Motive::Veteran : Motive::Novice};
     }
 
     // --- Замысел атаки: каким подходом идти, кому держать огнём ---
@@ -178,14 +211,16 @@ private:
     bool joins(std::size_t i) const { return plan_.way >= 0 && !plan_.half.empty() && plan_.half[i] == joining; }
 
     // Насколько подход опасен, по тому, что командир знает сейчас: сколько метров на виду и у кого. Прижатый и давно молчащий почти не в счёт.
-    float cost_of(Vec3 from, const std::vector<Vec3>& way) const {
+    float cost_of(Vec3 from, const std::vector<Vec3>& way) const { return cost_of(from, way, me_); }
+    float cost_of(Vec3 from, const std::vector<Vec3>& way, const Outlook& who) const {
+        const float bold = boldness(who);
         float cost = 0.0f;
         for (const Vec3 to : way) {
             const float metres = flat_distance(from, to);
-            for (const Tripwire& wire : plan_.wires) cost += distance_to_way(wire.from, from, to) < n_.lift_m ? n_.wire_cost : 0.0f;
+            for (const Tripwire& wire : plan_.wires) cost += distance_to_way(wire.from, from, to) < n_.lift_m ? n_.wire_cost / bold : 0.0f;
             for (float at = check_m; at <= metres; at += check_m) {
                 const Vec3 p = from + (to - from) * (at / metres);
-                cost += check_m * (n_.way_length_cost + exposure(p));
+                cost += check_m * (n_.way_length_cost * bold + exposure(p, who) / bold);
             }
             from = to;
         }
@@ -194,14 +229,16 @@ private:
 
     static constexpr float check_m = 5.0f;  // через столько метров проверяет дорогу
 
-    // Насколько опасно стоять здесь: кто это место видит, жив ли он и далеко ли.
-    float exposure(Vec3 p) const {
-        const float patience = factor(in_.character.initiative, 1.0f / n_.pin_initiative);
+    // Насколько опасно стоять здесь, по мнению такого человека: кто это место видит, жив ли он и далеко ли.
+    // Где точно не знает, смелый видит шанс, а осторожный опасность.
+    float exposure(Vec3 p) const { return exposure(p, me_); }
+    float exposure(Vec3 p, const Outlook& who) const {
+        const float bold = boldness(who);
         float sum = 0.0f;
         for (const Picture::Danger& d : pic_.dangers) {
             if (!sees(d, p)) continue;
             const float doubt = d.known && d.alive_s < n_.lively_s ? 1.0f : d.known ? 0.1f : 0.5f;
-            sum += (is_pinned(d, patience) ? 0.2f : doubt) / (1.0f + flat_distance(d.place, p) / n_.near_m);
+            sum += std::pow(is_pinned(d, 1.0f / bold) ? 0.2f : doubt, bold) / (1.0f + flat_distance(d.place, p) / n_.near_m);
         }
         return sum;
     }
@@ -216,15 +253,45 @@ private:
 
     static constexpr float trench_m = 0.3f;  // настолько выше дна ещё окоп
 
+    // Какой подход выбрал бы такой человек: из тех, до которых додумался, самый дешёвый на его взгляд. -1: все уже пробовали.
+    std::int8_t best_way(const Outlook& who) const {
+        std::vector<std::size_t> open;
+        for (std::size_t k = 0; k < in_.squad.ways.size(); ++k) {
+            if (!plan_.failed[k]) open.push_back(k);
+        }
+        const auto length_of = [&](std::size_t k) {
+            float metres = 0.0f;
+            Vec3 from = plan_.start;
+            for (const Vec3 to : in_.squad.ways[k]) metres += flat_distance(from, to), from = to;
+            return metres;
+        };
+        std::ranges::stable_sort(open, {}, length_of);  // самый короткий приходит в голову первым
+        open.resize(std::min(open.size(), ideas_of(who, in_.squad.ways.size())));
+        const auto cost = [&](std::size_t k) { return cost_of(plan_.start, in_.squad.ways[k], who) + trap_fear(in_.squad.ways[k], who); };
+        const auto best = std::ranges::min_element(open, {}, cost);
+        return best == open.end() ? std::int8_t{-1} : static_cast<std::int8_t>(*best);
+    }
+
+    // Опытный знает: подход, где к самому окопу можно подойти невидимым, обороняющийся заминировал.
+    float trap_fear(const std::vector<Vec3>& way, const Outlook& who) const {
+        float hidden = 0.0f, all = 0.0f;
+        for (std::size_t k = 1; k < way.size(); ++k) {
+            const float metres = flat_distance(way[k - 1], way[k]);
+            for (float at = check_m; at <= metres; at += check_m) {
+                const Vec3 p = way[k - 1] + (way[k] - way[k - 1]) * (at / metres);
+                if (flat_distance(p, way.back()) > n_.near_m) continue;
+                all += 1.0f;
+                hidden += std::ranges::any_of(pic_.dangers, [&](const Picture::Danger& d) { return sees(d, p); }) ? 0.0f : 1.0f;
+            }
+        }
+        return all > 0.0f ? 2.0f * who.grasp * n_.wire_cost / boldness(who) * hidden / all : 0.0f;
+    }
+
     void choose_way() {
         locate();
         plan_.failed.resize(in_.squad.ways.size());
-        float least = 0.0f;
-        for (std::size_t k = 0; k < in_.squad.ways.size(); ++k) {
-            if (plan_.failed[k]) continue;
-            const float cost = cost_of(plan_.start, in_.squad.ways[k]);
-            if (plan_.way < 0 || cost < least) least = cost, plan_.way = static_cast<std::int8_t>(k);
-        }
+        plan_.way = best_way(me_);
+        plan_.why = why([&](const Outlook& who) { return best_way(who); });
         plan_.wires_weighed = static_cast<std::uint32_t>(plan_.wires.size());
         if (plan_.way < 0) return;
         plan_.stops.clear();
@@ -248,8 +315,10 @@ private:
             if (people_[i] && i != my_index() && !pic_.men[i].low_ammo) able.push_back(i);
         }
         std::ranges::stable_sort(able, {}, [&](std::size_t i) { return flat_distance(*people_[i], way().front()); });
+        // Средний посылает половину. Смелый бросает в бой больше, осторожный оставляет больше на огне.
+        const auto count = std::max<std::size_t>(least_going + 1, static_cast<std::size_t>(std::lround(static_cast<float>(people_.size()) / 2.0f * boldness(me_))));
         plan_.half.assign(people_.size(), 0);
-        for (std::size_t k = 0; k < std::min(able.size(), people_.size() / 2); ++k) plan_.half[able[k]] = 1;
+        for (std::size_t k = 0; k < std::min(able.size(), count); ++k) plan_.half[able[k]] = 1;
     }
 
     Vec3 centre_of_goers() const {
@@ -382,7 +451,7 @@ private:
 
     // Кто видит следующую перебежку и не прижат. Их просит прижать и группу огня. Никто не видит: можно идти сразу.
     bool way_is_clear() {
-        const float patience = factor(in_.character.initiative, 1.0f / n_.pin_initiative);
+        const float patience = 1.0f / boldness(me_);
         const Vec3 to = plan_.stops[plan_.leg];
         const Vec3 from = centre_of_goers();
         plan_.wanted.clear();
@@ -494,7 +563,7 @@ private:
         if (plan_.attack_since < 0) plan_.attack_since = in_.clock.tick;
         if (is_held() && is_quiet_at(goal_.place, n_.lift_m, n_.settle_s)) return settle();
         // Собрались, где их не видно: сначала окоп обрабатывает группа огня. Нашли раньше: ждать нечего.
-        if (!plan_.place.empty() && plan_.half.empty() && plan_.line.empty() && plan_.failed.empty() && !bullets_near() && past_s(plan_.attack_since) < n_.soften_s) return;
+        if (!plan_.place.empty() && plan_.half.empty() && plan_.line.empty() && plan_.failed.empty() && !bullets_near() && past_s(plan_.attack_since) < n_.soften_s / boldness(me_)) return;
         // Потом вся атака бьёт с края скрытого места: подниматься, пока враг свободно стреляет, нельзя.
         if (!plan_.place.empty() && plan_.line.empty()) {
             plan_.line = firing_places();
@@ -505,7 +574,7 @@ private:
             if (plan_.way < 0) choose_way();
             return plan_.way < 0 ? fire_from(plan_.line) : storm();
         }
-        if (!plan_.line.empty() && plan_.half.empty() && past_s(plan_.since) < n_.fire_s) return fire_from(plan_.line);
+        if (!plan_.line.empty() && plan_.half.empty() && past_s(plan_.since) < n_.fire_s / boldness(me_)) return fire_from(plan_.line);
         fight(enemy);
     }
 
@@ -838,7 +907,9 @@ private:
         if (!in_.squad.trench.empty()) {
             if (plan_.home.empty()) plan_.home = plan_.place;
             find_breach();
-            carry_out(choose_idea());
+            const DefenceIdea idea = choose_idea(me_);
+            if (idea != plan_.idea) plan_.why = why([&](const Outlook& who) { return choose_idea(who); });
+            carry_out(idea);
         }
         guard(1000.0f, OrderReason::Sector);
     }
@@ -905,23 +976,28 @@ private:
         return static_cast<std::size_t>(std::ranges::count_if(people_, [](const auto& person) { return person.has_value(); }));
     }
 
-    std::size_t enough_to_throw() const { return static_cast<std::size_t>(std::ceil(n_.throw_share * static_cast<float>(plan_.breach_count))); }
+    std::size_t enough_to_throw() const { return enough_to_throw(me_); }
+    std::size_t enough_to_throw(const Outlook& who) const { return static_cast<std::size_t>(std::ceil(n_.throw_share / boldness(who) * static_cast<float>(plan_.breach_count))); }
 
     // Удержать нельзя: ворвавшихся не меньше, чем своих, или потери велики, а выбить некем, или не выбили за regain_s.
-    bool cannot_hold() const {
+    bool cannot_hold(const Outlook& who) const {
         const std::size_t able = count_able();
-        const bool many_lost = static_cast<float>(count_lost()) >= bearable_losses() * static_cast<float>(people_.size());
-        if (plan_.breach) return able <= plan_.breach_count || past_s(plan_.attack_since) > n_.regain_s || (many_lost && able < enough_to_throw());
+        const bool many_lost = static_cast<float>(count_lost()) >= bearable_losses(who) * static_cast<float>(people_.size());
+        if (plan_.breach) return able <= plan_.breach_count || past_s(plan_.attack_since) > n_.regain_s || (many_lost && able < enough_to_throw(who));
         const auto foes_near = std::ranges::count_if(pic_.dangers, [&](const Picture::Danger& d) { return d.known && d.alive_s < n_.calm_s && trench().nearest(d.place).off_m < n_.near_m; });
         return many_lost && able <= static_cast<std::size_t>(foes_near);
     }
 
-    DefenceIdea choose_idea() {
+    // Не додумался до замысла: держит места. Перекрыть окоп догадается почти любой, встретить у входа и выбить уже не каждый.
+    DefenceIdea choose_idea(const Outlook& who) {
+        const std::size_t known = ideas_of(who, 4);
         if (plan_.breach) {
+            if (known < 2) return DefenceIdea::HoldPlaces;
             if (plan_.idea == DefenceIdea::ThrowOut) return past_s(plan_.idea_since) > n_.fire_s ? DefenceIdea::Seal : DefenceIdea::ThrowOut;
-            const bool ready = plan_.idea == DefenceIdea::Seal && past_s(plan_.idea_since) > n_.repeat_s && count_near(*plan_.breach, 2.0f * n_.lift_m) >= enough_to_throw();
+            const bool ready = known >= 4 && plan_.idea == DefenceIdea::Seal && past_s(plan_.idea_since) > n_.repeat_s && count_near(*plan_.breach, 2.0f * n_.lift_m) >= enough_to_throw(who);
             return ready ? DefenceIdea::ThrowOut : DefenceIdea::Seal;
         }
+        if (known < 3) return DefenceIdea::HoldPlaces;
         std::size_t most = 0;
         for (std::size_t entry = 0; entry < in_.squad.ways.size(); ++entry) {
             const std::size_t signs = signs_at(entry);
@@ -1267,7 +1343,7 @@ private:
     // Лежащего там не видно ни с одного места, где враг может быть. Окоп, который так и не взяли, опасен, даже если молчит. Заботливый командир ждёт тишины меньше.
     bool is_safe(Vec3 place) const {
         if (plan_.breach && flat_distance(place, *plan_.breach) < n_.lift_m) return false;
-        const float wait_s = n_.settle_s * factor(in_.character.care, 1.0f / n_.pin_initiative);
+        const float wait_s = n_.settle_s * factor(in_.character.care, 1.0f / n_.trait_spread);
         const Vec3 top = place + Vec3{0.0f, 0.0f, body_.at(Stance::Crouching, false).top_m};
         return std::ranges::none_of(pic_.dangers, [&](const Picture::Danger& d) {
             const bool quiet = is_ours(d) && d.alive_s >= wait_s;
@@ -1324,7 +1400,7 @@ private:
                 aim_at(enemy ? enemy->last_position : enemy_place());
                 plan_.since = in_.clock.tick;
             }
-            if (past_s(plan_.since) < n_.assess_s * factor(in_.state.experience, 1.0f / n_.assess_experience)) return;
+            if (past_s(plan_.since) < n_.assess_s * factor(me_.grasp, 1.0f / n_.trait_spread)) return;
             enter(SquadPhase::Cover);
         }
         if (enemy && past_s(plan_.aimed_at) >= n_.repeat_s && !foe_near_aim()) aim_at(enemy->last_position);
@@ -1399,7 +1475,7 @@ private:
 
     // Поднимает людей, только когда прижаты все, кто видит их дорогу. Инициативному хватает тишины короче. Отходить можно и под огнём.
     bool may_bound() const {
-        const float patience = factor(in_.character.initiative, 1.0f / n_.pin_initiative);
+        const float patience = 1.0f / boldness(me_);
         if (past_s(plan_.since) < n_.pin_s * patience) return false;
         if (plan_.leaving) return true;
         return !bullets_near() && (!in_.squad.rally || std::ranges::none_of(pic_.dangers, [&](const Picture::Danger& d) { return !is_pinned(d, patience) && sees_way(d); }));
@@ -1505,6 +1581,19 @@ private:
         }
     }
 
+    static bool says_idea(OrderReason reason) {
+        switch (reason) {
+            case OrderReason::GoStraight:
+            case OrderReason::FlankLeft:
+            case OrderReason::FlankRight:
+            case OrderReason::BreakIn:
+            case OrderReason::MeetThem:
+            case OrderReason::SealTrench:
+            case OrderReason::ThrowOut: return true;
+            default: return false;
+        }
+    }
+
     // Говорит, только если приказ изменился или прошлый пора повторить.
     void tell(std::size_t i, const Order& order, OrderReason reason) {
         ToldOrder& told = plan_.told[i];
@@ -1513,7 +1602,8 @@ private:
         if (told.at >= 0 && same && past_s(told.at) < n_.repeat_s) return;
         if (!same && is_settling(told) && !is_urgent(reason)) return;
         told = {order, in_.clock.tick, same && told.since >= 0 ? told.since : in_.clock.tick};
-        orders_.push_back({in_.squad.members[i], order, in_.self.pose.position, in_.squad.radio ? radio_m : n_.voice_m, plan_.leaving ? OrderReason::Leave : reason});
+        orders_.push_back({in_.squad.members[i], order, in_.self.pose.position, in_.squad.radio ? radio_m : n_.voice_m, plan_.leaving ? OrderReason::Leave : reason, says_idea(reason) || plan_.leaving ? plan_.why : Why{},
+                           2.0f * in_.character.composure * (1.0f - in_.state.fear) - 1.0f});
     }
 
     const SquadNumbers& n_;
@@ -1524,6 +1614,7 @@ private:
     Order goal_;
     SquadPlan plan_;
     Picture pic_;
+    Outlook me_;
     std::vector<std::optional<Vec3>> people_;  // где каждый, по мнению командира
     std::vector<OrderGiven> orders_;
 };

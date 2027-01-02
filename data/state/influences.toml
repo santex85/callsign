@@ -1,0 +1,21 @@
+# Что пережитое в бою делает с качествами бойца. Всё временное: измерений не нашли, смотрим, похоже ли на людей.
+#
+# Имя: событие_качество. Насколько сдвигается черта (вся шкала 0..1) сразу после события. Нет строки: не меняет.
+# События: friend_fell, commander_fell, enemy_fell, bound_worked, way_failed, took_place, enemy_broke_in, voice.
+# Качества: composure, discipline, initiative, care, observation, endurance.
+# voice это голос командира: спокойный сдвигает как написано, испуганный в обратную сторону, и тем сильнее, чем больше ему верят.
+
+[numbers]
+fades_s = { value = 300, min = 60, max = 1800, provisional = "за столько остаётся треть (1/e) от любого влияния" }
+people_differ = { value = 1.5, min = 1, max = 3, provisional = "во столько раз новичка задевает сильнее среднего, обстрелянного слабее; заботливого гибель своих сильнее" }
+
+friend_fell_composure = { value = -0.2, min = -0.5, max = 0, provisional = "упал товарищ: труднее держать себя в руках" }
+commander_fell_composure = { value = -0.2, min = -0.5, max = 0, provisional = "упал командир: растерянность" }
+commander_fell_discipline = { value = -0.2, min = -0.5, max = 0, provisional = "и каждый сам по себе" }
+enemy_fell_initiative = { value = 0.1, min = 0, max = 0.5, provisional = "видел, как враг упал: смелее" }
+bound_worked_initiative = { value = 0.15, min = 0, max = 0.5, provisional = "перебежка удалась: смелее" }
+way_failed_initiative = { value = -0.25, min = -0.5, max = 0, provisional = "атака сорвалась: осторожнее" }
+took_place_initiative = { value = 0.25, min = 0, max = 0.5, provisional = "взяли место или выбили врага: смелее" }
+took_place_composure = { value = 0.15, min = 0, max = 0.5, provisional = "и увереннее" }
+enemy_broke_in_composure = { value = -0.15, min = -0.5, max = 0, provisional = "враг в нашем окопе: тревожно" }
+voice_composure = { value = 0.2, min = 0, max = 0.5, provisional = "спокойный голос командира держит, испуганный заражает страхом" }

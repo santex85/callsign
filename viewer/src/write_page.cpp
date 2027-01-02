@@ -134,6 +134,8 @@ void write_changes(Json& json, const FighterFilm& film, Tick after) {
     write_track(json, "ammo", film.ammo, after);
     write_track(json, "state", film.state, after);
     write_track(json, "order", film.order, after);
+    write_track(json, "lived", film.lived, after);
+    write_track(json, "why", film.why, after);
     json.open("wounds", '[');
     for (const Wounds& w : film.wounds) {
         if (w.tick <= after) continue;
@@ -326,6 +328,8 @@ void write_film(Json& json, const Film& film) {
     write_words(json, "fear", FearStage::Apathetic);
     write_words(json, "order", OrderKind::Withdraw);
     write_words(json, "why_order", OrderReason::ThrowOut);
+    write_words(json, "motive", Motive::Lived);
+    write_words(json, "moment", MomentKind::Voice);
     write_words(json, "risk", RiskLimit::AtAnyCost);
     write_words(json, "region", BodyRegion::Leg);
     write_words(json, "material", Material::Foliage);

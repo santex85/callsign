@@ -275,8 +275,10 @@ void Battle::hear_order(const OrderGiven& given, FighterId from) {
 
 // Что сказали командир и бойцы, и каким стал план каждого.
 void Battle::take_words(std::size_t index) {
+    for (const LivedThrough& moment : thoughts_[index].moments) events_.push_back({bodies_[index].id, moment});
     std::optional<CommandResult>& command = thoughts_[index].command;
     if (!command) return;
+    notice_turns(index, command->plan);
     plans_[index] = std::move(command->plan);
     for (const OrderGiven& given : command->orders) {
         check_order(given, setup_.squads[*squad_of_[index]]);
@@ -285,6 +287,49 @@ void Battle::take_words(std::size_t index) {
     for (const ReportGiven& given : command->reports) {
         check_report(given, bodies_[index].id, setup_.squads[*squad_of_[index]]);
         events_.push_back({bodies_[index].id, given});
+    }
+}
+
+// Что переменилось в бою отделения по мнению того, кто командует. Об этом узнают все, кто в строю.
+void Battle::notice_turns(std::size_t index, const SquadPlan& next) {
+    const SquadPlan& before = plans_[index];
+    const SquadSpec& squad = setup_.squads[*squad_of_[index]];
+    const auto tell = [&](MomentKind kind, auto&& concerns) {
+        for (std::size_t i = 0; i < squad.members.size(); ++i) {
+            const FighterId id = squad.members[i];
+            if (bodies_[id.value].condition == Condition::Active && (id == bodies_[index].id || concerns(i))) events_.push_back({bodies_[index].id, LivedThrough{id, kind}});
+        }
+    };
+    const auto all = [](std::size_t) { return true; };
+    const auto went = [&](std::size_t i) { return i < before.half.size() && before.half[i] != 0; };
+    const bool gave_up = std::ranges::count(next.failed, 1) > std::ranges::count(before.failed, 1) && !next.mined;
+    if (next.leg > before.leg && next.way == before.way && next.breach.has_value() == before.breach.has_value()) tell(MomentKind::BoundWorked, went);
+    if (gave_up || (next.leaving && !before.leaving)) tell(MomentKind::WayFailed, all);
+    if (next.breach && !before.breach) tell(MomentKind::EnemyBrokeIn, all);
+    const bool threw_out = before.idea == DefenceIdea::ThrowOut && before.breach && !next.breach && !next.leaving;
+    const bool took = squad.task.kind == OrderKind::Take && next.phase == SquadPhase::Settled && before.phase != SquadPhase::Settled && !before.leaving;
+    if (threw_out || took) tell(MomentKind::TookPlace, all);
+}
+
+// Чьё падение он сейчас заметил или о чьём услышал.
+void Battle::notice_fallen(std::size_t index, Thought& thought) const {
+    const Body& body = bodies_[index];
+    const auto was_up = [&](FighterId id) {
+        const auto& before = minds_[index].knowledge.contacts;
+        const auto found = std::ranges::find_if(before, [&](const Contact& c) { return c.subject == id; });
+        return found == before.end() || !found->condition || *found->condition == Condition::Active;
+    };
+    const auto senior = [&]() -> std::optional<FighterId> {
+        if (!squad_of_[index]) return std::nullopt;
+        for (const FighterId id : setup_.squads[*squad_of_[index]].members) {
+            if (id == body.id || was_up(id)) return id;
+        }
+        return std::nullopt;
+    };
+    for (const Contact& c : thought.knowledge.contacts) {
+        if (!c.subject || !c.side || !c.condition || *c.condition == Condition::Active || !was_up(*c.subject)) continue;
+        const MomentKind kind = *c.side != body.side ? MomentKind::EnemyFell : c.subject == senior() ? MomentKind::CommanderFell : MomentKind::FriendFell;
+        thought.moments.push_back({body.id, kind, c.subject});
     }
 }
 
@@ -314,8 +359,8 @@ std::optional<CommandResult> Battle::command(std::size_t index, const Thought& t
     const Tick shot_at = thought.schedule.shot_at;
     const auto since_shot_s = shot_at < 0 ? std::nullopt : std::optional(static_cast<float>(clock_.tick - shot_at) * clock_.dt());
     return parts_.squad->command({clock_, RandomSource(setup_.seed, clock_.tick).stream(RandomUse::Squad, body.id), body,
-                                  minds_[index].character, thought.state, thought.knowledge, setup_.squads[*squad_of_[index]], plans_[index], voice_at_[index], signal_for(index),
-                                  since_shot_s, setup_.squads[*squad_of_[index]].radio ? friends_of(index) : std::vector<const SquadPlan*>{}});
+                                  thought.character, thought.state, thought.knowledge, setup_.squads[*squad_of_[index]], plans_[index], voice_at_[index], signal_for(index),
+                                  since_shot_s, setup_.squads[*squad_of_[index]].radio ? friends_of(index) : std::vector<const SquadPlan*>{}, &minds_[index].character});
 }
 
 // Закончил дело: решает, что дальше, не дожидаясь своей очереди. Три ограничения, чтобы не думать каждый шаг:
@@ -347,6 +392,7 @@ Battle::Thought Battle::notice(std::size_t index) const {
     Thought thought;
     thought.knowledge = mind.knowledge;
     thought.state = mind.state;
+    thought.character = parts_.state->now(mind.character, mind.state);
     thought.schedule = schedules_[index];
     if (body.condition == Condition::Dead) return thought;
 
@@ -359,15 +405,16 @@ Battle::Thought Battle::notice(std::size_t index) const {
 
     if (body.condition == Condition::Active) {
         const std::vector<Percept> percepts = parts_.perception->observe(
-            {clock_, random.stream(RandomUse::Perception, body.id), world(), body, mind.character, mind.state,
+            {clock_, random.stream(RandomUse::Perception, body.id), world(), body, thought.character, mind.state,
              inbox.own_events, inbox.sounds, &mind.knowledge});
         KnowledgeResult known = parts_.knowledge->update({clock_, random.stream(RandomUse::Knowledge, body.id), body.pose,
-                                                          mind.character, mind.state, mind.knowledge, percepts, body.side});
+                                                          thought.character, mind.state, mind.knowledge, percepts, body.side});
         thought.knowledge = std::move(known.knowledge);
         sharp = sharp || known.sharp_danger;
+        notice_fallen(index, thought);
     }
 
-    thought.state = parts_.state->update({clock_, random.stream(RandomUse::State, body.id), mind.character, mind.state,
+    thought.state = parts_.state->update({clock_, random.stream(RandomUse::State, body.id), thought.character, mind.state,
                                           thought.knowledge, mind.activity, inbox.own_events, body.side});
     if (thought.state.condition != Condition::Active) return thought;
 
@@ -519,7 +566,7 @@ void Battle::decide(std::size_t index) {
     const BlockedShots& blocked = blocked_shots_[index];
     std::span<const Vec3> blocked_here;
     if (length(body.pose.position - blocked.from) <= settings_.cover_same_place_m) blocked_here = blocked.targets;
-    thought.decision = parts_.decision->decide({clock_, random.stream(RandomUse::Decision, body.id), body, mind.character,
+    thought.decision = parts_.decision->decide({clock_, random.stream(RandomUse::Decision, body.id), body, thought.character,
                                                 thought.state, thought.knowledge, mind.order, mind.activity,
                                                 thought.search ? thought.found : remembered,
                                                 RandomSource(setup_.seed, 0).stream(RandomUse::Decision, body.id), since_shot_s, blocked_here, plans_[index].keep_clear});
@@ -587,7 +634,7 @@ ActionInput Battle::action_input(std::size_t index) const {
     return {clock_,
             RandomSource(setup_.seed, clock_.tick).stream(RandomUse::Actions, body.id),
             body,
-            mind.character,
+            thoughts_[index].character,
             mind.state,
             mind.activity,
             move.interrupted ? &*move.interrupted : nullptr,

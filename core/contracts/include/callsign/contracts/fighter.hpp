@@ -63,6 +63,26 @@ struct Wound {
 // Три ступени страха: собран; думает о себе; апатия.
 enum class FearStage : std::uint8_t { Composed, SelfFocused, Apathetic };
 
+// Что пережил. Каждое на время меняет качества, какие и насколько, сказано в data/state/influences.toml.
+// Новые добавлять в конец: номера лежат в записях боёв.
+enum class MomentKind : std::uint8_t {
+    FriendFell,     // упал товарищ
+    CommanderFell,  // упал командир
+    EnemyFell,      // видел, как упал враг
+    BoundWorked,    // перебежка удалась
+    WayFailed,      // атака сорвалась или пришлось отходить
+    TookPlace,      // взяли место или выбили врага
+    EnemyBrokeIn,   // враг в нашем окопе
+    Voice,          // голос командира: спокойный бодрит, испуганный тревожит
+};
+
+// Одно пережитое. strength затухает, times остаётся: из него после боя сложится опыт.
+struct Influence {
+    MomentKind kind = MomentKind::FriendFell;
+    float strength = 0.0f;  // -1..1
+    std::uint16_t times = 0;
+};
+
 // Все величины 0..1, ноль это «ничего нет».
 struct FighterState {
     float suppression = 0.0f;  // меняется за секунды
@@ -77,6 +97,7 @@ struct FighterState {
     float experience = 0.5f;  // обстрелянность: 0 новичок в первом бою, 1 опытный
     Condition condition = Condition::Active;
     float occupied = 0.0f;  // 0..1, какую долю последнего времени был занят делом
+    std::vector<Influence> influences = {};
 };
 
 enum class OrderKind : std::uint8_t { None, Take, Hold, Cover, Scout, Rescue, Withdraw };

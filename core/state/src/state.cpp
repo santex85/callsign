@@ -1,6 +1,7 @@
 #include "callsign/state/state.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <stdexcept>
 #include <string>
@@ -136,9 +137,37 @@ bool is_effort(const ActionProgress& activity) {
     return activity.phase == ActionPhase::Running && activity.action.kind == ActionKind::MoveTo;
 }
 
+// Что пережитое делает с качествами: строка на событие, столбец на качество. Чего в файле нет, то не меняется.
+struct InfluenceTable {
+    static constexpr std::array<const char*, 8> moments = {"friend_fell", "commander_fell", "enemy_fell", "bound_worked", "way_failed", "took_place", "enemy_broke_in", "voice"};
+    static constexpr std::array<std::pair<const char*, float Character::*>, 6> qualities = {{{"composure", &Character::composure}, {"discipline", &Character::discipline},
+        {"initiative", &Character::initiative}, {"care", &Character::care}, {"observation", &Character::observation}, {"endurance", &Character::endurance}}};
+
+    std::array<std::array<float, qualities.size()>, moments.size()> change{};
+    float fades_s = 1.0f;
+    float people_differ = 1.0f;
+
+    explicit InfluenceTable(const ParameterTable& table) {
+        if (table.all().empty()) return;
+        const auto read = [&](const std::string& name, float min, float max) {
+            const auto value = static_cast<float>(table.at(name).value);
+            if (!(value >= min && value <= max)) throw std::invalid_argument("влияния: не подходит " + name);
+            return value;
+        };
+        fades_s = read("fades_s", 1.0f, 1e6f);
+        people_differ = read("people_differ", 1.0f, 10.0f);
+        for (std::size_t m = 0; m < moments.size(); ++m) {
+            for (std::size_t q = 0; q < qualities.size(); ++q) {
+                const std::string name = std::string(moments[m]) + "_" + qualities[q].first;
+                if (table.contains(name)) change[m][q] = read(name, -1.0f, 1.0f);
+            }
+        }
+    }
+};
+
 class State final : public StatePart {
 public:
-    State(const Catalog& catalog, const ParameterTable& numbers) : n_(numbers) {
+    State(const Catalog& catalog, const ParameterTable& numbers, const ParameterTable& influences) : n_(numbers), influences_(influences) {
         for (const WeaponType& weapon : catalog.weapons) weapons_.push_back(weapon_effect(weapon));
     }
 
@@ -149,6 +178,7 @@ public:
         const bool awake = state.condition == Condition::Active;
 
         if (awake) {
+            live_through(in, state);
             calm_down(in, state);
             feel_events(in, state);
         }
@@ -159,7 +189,46 @@ public:
         return state;
     }
 
+    Character now(const Character& born, const FighterState& state) const override {
+        Character result = born;
+        for (const Influence& lived : state.influences) {
+            const auto& change = influences_.change[static_cast<std::size_t>(lived.kind)];
+            for (std::size_t q = 0; q < change.size(); ++q) result.*InfluenceTable::qualities[q].second += lived.strength * change[q];
+        }
+        for (const auto& [name, quality] : InfluenceTable::qualities) result.*quality = unit(result.*quality);
+        return result;
+    }
+
 private:
+    // Одно и то же событие на людей действует по-разному: обстрелянного меньше, заботливого гибель товарища сильнее.
+    void live_through(const StateInput& in, FighterState& state) const {
+        const float skin = factor(state.experience, 1.0f / influences_.people_differ);
+        for (const EventBody& event : in.own_events) {
+            if (const auto* moment = std::get_if<LivedThrough>(&event)) {
+                const bool about_own = moment->kind == MomentKind::FriendFell || moment->kind == MomentKind::CommanderFell;
+                add_influence(state, moment->kind, skin * (about_own ? factor(in.character.care, influences_.people_differ) : 1.0f));
+            } else if (const auto* order = std::get_if<OrderGiven>(&event)) {
+                set_voice(state, skin * order->calm * state.trust_in_commander);
+            }
+        }
+        if (in.clock.tick % (static_cast<Tick>(slow_step_s) * in.clock.ticks_per_second) != 0) return;
+        for (Influence& lived : state.influences) lived.strength -= lived.strength * share(slow_step_s, influences_.fades_s);
+    }
+
+    static Influence& influence(FighterState& state, MomentKind kind) {
+        const auto found = std::ranges::find(state.influences, kind, &Influence::kind);
+        return found != state.influences.end() ? *found : state.influences.emplace_back(Influence{kind});
+    }
+
+    static void add_influence(FighterState& state, MomentKind kind, float power) {
+        Influence& lived = influence(state, kind);
+        lived.strength = std::min(1.0f, lived.strength + power);
+        ++lived.times;
+    }
+
+    // Голос звучит раз за разом, и важен последний, а не сколько их было.
+    static void set_voice(FighterState& state, float calm) { influence(state, MomentKind::Voice).strength = std::clamp(calm, -1.0f, 1.0f); }
+
     // 0: ответить можно, 1: нельзя.
     float unanswered(CanRespond can_respond) const {
         switch (can_respond) {
@@ -338,13 +407,14 @@ private:
     }
 
     Numbers n_;
+    InfluenceTable influences_;
     std::vector<WeaponEffect> weapons_;
 };
 
 }  // namespace
 
-std::unique_ptr<StatePart> make_state(const Catalog& catalog, const ParameterTable& numbers) {
-    return std::make_unique<State>(catalog, numbers);
+std::unique_ptr<StatePart> make_state(const Catalog& catalog, const ParameterTable& numbers, const ParameterTable& influences) {
+    return std::make_unique<State>(catalog, numbers, influences);
 }
 
 }  // namespace callsign

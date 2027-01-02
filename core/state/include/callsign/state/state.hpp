@@ -22,8 +22,11 @@ namespace callsign {
 //   дольше, чем у хладнокровного и опытного. Чтобы новичок порой вёл себя лучше, разброс нужен и в решении.
 // - Раненый, который выбыл (Condition::Incapacitated), сам не встаёт и теряет кровь дальше.
 //
+// influences: data/state/influences.toml, что пережитое делает с качествами. Пустая таблица: ничего не меняет.
+//
 // Не меняются в бою: доверие к командиру и обстрелянность. Сведений, верен ли был приказ и что стало
 // с соседом, сюда пока не приходит. Оба числа только влияют на страх и на то, сколько боец прижат.
-std::unique_ptr<StatePart> make_state(const Catalog& catalog, const ParameterTable& numbers);
+std::unique_ptr<StatePart> make_state(const Catalog& catalog, const ParameterTable& numbers,
+                                      const ParameterTable& influences = {});
 
 }  // namespace callsign

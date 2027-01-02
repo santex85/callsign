@@ -76,6 +76,15 @@ void form_squads(BattleSetup& setup, OnGround on_ground) {
     if (!fire.empty()) setup.squads.push_back({fire, {OrderKind::Cover, on_ground(attack_goal), 6.0f, RiskLimit::Normal}, on_ground(fire_rally), on_ground(their_rally), std::nullopt, {}, std::nullopt, true, {}, shown});
 }
 
+// О противнике ничего не известно заранее, поэтому люди у него в каждом бою разные. Чаще всего средние, крайности редки.
+void draw_person(FighterSpec& fighter, Random random) {
+    const auto trait = [&] { return 0.5f * (random.unit() + random.unit()); };
+    Character& c = fighter.character;
+    for (float* quality : {&c.composure, &c.discipline, &c.initiative, &c.care, &c.observation, &c.endurance}) *quality = trait();
+    fighter.state = {};
+    fighter.state.experience = trait();
+}
+
 BattleSetup prototype(const Wish& wish, const Catalog& catalog, const std::filesystem::path& data_dir) {
     const auto loader = make_data_loader();
     const std::vector<FighterSpec> people = loader->load_fighters(data_dir / "common/fighters.toml", catalog);
@@ -106,8 +115,7 @@ BattleSetup prototype(const Wish& wish, const Catalog& catalog, const std::files
         FighterSpec fighter = fighter_at(their_spots[i], -north);
         fighter.name = "Противник " + std::to_string(i + 1);
         fighter.side = Side::Theirs;
-        fighter.character = {};
-        fighter.state = {};
+        draw_person(fighter, RandomSource(wish.seed, 0).stream(RandomUse::People, i));
         fighter.order = i < attackers ? Order{OrderKind::Take, on_ground(attack_goal), 6.0f, RiskLimit::Normal}
                                       : Order{OrderKind::Hold, fighter.pose.position, 6.0f, RiskLimit::Normal};
         setup.fighters.push_back(std::move(fighter));

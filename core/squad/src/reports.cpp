@@ -41,7 +41,7 @@ ReportNumbers::ReportNumbers(const ParameterTable& table) {
     read("silence_s", silence_s, 1.0f, 3600.0f);
     read("heir_s", heir_s, 1.0f, 3600.0f);
     read("say_s", say_s, 0.0f, 3600.0f);
-    read("say_experience", say_experience, 1.0f, 10.0f);
+    read("trait_spread", trait_spread, 1.0f, 10.0f);
     read("report_fresh_s", fresh_s, 0.1f, 3600.0f);
     read("report_moved_m", moved_m, 0.1f, 1000.0f);
     read("report_moved_s", moved_s, 0.1f, 3600.0f);
@@ -161,7 +161,7 @@ private:
     bool due(const Spoken::Matter& matter) const {
         if (matter.noticed < 0) return false;
         if (matter.said >= 0) return past_s(matter.said) >= n_.again_s;
-        return past_s(matter.noticed) >= n_.say_s * factor(in_.state.experience, 1.0f / n_.say_experience);
+        return past_s(matter.noticed) >= n_.say_s * factor(outlook(in_.character, in_.state).grasp, 1.0f / n_.trait_spread);
     }
 
     bool due(const Spoken::Enemy& enemy, const Contact& c) const {

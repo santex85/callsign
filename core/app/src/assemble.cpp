@@ -39,9 +39,9 @@ void add_group(BattleSetup& setup, std::uint32_t count, Side side, float first_r
 }
 
 // Числа одной части: data/<часть>/numbers.toml. Без папки данных таблица пустая.
-ParameterTable part_numbers(const AssemblyInput& input, const char* part) {
+ParameterTable part_numbers(const AssemblyInput& input, const char* part, const char* file = "numbers.toml") {
     if (input.data_dir.empty()) return {};
-    return make_data()->load_parameters(input.data_dir / part / "numbers.toml");
+    return make_data()->load_parameters(input.data_dir / part / file);
 }
 
 }  // namespace
@@ -63,7 +63,7 @@ Parts assemble_parts(const AssemblyInput& input) {
     // И помнить тогда нечем: боец знает только то, что задано до боя.
     parts.knowledge = input.data_dir.empty() ? make_stub_knowledge() : make_knowledge(input.catalog, part_numbers(input, "knowledge"));
     // Без папки данных у состояния нет чисел, тогда оно не меняется.
-    parts.state = input.data_dir.empty() ? make_stub_state() : make_state(input.catalog, part_numbers(input, "state"));
+    parts.state = input.data_dir.empty() ? make_stub_state() : make_state(input.catalog, part_numbers(input, "state"), part_numbers(input, "state", "influences.toml"));
     // Без папки данных нет чисел, взвешивать нечем: боец только ждёт.
     parts.decision = input.data_dir.empty() ? make_stub_decision() : make_decision(input.catalog, part_numbers(input, "decision"));
     // Без папки данных нет чисел: командир молчит.

@@ -164,6 +164,8 @@ class StatePart {
 public:
     virtual ~StatePart() = default;
     virtual FighterState update(const StateInput& input) const = 0;
+    // Какой он сейчас: врождённые черты вместе с тем, что пережил. Всем остальным частям цикл отдаёт эти, а не врождённые.
+    virtual Character now(const Character& born, const FighterState& /*state*/) const { return born; }
 };
 
 // --- Путь и укрытия ---
@@ -326,6 +328,7 @@ struct SquadPlan {
     std::uint8_t entry = 0;            // у какого подхода встречают, номер в SquadSpec::ways
     std::uint32_t wires_weighed = 0;   // о скольких растяжках знал, когда в последний раз сравнивал подходы
     bool mined = false;                // последний подход бросил из-за растяжек
+    Why why;        // чем его последний замысел не такой, как у среднего человека
     Spoken spoken;  // у командира пусто
 };
 
@@ -343,6 +346,7 @@ struct CommandInput {
     Signal signal = Signal::None;  // какой знак подало другое отделение его стороны
     std::optional<float> since_shot_s = {};  // сколько прошло с его последней пули. Пусто: не стрелял
     std::vector<const SquadPlan*> friends = {};  // что сказали по рации командиры других отделений его стороны
+    const Character* born = nullptr;  // врождённые черты, чтобы назвать причину замысла. Пусто: те же, что character
 };
 
 struct CommandResult {
