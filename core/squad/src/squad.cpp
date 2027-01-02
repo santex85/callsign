@@ -308,13 +308,16 @@ private:
         enter(SquadPhase::Cover);
     }
 
-    // Идёт половина, те, кому ближе. Командир остаётся с теми, кто держит огнём: оттуда видно всех.
+    // Чем сильнее его оружие, тем нужнее он на месте, с огнём.
+    float firepower(std::size_t i) const { return in_.squad.firepower.empty() ? 1.0f : in_.squad.firepower[i]; }
+
+    // Идёт половина, сначала те, чей огонь слабее, из них те, кому ближе. Командир остаётся с теми, кто держит огнём: оттуда видно всех.
     void send_part() {
         std::vector<std::size_t> able;
         for (std::size_t i = 0; i < people_.size(); ++i) {
             if (people_[i] && i != my_index() && !pic_.men[i].low_ammo) able.push_back(i);
         }
-        std::ranges::stable_sort(able, {}, [&](std::size_t i) { return flat_distance(*people_[i], way().front()); });
+        std::ranges::stable_sort(able, {}, [&](std::size_t i) { return std::pair(firepower(i), flat_distance(*people_[i], way().front())); });
         // Средний посылает половину. Смелый бросает в бой больше, осторожный оставляет больше на огне.
         const auto count = std::max<std::size_t>(least_going + 1, static_cast<std::size_t>(std::lround(static_cast<float>(people_.size()) / 2.0f * boldness(me_))));
         plan_.half.assign(people_.size(), 0);
@@ -1092,7 +1095,7 @@ private:
         for (std::size_t i = 0; i < people_.size(); ++i) {
             if (people_[i] && i != my_index() && !pic_.men[i].low_ammo && side * along_to(*people_[i], *plan_.breach) >= 0.0f) row.push_back(i);
         }
-        std::ranges::stable_sort(row, {}, [&](std::size_t i) { return std::abs(along_to(*people_[i], *plan_.breach)); });
+        std::ranges::stable_sort(row, {}, [&](std::size_t i) { return std::pair(firepower(i), std::abs(along_to(*people_[i], *plan_.breach))); });
         row.resize(std::min<std::size_t>(row.size(), plan_.breach_count + 1u));
         plan_.half.assign(people_.size(), 0);
         plan_.stops.clear();
@@ -1368,13 +1371,14 @@ private:
         return true;
     }
 
-    // Медик, если он близко, иначе ближайший. Командир сам не идёт, и последнего не посылает.
+    // Медик, если он близко, иначе ближайший, а от пулемёта отрывает последним. Командир сам не идёт, и последнего не посылает.
     std::optional<std::size_t> helper_for(Vec3 place) const {
         std::optional<std::size_t> best;
         float least_m = 2.0f * n_.near_m;
+        const float least_power = in_.squad.firepower.empty() ? 1.0f : std::ranges::min(in_.squad.firepower);
         for (std::size_t i = 0; i < people_.size(); ++i) {
             if (!people_[i] || in_.squad.members[i] == in_.self.id) continue;
-            const float metres = flat_distance(*people_[i], place) * (in_.squad.medic == in_.squad.members[i] ? 0.5f : 1.0f);
+            const float metres = flat_distance(*people_[i], place) * (in_.squad.medic == in_.squad.members[i] ? 0.5f : 1.0f) * firepower(i) / least_power;
             if (metres < least_m) least_m = metres, best = i;
         }
         return best;

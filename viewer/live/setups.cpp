@@ -74,6 +74,9 @@ void form_squads(BattleSetup& setup, OnGround on_ground) {
     setup.squads.push_back({assault, {OrderKind::Take, on_ground(attack_goal), 6.0f, RiskLimit::Normal}, on_ground(their_rally), std::nullopt, helpers, {}, std::nullopt, true, {}, shown});
     add_ways(setup.squads.back(), attack_ways);
     if (!fire.empty()) setup.squads.push_back({fire, {OrderKind::Cover, on_ground(attack_goal), 6.0f, RiskLimit::Normal}, on_ground(fire_rally), on_ground(their_rally), std::nullopt, {}, std::nullopt, true, {}, shown});
+    for (SquadSpec& squad : setup.squads) {
+        for (const FighterId id : squad.members) squad.firepower.push_back(static_cast<float>(setup.fighters[id.value].loadout.rounds_loaded));
+    }
 }
 
 // О противнике ничего не известно заранее, поэтому люди у него в каждом бою разные. Чаще всего средние, крайности редки.

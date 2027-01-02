@@ -674,3 +674,46 @@ TEST_CASE("дело отвлекает и тогда, когда под разр
     };
     CHECK(mean_fear(true) < 0.9 * mean_fear(false));
 }
+
+namespace {
+const StatePart& living() {
+    static const auto state = make_state(catalog(), numbers(), make_data()->load_parameters(kData / "state" / "influences.toml"));
+    return *state;
+}
+
+FighterState after(const Character& born, float experience, std::vector<EventBody> events, double seconds) {
+    FighterState state;
+    state.experience = experience;
+    const Knowledge knowledge;
+    for (Tick tick = 1; tick <= 1 + std::llround(seconds * kTicksPerSecond); ++tick) {
+        const Random random = RandomSource(1, tick).stream(RandomUse::State, FighterId{0});
+        state = living().update({{tick, kTicksPerSecond}, random, born, state, knowledge, {}, events, Side::Ours});
+        events.clear();
+    }
+    return state;
+}
+}  // namespace
+
+TEST_CASE("пережитое меняет качества на время, новичка сильнее, а след остаётся") {
+    const Character born;
+    const LivedThrough fell{{}, MomentKind::FriendFell};
+    const auto composure = [&](float experience, double seconds) { return living().now(born, after(born, experience, {fell}, seconds)).composure; };
+    CHECK(composure(0.0f, 1) < composure(1.0f, 1));
+    CHECK(composure(1.0f, 1) < born.composure);
+    CHECK(composure(0.0f, 1) < composure(0.0f, 600));
+    const FighterState later = after(born, 0.5f, {fell}, 1800);
+    CHECK(living().now(born, later).composure == doctest::Approx(born.composure).epsilon(0.01));
+    REQUIRE(later.influences.size() == 1);
+    CHECK(later.influences[0].times == 1);
+}
+
+TEST_CASE("удача прибавляет смелости, а голос командира действует в обе стороны и последний важнее") {
+    const Character born;
+    CHECK(living().now(born, after(born, 0.5f, {LivedThrough{{}, MomentKind::TookPlace}}, 1)).initiative > born.initiative);
+    OrderGiven calm, afraid;
+    calm.calm = 1.0f;
+    afraid.calm = -1.0f;
+    CHECK(living().now(born, after(born, 0.5f, {afraid, calm}, 1)).composure > born.composure);
+    CHECK(living().now(born, after(born, 0.5f, {calm, afraid}, 1)).composure < born.composure);
+    CHECK(living().now(born, FighterState{}).composure == born.composure);
+}

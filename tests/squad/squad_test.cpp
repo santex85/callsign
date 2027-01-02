@@ -374,3 +374,46 @@ TEST_CASE("непригодные числа не принимаются") {
     const field::Field& field = field::prototype();
     CHECK_THROWS_AS(make_squad(*field.terrain, *field.navigation, field::body(), broken), std::invalid_argument);
 }
+
+// Атака с местом отхода и двумя подходами: короткий прямо, длинный стороной.
+Drill attack(Character character, float experience) {
+    Drill drill;
+    drill.squad.rally = Vec3{50, 5, 0};
+    drill.squad.enemy_places = {{50, 92, 0}};
+    drill.squad.ways = {{{5, 20, 0}, {5, 88, 0}, {45, 90, 0}}, {{50, 50, 0}, {50, 90, 0}}};
+    drill.field.put({10, 10, 0}, {10.5f, 92, 3});
+    drill.field.build();
+    drill.part = make_squad(*drill.field.terrain, *drill.field.navigation, field::body(), numbers());
+    drill.character = character;
+    drill.state.experience = experience;
+    return drill;
+}
+constexpr Character bold{0.8f, 0.5f, 1.0f, 0.2f, 0.5f, 0.5f}, cautious{0.5f, 0.5f, 0.1f, 0.9f, 0.5f, 0.5f};
+
+TEST_CASE("одни и те же потери: осторожный командир уводит людей, смелый продолжает, и причина названа") {
+    const auto after_losses = [](Character character) {
+        Drill drill = attack(character, 0.5f);
+        drill.known[6] = Condition::Incapacitated;
+        for (int s = 0; s < 30; ++s) drill.second();  // не один удар, а двое порознь
+        drill.known[7] = Condition::Incapacitated;
+        drill.second();
+        return drill.plan;
+    };
+    CHECK_FALSE(after_losses(bold).leaving);
+    CHECK_FALSE(after_losses({}).leaving);
+    const SquadPlan left = after_losses(cautious);
+    CHECK(left.leaving);
+    CHECK(left.why.motive == Motive::Cautious);
+}
+
+TEST_CASE("новичок знает только прямую дорогу, и причина названа") {
+    const auto chosen = [](float experience) {
+        Drill drill = attack(cautious, experience);
+        for (int s = 0; s < 400 && drill.plan.way < 0; ++s) drill.second();
+        return drill.plan;
+    };
+    CHECK(chosen(0.5f).way == 0);
+    const SquadPlan novice = chosen(0.0f);
+    CHECK(novice.way == 1);
+    CHECK(novice.why.motive == Motive::Novice);
+}
